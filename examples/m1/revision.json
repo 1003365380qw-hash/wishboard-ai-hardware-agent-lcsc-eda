@@ -1,0 +1,58 @@
+{
+  "name": "WishBoard-M1",
+  "notes": ["Passive DC divider for incremental trace tests only. No plane fill required for this isolated fixture."],
+  "powers": { "VIN": "up", "VOUT": "up", "GND": "down" },
+  "board": { "width": 800, "height": 500, "layers": 2 },
+  "expect": { "divider": [{ "input": "VIN", "output": "VOUT", "top": "R1", "bottom": "R2", "ratio": 0.5, "tol": 0.01 }] },
+  "parts": [
+    { "id": "TP1", "symbol": "TEST_POINT", "footprint": "TP0.5", "value": "VIN",  "pins": { "1": "VIN" } },
+    { "id": "R1",  "symbol": "RES", "footprint": "R0603", "value": "10k", "pins": { "1": "VIN", "2": "VOUT" } },
+    { "id": "TP2", "symbol": "TEST_POINT", "footprint": "TP0.5", "value": "VOUT", "pins": { "1": "VOUT" } },
+    { "id": "R2",  "symbol": "RES", "footprint": "R0603", "value": "10k", "pins": { "1": "VOUT", "2": "GND" } },
+    { "id": "TP3", "symbol": "TEST_POINT", "footprint": "TP0.5", "value": "GND", "pins": { "1": "GND" } },
+    { "id": "TP4", "symbol": "TEST_POINT", "footprint": "TP0.5", "value": "VOUT", "pins": { "1": "VOUT" } }
+  ],
+  "sch": {
+    "place": {
+      "TP1": [250, 420, 0],
+      "R1": [400, 350, 0],
+      "TP2": [550, 420, 0],
+      "R2": [700, 350, 0],
+      "TP3": [850, 420, 0],
+      "TP4": [550, 220, 180]
+    },
+    "wires": [
+      { "net": "VIN",  "points": [[250, 420], [250, 350], [320, 350], [380, 350]] },
+      { "net": "VIN",  "points": [[320, 350], [320, 470]], "label": false },
+      { "net": "VOUT", "points": [[420, 350], [550, 350]] },
+      { "net": "VOUT", "points": [[550, 350], [550, 420]], "label": false },
+      { "net": "VOUT", "points": [[550, 350], [620, 350], [680, 350]], "label": false },
+      { "net": "VOUT", "points": [[620, 350], [620, 470]], "label": false },
+      { "net": "GND",  "points": [[720, 350], [850, 350], [850, 420]] },
+      { "net": "GND",  "points": [[850, 350], [850, 280]], "label": false },
+      { "net": "VOUT", "points": [[550, 220], [550, 350]], "label": false }
+    ],
+    "flags": [
+      { "net": "VIN",  "at": [320, 470], "kind": "up" },
+      { "net": "VOUT", "at": [620, 470], "kind": "up" },
+      { "net": "GND",  "at": [850, 280], "kind": "down" }
+    ]
+  },
+  "pcb": {
+    "place": {
+      "TP1": [100, 250, 0],
+      "R1": [250, 250, 0],
+      "TP2": [400, 250, 0],
+      "R2": [550, 250, 0],
+      "TP3": [700, 250, 0],
+      "TP4": [400, 100, 0]
+    },
+    "tracks": [
+      { "net": "VIN",  "layer": 1, "width": 10, "points": [[100, 250], [220.34, 250]] },
+      { "net": "VOUT", "layer": 1, "width": 10, "points": [[279.66, 250], [400, 250]] },
+      { "net": "VOUT", "layer": 1, "width": 10, "points": [[400, 250], [520.34, 250]] },
+      { "net": "GND",  "layer": 1, "width": 10, "points": [[579.66, 250], [700, 250]] },
+      { "net": "VOUT", "layer": 1, "width": 10, "points": [[400, 250], [400, 100]] }
+    ]
+  }
+}

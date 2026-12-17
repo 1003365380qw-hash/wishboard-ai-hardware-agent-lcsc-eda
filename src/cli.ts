@@ -1,12 +1,16 @@
 import { readFileSync } from "node:fs";
 import { planAddresses } from "./address.ts";
+import { doctor } from "./eda.ts";
+import { runM1 } from "./m1.ts";
 
 function run(args: string[]) {
   const [cmd, input] = args;
+  if (args.length === 1 && cmd === "doctor") return doctor();
+  if (args.length === 1 && cmd === "m1") return runM1();
   if (cmd === "address" && input && args.length === 2) {
     return planAddresses(JSON.parse(readFileSync(input, "utf8").replace(/^\uFEFF/, "")));
   }
-  throw new Error("用法: node src/cli.ts address <器件列表.json>");
+  throw new Error("用法: node src/cli.ts doctor | m1 | address <器件列表.json>");
 }
 
 try {

@@ -10,6 +10,21 @@
 
 开发环境为 Node.js 24，使用原生 TypeScript 支持。真实工程测试还需要带 CLI 的嘉立创 EDA 专业版桌面客户端。运行数据与本机配置应分别放在 `runs/` 和 `.local/`。
 
+## M1 · 在真实 EDA 中复验增量改版
+
+打开专业版桌面客户端。CLI 不在 PATH 时，可将环境变量 `LCEDA_PRO_CLI` 设为本机可执行文件的绝对路径。使用 Node.js 24，不需要安装 npm 依赖。
+
+```powershell
+node src/cli.ts doctor
+node src/cli.ts m1
+```
+
+第一条命令确认连接、版本及结果通道。第二条命令在 `runs/m1-随机编号/` 下生成两份可打开的工程。输入为本仓库随附的分压板，TP1 和 VIN 走线锁定。第二份在原理图和 PCB 文件末尾追加已审定的 TP4 与 VOUT 支路。两份均经原生格式检查、独立隐藏会话加载、严格原理图和 PCB 检查、元件位置与走线回读。会话加载可能需要数十秒。
+
+查看 `report.json` 的 ok 和 unchanged，预期都为 true。分别在 base 和 revision 目录查看 inspection.json、pcb.png 和 WishBoard-M1/WishBoard-M1.eprj3。失败时保留副本用于定位，原件不被覆盖。测试会话在 finally 内关闭，不会停止用户的编辑器。
+
+本例使用预先编写的增量记录，仅针对这份基线。不会将陌生工程直接套入补丁。尚未接入自然语言或生成生产文件。详见 [M1 说明与实测](docs/m1.md)。
+
 ## 离线地址规划
 
 在项目根目录运行，无需 npm 安装。JSON 中的地址为十进制 7 位值。

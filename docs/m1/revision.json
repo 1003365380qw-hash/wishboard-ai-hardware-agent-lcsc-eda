@@ -1,0 +1,157 @@
+{
+  "eda": {
+    "ok": true,
+    "version": "4.1.128.eafc08c8",
+    "mode": "HALF_OFFLINE",
+    "connected": true,
+    "versionMatch": true,
+    "resultChannel": true
+  },
+  "format": [
+    {
+      "file": "sch/Schematic1/P1.esch2",
+      "error": 0,
+      "warning": 0,
+      "info": 1,
+      "byCode": {
+        "REF_UNVERIFIABLE": 1
+      }
+    },
+    {
+      "file": "pcb/PCB1.epcb2",
+      "error": 0,
+      "warning": 0,
+      "info": 1,
+      "byCode": {
+        "REF_UNVERIFIABLE": 1
+      }
+    }
+  ],
+  "schPass": true,
+  "pcbPass": true,
+  "schProblems": [],
+  "pcbProblems": [],
+  "parts": [
+    {
+      "ref": "TP1",
+      "x": 100,
+      "y": 250,
+      "angle": 0,
+      "layer": 1,
+      "locked": true
+    },
+    {
+      "ref": "R1",
+      "x": 250,
+      "y": 250,
+      "angle": 0,
+      "layer": 1,
+      "locked": false
+    },
+    {
+      "ref": "TP2",
+      "x": 400,
+      "y": 250,
+      "angle": 0,
+      "layer": 1,
+      "locked": false
+    },
+    {
+      "ref": "R2",
+      "x": 550,
+      "y": 250,
+      "angle": 0,
+      "layer": 1,
+      "locked": false
+    },
+    {
+      "ref": "TP3",
+      "x": 700,
+      "y": 250,
+      "angle": 0,
+      "layer": 1,
+      "locked": false
+    },
+    {
+      "ref": "TP4",
+      "x": 400,
+      "y": 100,
+      "angle": 0,
+      "layer": 1,
+      "locked": false
+    }
+  ],
+  "traces": [
+    {
+      "net": "VIN",
+      "layer": 1,
+      "width": 10,
+      "start": [
+        100,
+        250
+      ],
+      "end": [
+        220.33999999999997,
+        250
+      ],
+      "locked": true
+    },
+    {
+      "net": "VOUT",
+      "layer": 1,
+      "width": 10,
+      "start": [
+        279.66,
+        250
+      ],
+      "end": [
+        400,
+        250
+      ],
+      "locked": false
+    },
+    {
+      "net": "VOUT",
+      "layer": 1,
+      "width": 10,
+      "start": [
+        400,
+        250
+      ],
+      "end": [
+        520.34,
+        250
+      ],
+      "locked": false
+    },
+    {
+      "net": "GND",
+      "layer": 1,
+      "width": 10,
+      "start": [
+        579.66,
+        250
+      ],
+      "end": [
+        700,
+        250
+      ],
+      "locked": false
+    },
+    {
+      "net": "VOUT",
+      "layer": 1,
+      "width": 10,
+      "start": [
+        400,
+        250
+      ],
+      "end": [
+        400,
+        100
+      ],
+      "locked": false
+    }
+  ],
+  "closed": true
+}

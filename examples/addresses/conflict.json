@@ -1,0 +1,7 @@
+{
+  "devices": [
+    { "id": "U1", "bus": "I2C1", "model": "SHT31-DIS", "address": 68 },
+    { "id": "U2", "bus": "I2C1", "model": "SHT31-DIS", "address": 69 },
+    { "id": "U3", "bus": "I2C1", "model": "SHT31-DIS" }
+  ]
+}

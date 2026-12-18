@@ -1,0 +1,17 @@
+{
+  "currency": "CNY",
+  "source": "模拟阶梯，仅作运算测试，非商城报价",
+  "quotedAt": "2026-12-18",
+  "items": {
+    "C80862": {
+      "mpn": "SHT31-DIS-B2.5kS",
+      "moq": 1,
+      "step": 10,
+      "stock": 205,
+      "tiers": [
+        { "min": 1, "price": "20.00" },
+        { "min": 210, "price": "16.00" }
+      ]
+    }
+  }
+}

@@ -1,0 +1,150 @@
+{
+  "checkedAt": "2026-12-18T10:00:02.525Z",
+  "mode": "reference",
+  "items": [
+    {
+      "code": "C80862",
+      "url": "https://item.szlcsc.com/82012.html",
+      "fetchedAt": "2026-12-18T09:59:49.975Z",
+      "stock": 8198,
+      "reference": "17.58",
+      "moq": 1,
+      "mpn": "SHT31-DIS-B2.5kS"
+    },
+    {
+      "code": "C32908",
+      "url": "https://item.szlcsc.com/33873.html",
+      "fetchedAt": "2026-12-18T09:59:50.776Z",
+      "stock": 467,
+      "reference": "3.88",
+      "moq": 1,
+      "mpn": "STM32F030F4P6"
+    },
+    {
+      "code": "C82942",
+      "url": "https://item.szlcsc.com/84106.html",
+      "fetchedAt": "2026-12-18T09:59:51.624Z",
+      "stock": 133533,
+      "reference": "0.1723",
+      "moq": 1,
+      "mpn": "ME6211C33M5G-N"
+    },
+    {
+      "code": "C7507408",
+      "url": "https://item.szlcsc.com/8598430.html",
+      "fetchedAt": "2026-12-18T09:59:52.415Z",
+      "stock": 1490,
+      "reference": "0.1978",
+      "moq": 1,
+      "mpn": "TYPE-C 6PIN DT"
+    },
+    {
+      "code": "C23186",
+      "url": "https://item.szlcsc.com/23913.html",
+      "fetchedAt": "2026-12-18T09:59:53.218Z",
+      "stock": 8098887,
+      "reference": "0.0039",
+      "moq": 1,
+      "mpn": "0603WAF5101T5E"
+    },
+    {
+      "code": "C23162",
+      "url": "https://item.szlcsc.com/23889.html",
+      "fetchedAt": "2026-12-18T09:59:54.125Z",
+      "stock": 4120215,
+      "reference": "0.0049",
+      "moq": 1,
+      "mpn": "0603WAF4701T5E"
+    },
+    {
+      "code": "C14663",
+      "url": "https://item.szlcsc.com/15331.html",
+      "fetchedAt": "2026-12-18T09:59:54.845Z",
+      "stock": 419700,
+      "reference": "0.0122",
+      "moq": 1,
+      "mpn": "CC0603KRX7R9BB104"
+    },
+    {
+      "code": "C106248",
+      "url": "https://item.szlcsc.com/107463.html",
+      "fetchedAt": "2026-12-18T09:59:55.688Z",
+      "stock": 546035,
+      "reference": "0.0486",
+      "moq": 1,
+      "mpn": "CC0603KRX7R7BB105"
+    },
+    {
+      "code": "C1705",
+      "url": "https://item.szlcsc.com/2057.html",
+      "fetchedAt": "2026-12-18T09:59:56.536Z",
+      "stock": 600029,
+      "reference": "0.0254",
+      "moq": 1,
+      "mpn": "CL10A475KP8NNNC"
+    },
+    {
+      "code": "C1589",
+      "url": "https://item.szlcsc.com/1941.html",
+      "fetchedAt": "2026-12-18T09:59:57.360Z",
+      "stock": 895520,
+      "reference": "0.018",
+      "moq": 1,
+      "mpn": "CL10B103KB8NNNC"
+    },
+    {
+      "code": "C25804",
+      "url": "https://item.szlcsc.com/26547.html",
+      "fetchedAt": "2026-12-18T09:59:58.085Z",
+      "stock": 2988344,
+      "reference": "0.0058",
+      "moq": 1,
+      "mpn": "0603WAF1002T5E"
+    },
+    {
+      "code": "C2932698",
+      "url": "https://item.szlcsc.com/3278219.html",
+      "fetchedAt": "2026-12-18T09:59:58.860Z",
+      "stock": 19421,
+      "reference": "0.0608",
+      "moq": 1,
+      "mpn": "KH-2.54PH180-1X3P-L11.5"
+    },
+    {
+      "code": "C2286",
+      "url": "https://item.szlcsc.com/2659.html",
+      "fetchedAt": "2026-12-18T09:59:59.669Z",
+      "stock": 7167977,
+      "reference": "0.0216",
+      "moq": 1,
+      "mpn": "KT-0603R"
+    },
+    {
+      "code": "C21190",
+      "url": "https://item.szlcsc.com/21904.html",
+      "fetchedAt": "2026-12-18T10:00:00.519Z",
+      "stock": 7066684,
+      "reference": "0.004",
+      "moq": 1,
+      "mpn": "0603WAF1001T5E"
+    },
+    {
+      "code": "C724040",
+      "url": "https://item.szlcsc.com/769428.html",
+      "fetchedAt": "2026-12-18T10:00:01.472Z",
+      "stock": 1973,
+      "reference": "5.66",
+      "moq": 1,
+      "mpn": "STM32G030F6P6"
+    },
+    {
+      "code": "C7507407",
+      "url": "https://item.szlcsc.com/8598429.html",
+      "fetchedAt": "2026-12-18T10:00:02.524Z",
+      "stock": 20,
+      "reference": "0.2021",
+      "moq": 1,
+      "mpn": "TYPE-C 6P QTWT"
+    }
+  ]
+}

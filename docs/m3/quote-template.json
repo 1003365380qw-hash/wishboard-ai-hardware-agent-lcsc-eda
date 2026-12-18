@@ -1,0 +1,105 @@
+{
+  "currency": "CNY",
+  "source": "",
+  "quotedAt": "",
+  "items": {
+    "C80862": {
+      "mpn": "SHT31-DIS-B2.5kS",
+      "moq": 1,
+      "step": 1,
+      "stock": null,
+      "tiers": []
+    },
+    "C32908": {
+      "mpn": "STM32F030F4P6",
+      "moq": 1,
+      "step": 1,
+      "stock": null,
+      "tiers": []
+    },
+    "C82942": {
+      "mpn": "ME6211C33M5G-N",
+      "moq": 1,
+      "step": 1,
+      "stock": null,
+      "tiers": []
+    },
+    "C7507408": {
+      "mpn": "TYPE-C 6PIN DT",
+      "moq": 1,
+      "step": 1,
+      "stock": null,
+      "tiers": []
+    },
+    "C23186": {
+      "mpn": "0603WAF5101T5E",
+      "moq": 1,
+      "step": 1,
+      "stock": null,
+      "tiers": []
+    },
+    "C23162": {
+      "mpn": "0603WAF4701T5E",
+      "moq": 1,
+      "step": 1,
+      "stock": null,
+      "tiers": []
+    },
+    "C14663": {
+      "mpn": "CC0603KRX7R9BB104",
+      "moq": 1,
+      "step": 1,
+      "stock": null,
+      "tiers": []
+    },
+    "C106248": {
+      "mpn": "CC0603KRX7R7BB105",
+      "moq": 1,
+      "step": 1,
+      "stock": null,
+      "tiers": []
+    },
+    "C1705": {
+      "mpn": "CL10A475KP8NNNC",
+      "moq": 1,
+      "step": 1,
+      "stock": null,
+      "tiers": []
+    },
+    "C1589": {
+      "mpn": "CL10B103KB8NNNC",
+      "moq": 1,
+      "step": 1,
+      "stock": null,
+      "tiers": []
+    },
+    "C25804": {
+      "mpn": "0603WAF1002T5E",
+      "moq": 1,
+      "step": 1,
+      "stock": null,
+      "tiers": []
+    },
+    "C2932698": {
+      "mpn": "KH-2.54PH180-1X3P-L11.5",
+      "moq": 1,
+      "step": 1,
+      "stock": null,
+      "tiers": []
+    },
+    "C2286": {
+      "mpn": "KT-0603R",
+      "moq": 1,
+      "step": 1,
+      "stock": null,
+      "tiers": []
+    },
+    "C21190": {
+      "mpn": "0603WAF1001T5E",
+      "moq": 1,
+      "step": 1,
+      "stock": null,
+      "tiers": []
+    }
+  }
+}

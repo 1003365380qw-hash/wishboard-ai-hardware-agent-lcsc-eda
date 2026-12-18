@@ -1,0 +1,65 @@
+import { stripVTControlCharacters } from "node:util";
+import { keys, labels, type Brief, type Field } from "./types.ts";
+
+const units: Partial<Record<Field, string>> = {
+  points: "个", voltageV: "V", layers: "层", holes: "个", batch: "块", budgetCny: "元/板",
+};
+
+// 一个外部值只占一行。含标记或网址时以行内代码呈现，定界符长于值中任何反引号串。
+function literal(value: string, markdown: boolean) {
+  const text = stripVTControlCharacters(value).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " ").trim();
+  if (!markdown || !/[\\`[\]<>!*_~|&#@.:]/.test(text)) return text;
+  const longest = text.match(/`+/g)?.reduce((n, s) => Math.max(n, s.length), 0) ?? 0;
+  const fence = "`".repeat(longest + 1);
+  return fence + " " + text + " " + fence;
+}
+
+export function renderBrief(b: Brief, markdown = false): string {
+  const show = (s: string) => literal(s, markdown);
+  const display = (key: Field, value: string | number | null | undefined) => {
+    if (value == null) return "未指定";
+    if (key === "boardMm") return show(String(value).replace("x", " × ")) + " mm";
+    return show(String(value)) + (units[key] ? " " + units[key] : "");
+  };
+  const blocked = b.status === "blocked";
+  const status = blocked ? "存在冲突，本次未写入" :
+    b.status === "needs_input" ? "待补充" : "需求待复核";
+  const version = b.revision ? "第 " + b.revision + " 版" : "尚未建档";
+  const lines = [
+    (markdown ? "# " : "") + "愿板 · " + show(b.project), "",
+    [version, status, b.engine === "codex" ? "Codex" : "本地规则"].join(" · "),
+    "", "本次输入　" + show(b.text),
+  ];
+  function section(title: string, items: string[]) {
+    if (!items.length) return;
+    lines.push("", (markdown ? "## " : "") + title, "");
+    for (const item of new Set(items)) lines.push("- " + item);
+  }
+
+  const addr = b.addresses;
+  const conflicts = [...b.conflicts];
+  const suggestions = [...b.suggestions];
+  if (addr && !addr.ok) {
+    if (!conflicts.some(c => c.includes(addr.message))) conflicts.push(addr.message);
+    suggestions.push(...addr.suggestions);
+  }
+  section("需要解决的冲突", conflicts.map(show));
+  section("可选方案", suggestions.map(show));
+  section("请补充以下信息，可一次回答多项", b.questions.map(show));
+
+  const changes = b.changes.filter(c => c.before !== c.after && (blocked || b.revision > 1));
+  section(blocked ? "拟议改动（未写入）" : "本次变更", changes.map(({key, before, after}) =>
+    labels[key] + "　" + display(key, before) + " → " + display(key, after)));
+  const fields = keys.filter(k => b.fields[k] != null || b.locks.includes(k));
+  section(blocked ? "原有需求（保持不变）" : "需求清单", fields.map(key =>
+    labels[key] + "　" + display(key, b.fields[key]) + (b.locks.includes(key) ? "（已锁定）" : "")));
+
+  if (addr?.ok && !blocked) {
+    section("I²C 静态地址建议", addr.assignments.map(a =>
+      show(a.id) + " · " + show(a.bus) + " · 0x" + a.address.toString(16).toUpperCase() +
+      " · ADDR 接" + (a.addrPin === "HIGH" ? "高" : "低") + "电平"));
+    lines.push("", "请在原理图中核对 ADDR 引脚的实际连接。");
+  }
+  lines.push("", "仅供需求复核，尚未核价或验证电路，不能据此投产。");
+  return lines.join("\n");
+}

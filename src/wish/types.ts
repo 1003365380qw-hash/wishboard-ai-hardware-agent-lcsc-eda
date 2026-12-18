@@ -7,6 +7,7 @@ export const labels = {
   holes: "安装孔数量", mounting: "孔位与安装", batch: "预计采购数量",
   budgetCny: "单板器件预算", enclosure: "外壳", connector: "接口位置",
   indicator: "指示灯位置", traces: "指定走线",
+  rhErrorPct: "湿度典型误差上限", minFlashKB: "最低 Flash 容量",
 };
 export type Field = keyof typeof labels;
 export type Fields = Partial<Record<Field, string | number>>;
@@ -37,4 +38,4 @@ export type State = {
 };
 export const keys = Object.keys(labels) as Field[];
 export const isField = (s:unknown): s is Field => typeof s === "string" && Object.hasOwn(labels,s);
-export const numbers = new Set(["points","delta","voltageV","holes","layers","batch","budgetCny"]);
+export const numbers = new Set(["points","delta","voltageV","holes","layers","batch","budgetCny","rhErrorPct","minFlashKB"]);

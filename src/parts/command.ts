@@ -1,0 +1,76 @@
+import {readFileSync} from "node:fs";
+import {join} from "node:path";
+import {analyze, emptyState} from "../wish/analyze.ts";
+import {latest, type Run} from "../wish/store.ts";
+import {refresh, type Catalog} from "./catalog.ts";
+import {defaults, select, type Settings} from "./select.ts";
+import {validateQuote} from "./quote.ts";
+import {summary, writeReport} from "./export.ts";
+import cached from "./snapshot.json" with {type:"json"};
+
+const usage=[
+  "愿板 · 选型和成本核算",
+  "  node src/cli.ts parts --project drybox",
+  "  node src/cli.ts parts --example single|dual|auto",
+  "  --strategy cost|accuracy|memory  成本、湿度精度或程序存储优先，默认成本",
+  "  --spare 2  额外备料百分比，默认 0，取 0 至 100 整数",
+  "  --refresh  只请求本次候选所用的立创商品页，未取到的价格和库存留空",
+  "  --quote 文件.json  导入人民币数量阶梯，--strict 忽略所有公开展示价",
+  "  --json  向标准输出写入选型报告。报告目录保存在 runs/parts/ 下。",
+].join("\n");
+
+export function example(name:string):Run {
+  if(name==="auto") {
+    const r=analyze(emptyState("自动选型示例"),"做一块干燥盒温湿度监测板，1个测点，I2C1，串口输出，Type-C 5V供电，双层，60×35 mm，无安装孔，首批10片，每板元件预算55元。");
+    return {...r,unlocked:[]};
+  }
+  if(name!=="single" && name!=="dual") throw Error("示例名称须为 single、dual 或 auto");
+  const file=name==="single"?"drybox-ai-2.json":"drybox-ai-3.json";
+  return JSON.parse(readFileSync(new URL("../../docs/m2/"+file,import.meta.url),"utf8"));
+}
+
+export async function partsCommand(args:string[]) {
+  if(args.includes("--help") || args.includes("-h")) {console.log(usage);return 0;}
+  const cfg:Settings={...defaults};
+  let project="", demo="", quoteFile="", live=false, json=false;
+  const used=new Set<string>();
+  while(args.length) {
+    const option=args.shift()!;
+    if(used.has(option)) throw Error("选项重复 "+option);
+    used.add(option);
+    if(option==="--json") {json=true;continue;}
+    if(option==="--refresh") {live=true;continue;}
+    if(option==="--strict") {cfg.strict=true;continue;}
+    const value=args.shift();
+    if(!value || value.startsWith("--")) throw Error("请提供选项值。见 parts --help");
+    if(option==="--project") project=value;
+    else if(option==="--example") demo=value;
+    else if(option==="--quote") quoteFile=value;
+    else if(option==="--spare" && /^\d{1,3}$/.test(value)) cfg.sparePct=Number(value);
+    else if(option==="--strategy" && (value==="cost"||value==="accuracy"||value==="memory"))
+      cfg.strategy=value;
+    else throw Error("选项或取值不支持。见 parts --help");
+  }
+  if(Boolean(project)===Boolean(demo)) throw Error("请指定 --project 项目名或 --example 示例名");
+  const run=demo?example(demo):latest(project)?.run;
+  if(!run) throw Error("项目尚无需求存档，请先运行 wish");
+  if(quoteFile) cfg.quote=validateQuote(JSON.parse(readFileSync(quoteFile,"utf8").replace(/^\uFEFF/,"")),cached);
+  const initial=select(run,cached,cfg);
+  let report=initial;
+  if(live) {
+    const codes=new Set(initial.options.flatMap(o=>o.rows.map(r=>r.part.code)));
+    if(!json) console.log("读取 "+codes.size+" 个立创商城公开商品页。只发送商品页请求。");
+    const fresh=await refresh([...codes],cached);
+    const catalog:Catalog={...cached,...fresh.catalog};
+    report=select(run,catalog,cfg);
+    if(fresh.errors.length) report.warnings.unshift("以下商品页刷新失败，旧价格和库存已停用，商品资料沿用快照。",...fresh.errors);
+  }
+  const dir=writeReport(report);
+  const review=report.options[0].issues.length>0;
+  if(json) console.log(JSON.stringify({ok:!review,dir,report},null,2));
+  else {
+    console.log(summary(report));
+    console.log("\n选型报告　"+join(dir,"report.html")+"\n首项物料　"+join(dir,"bom.csv"));
+  }
+  return review?2:0;
+}

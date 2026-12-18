@@ -26,6 +26,9 @@ const lockTargets: Array<[RegExp,Field[]]> = [
   [/供电方式/,["power"]],
   [/采购量|批量/,["batch"]],
   [/总线|I[2²]C/i,["bus"]],
+  [/湿度精度|湿度典型误差/,["rhErrorPct"]],
+  [/Flash|闪存/i,["minFlashKB"]],
+  [/传感器型号|感测器型号|SHT3[015]/i,["sensor"]],
 ];
 const keep = /锁定|保留|不变|不改|不动|不换|沿用|保持|维持|不许改|不要动|别动|不能(?:再)?[改动换移]|不要[改换移]|不可[改动换移]|禁止[改动换移]/;
 const movement = /(?:移动|挪动|挪到|改动|更换|替换|移到|移至|改到|换到|放到|右移|左移|上移|下移|重新布|重画|重做|扩大|缩小|改成|改为|换个|换掉|换成|修改|改一下|换一个|换外壳|改外壳)/;
@@ -95,7 +98,16 @@ export function extractLocal(raw:string, prior:State):Extraction {
     else if(/温室|大棚|鱼缸|水族箱|储物柜|冷藏箱|冰箱|仓库|孵化箱|宠物箱/.test(s))
       add("product",s.match(/温室|大棚|鱼缸|水族箱|储物柜|冷藏箱|冰箱|仓库|孵化箱|宠物箱/)![0]);
 
-    const task=functions.find(([p])=>wanted(p));
+    // 追加精度约束不能把原来的温湿度监测替换为仅测湿度。
+    const rh=s.match(/湿度(?:典型)?(?:精度|[误誤]差)(?:要求|控制在|不超过|不大于|改为|为|[≤: ])*\s*±?\s*(\d+(?:\.\d+)?)\s*%(?:\s*RH)?/i);
+    if(rh) {
+      if(/全温|全量程|保证|最大/.test(s)) issues.push("目前只比较湿度典型精度，全范围最大误差需要单独核对。");
+      else add("rhErrorPct",Number(rh[1]));
+    }
+    const flash=s.match(/(?:Flash|闪存)\s*(?:容量)?\s*(?:至少|最少|不小于|不低于|最低|需要|改为|≥|>=|:)?\s*(\d+)\s*K(?:B)?\b/i)
+      ??s.match(/(?:至少|最少|最低|不低于)\s*(\d+)\s*KB?\s*(?:Flash|闪存)/i);
+    if(flash) add("minFlashKB",Number(flash[1]));
+    const task=rh && !/监测|测量|采集/.test(s)?undefined:functions.find(([p])=>wanted(p));
     if(!task && /盆栽|花盆|绿植/.test(text) && /缺水|喊渴|土(?:壤)?太干|土壤水分/.test(s))
       add("function","土壤水分监测");
     if(task && !/(增加|再加|新增|减少|去掉).*(测点|探头|传感器)/.test(s)) add("function",task[1]);

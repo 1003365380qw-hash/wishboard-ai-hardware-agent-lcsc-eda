@@ -3,6 +3,7 @@ import { keys, labels, type Brief, type Field } from "./types.ts";
 
 const units: Partial<Record<Field, string>> = {
   points: "个", voltageV: "V", layers: "层", holes: "个", batch: "块", budgetCny: "元/板",
+  rhErrorPct: "%RH", minFlashKB: "KB",
 };
 
 // 一个外部值只占一行。含标记或网址时以行内代码呈现，定界符长于值中任何反引号串。

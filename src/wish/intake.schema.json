@@ -41,6 +41,8 @@
               "connector",
               "indicator",
               "traces",
+              "rhErrorPct",
+              "minFlashKB",
               "delta",
               "lock"
             ]

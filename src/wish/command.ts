@@ -4,6 +4,7 @@ import { createInterface } from "node:readline";
 import { latest, submit, type Run } from "./store.ts";
 import { renderBrief } from "./brief.ts";
 import { isField, type Field } from "./types.ts";
+import { partsCommand } from "../parts/command.ts";
 
 const usage = [
   "愿板 · 硬件需求分析",
@@ -15,6 +16,7 @@ const usage = [
   "  --codex  使用已登录的 Codex 分析，会发送本次描述及已有需求字段和锁定项",
   "  --json   输出机器可读记录（单次输入）。--unlock boardMm 仅解锁指定字段。",
   "  --show   读取最近一次成功存档。默认离线，不执行 EDA 操作。",
+  "  对话中输入 /parts 选型核价，/parts-live 刷新立创商城公开商品页，/demo 查看双测点示例。",
 ].join("\n");
 
 function display(run:Run,dir:string|null,json:boolean) {
@@ -89,6 +91,7 @@ async function dialogue(project:string,codex:boolean,start:boolean) {
     const prior=latest(project);
     if(prior) display(prior.run,prior.dir,false);
     console.log("\n愿板 · "+project+"　"+(codex?"Codex 分析":"本地分析")+"　输入 /exit 结束，/show 查看上次需求");
+    console.log("/parts 选型核价　/parts-live 刷新商城展示价　/demo 查看双测点选型示例");
     if(!prior) console.log("例如　我想给干燥盒加温湿度监测，不改外壳，单板元件预算 50 元。");
     while(true) {
       const line=await ask("你想做什么，或者要改哪里？");
@@ -99,12 +102,16 @@ async function dialogue(project:string,codex:boolean,start:boolean) {
           const saved=latest(project);
           if(saved) display(saved.run,saved.dir,false);
           else console.log("暂无存档");
+        } else if(line==="/parts" || line==="/parts-live" || line==="/demo") {
+          await partsCommand(line==="/demo"?["--example","dual"]:
+            ["--project",project,...(line==="/parts-live"?["--refresh"]:[])]);
         } else if(line.startsWith("/")) {
-          console.log("输入 /show 查看最近一次存档，输入 /exit 退出。");
+          console.log("可用命令　/show　/parts　/parts-live　/demo　/exit");
         } else {
           if(codex) console.log("正在使用 Codex 分析本次需求，可能需要几分钟。");
           const {run,dir}=submit(project,line,codex?"codex":"local",[]);
           display(run,dir,false);
+          if(run.brief.status==="ready_for_review") console.log("输入 /parts 查看器件方案和采购估算。");
         }
       } catch(e) {console.error((e as Error).message);}
     }

@@ -114,3 +114,42 @@ test("拒绝续写版本不匹配的存档，也不把文件当作版本目录",
   writeFileSync(join(root, "000002"), "invalid");
   assert.match(run(1, "--show").message, /存档路径/);
 });
+
+test("愿板对话中直接选型，支持 CLI 再核价、严格缺价和失败退出，需求存档不变",t=>{
+  const {cwd,run,root}=sandbox(t);
+  const input="干燥盒温湿度监测，Type-C 5V供电，双层，60x35 mm，无安装孔，首批10片，预算55元，串口输出，1个测点，I2C1";
+  const first=run(0,input);
+  assert.equal(first.brief.status,"ready_for_review");
+  const saved=join(root,"000001","requirements.json");
+  const before=readFileSync(saved);
+  const chat=spawnSync(process.execPath,[cli,"wish","--start"],{cwd,encoding:"utf8",timeout:15000,
+    input:[project,"","/parts","/exit",""].join("\n")});
+  assert.equal(chat.status,0,chat.stderr);
+  assert.match(chat.stdout,/比较 12 个组合/);
+  const parts=(...params:string[])=>spawnSync(process.execPath,
+    [cli,"parts","--project",project,"--json",...params],{cwd,encoding:"utf8",timeout:15000});
+  const result=parts("--strategy","memory","--spare","2");
+  assert.equal(result.status,0,result.stderr);
+  const {dir,report}=JSON.parse(result.stdout);
+  assert.equal(report.options[0].mcu,"C724040");
+  assert.equal(report.sparePct,2);
+  assert.deepEqual(readdirSync(join(cwd,dir)).sort(),["bom.csv","comparison.csv","quote-template.json","report.html","selection.json"]);
+  const template=JSON.parse(readFileSync(join(cwd,dir,"quote-template.json"),"utf8"));
+  template.source="模拟导入";
+  template.quotedAt="2026-12-18";
+  for(const key of Object.keys(template.items)) {
+    template.items[key].tiers=[{min:1,price:"1.23"}];
+    template.items[key].stock=1000;
+  }
+  writeFileSync(join(cwd,"quote.json"),JSON.stringify(template));
+  const priced=parts("--strict","--quote","quote.json");
+  assert.equal(priced.status,0,priced.stderr);
+  assert.equal(JSON.parse(priced.stdout).report.options[0].basis,"tier");
+  const strict=parts("--strict");
+  assert.equal(strict.status,2);
+  assert.equal(JSON.parse(strict.stdout).report.options[0].totalMicros,null);
+  assert.equal(parts("--spare","101").status,1);
+  assert.equal(parts("--example","dual").status,1);
+  assert.deepEqual(readFileSync(saved),before);
+  assert.deepEqual(readdirSync(root),["000001"]);
+});

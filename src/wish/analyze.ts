@@ -9,7 +9,7 @@ export function emptyState(project:string):State {
 export function validValue(key:Field, value:unknown) {
   if (numbers.has(key)) return typeof value==="number" && Number.isFinite(value)
     && value <= Number.MAX_SAFE_INTEGER && (value>0 || (key==="holes" && value===0))
-    && (key==="budgetCny" || key==="voltageV" || Number.isSafeInteger(value));
+    && (key==="rhErrorPct" ? value<=100 : key==="budgetCny" || key==="voltageV" || Number.isSafeInteger(value));
   if (typeof value!=="string" || !value.trim() || value.length>2000) return false;
   if (key==="boardMm") return /^\d+(?:\.\d+)?x\d+(?:\.\d+)?$/.test(value) &&
     value.split("x").every(n=>Number(n)>0 && Number.isFinite(Number(n)));

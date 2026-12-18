@@ -2,7 +2,10 @@
 // https://admin.sensirion.com/media/documents/213E6A3B/63A5A569/Datasheet_SHT3x_DIS.pdf#page=9
 const addresses = [0x44, 0x45] as const;
 type Address = (typeof addresses)[number];
-type Device = { id: string; bus: string; model: "SHT31-DIS"; address?: Address };
+export function isShtDis(model:unknown):model is string {
+  return typeof model==="string" && /^SHT3[015]-DIS(?:-B2\.5KS)?$/i.test(model);
+}
+type Device = { id: string; bus: string; model: string; address?: Address };
 type Assignment = Device & { address: Address; addrPin: "LOW" | "HIGH" };
 type Failure = "INVALID_INPUT" | "ADDRESS_CONFLICT" | "BUS_FULL";
 type Result = {
@@ -63,8 +66,8 @@ export function planAddresses(input: unknown): Result {
   const devices: Device[] = [];
   for (const [i, entry] of input.devices.entries()) {
     if (!isRecord(entry) || !isName(entry.id) || !isName(entry.bus) ||
-        entry.model !== "SHT31-DIS") {
-      return invalid(`devices[${i}] 需要非空的 id、bus，型号仅支持 SHT31-DIS。`);
+        !isShtDis(entry.model)) {
+      return invalid(`devices[${i}] 需要非空的 id、bus，型号支持 SHT30、SHT31、SHT35 的 DIS 版本。`);
     }
     const { id, bus, model, address } = entry;
     if (ids.has(id)) return invalid(`器件位号 ${id} 重复。`);
@@ -86,7 +89,7 @@ export function planAddresses(input: unknown): Result {
     const address = device.address ?? addresses.find(a => !used.has(a));
     if (address === undefined) {
       return { ok: false, code: "BUS_FULL", assignments: [],
-        message: `${id} 无法加入 ${bus}。SHT31-DIS 仅有两个静态地址，0x44 和 0x45 已分别由 ${used.get(0x44)} 和 ${used.get(0x45)} 占用。`,
+        message: `${id} 无法加入 ${bus}。${device.model} 仅有两个静态地址，0x44 和 0x45 已分别由 ${used.get(0x44)} 和 ${used.get(0x45)} 占用。`,
         suggestions: ["改用另一条 I²C 总线。", "增加 I²C 多路复用器，或更换支持其他地址的器件。"] };
     }
     used.set(address, id);

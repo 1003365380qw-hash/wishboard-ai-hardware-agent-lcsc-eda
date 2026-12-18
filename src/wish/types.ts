@@ -8,6 +8,7 @@ export const labels = {
   budgetCny: "单板器件预算", enclosure: "外壳", connector: "接口位置",
   indicator: "指示灯位置", traces: "指定走线",
   rhErrorPct: "湿度典型误差上限", minFlashKB: "最低 Flash 容量",
+  requireParts: "指定立创料号", excludeParts: "排除的型号或料号",
 };
 export type Field = keyof typeof labels;
 export type Fields = Partial<Record<Field, string | number>>;

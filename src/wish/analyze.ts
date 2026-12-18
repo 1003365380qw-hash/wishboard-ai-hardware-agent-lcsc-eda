@@ -1,4 +1,4 @@
-import { planAddresses } from "../address.ts";
+import { isShtDis, planAddresses } from "../address.ts";
 import { extractLocal, moving, simplify } from "./local.ts";
 import { isField, keys, labels, numbers, type Brief, type Extraction, type Fact, type Field, type Fields, type State } from "./types.ts";
 
@@ -45,14 +45,14 @@ function questionsFor(f:Fields) {
   else if (f.layers!==2) questions.push("首版仅面向双层板。能否调整层数？");
   if (!f.batch) questions.push("首批计划采购多少块板？例如首批 100 片。");
   if (!f.budgetCny) questions.push("单板元器件预算上限是多少元？不含制板和贴装。");
-  if (f.sensor==="SHT31-DIS" && Number(f.points)>1 && !f.bus)
-    questions.push("这些 SHT31-DIS 是否共用一条 I²C 总线？例如共用 I2C1。");
+  if (isShtDis(f.sensor) && Number(f.points)>1 && !f.bus)
+    questions.push("这些 "+f.sensor+" 是否共用一条 I²C 总线？例如共用 I2C1。");
   return questions;
 }
 
 // 只有在输入明确包含型号、数量和总线时才做静态地址预检。三个已足以证明冲突。
 function addressesFor(f:Fields) {
-  if (f.sensor!=="SHT31-DIS" || !f.points || !/^I2C\d*$/.test(String(f.bus))) return;
+  if (!isShtDis(f.sensor) || !f.points || !/^I2C\d*$/.test(String(f.bus))) return;
   return planAddresses({devices:Array.from({length:Math.min(3,Number(f.points))},(_,i)=>({
     id:"U"+(i+1),bus:f.bus,model:f.sensor,
   }))});
@@ -79,6 +79,9 @@ function collect(text:string, prior:State, model?:Extraction) {
       } else if (f.key==="outputs" || f.key==="excludeOutputs") {
         // 确保模型不能把本地已明确排除的输出重新加回来。
         if(local.facts.some(a=>a.key==="outputs" || a.key==="excludeOutputs")) continue;
+      } else if (["mcu","sensor","requireParts","excludeParts"].includes(f.key)) {
+        if(existing.length || local.facts.some(a=>a.key==="excludeParts" &&
+            String(f.value).toUpperCase().startsWith(String(a.value)))) continue;
       } else if (existing.length && f.key!=="features" && f.key!=="function" && f.key!=="product") {
         continue;
       }
@@ -139,8 +142,10 @@ export function analyze(prior:State, text:string, model?:Extraction, unlock:Fiel
     const values=[...new Set(list.map(f=>f.value))];
     const first=list[0];
     let value=first.value;
-    if (key==="outputs" || key==="excludeOutputs" || key==="features" || key==="mounting") {
-      const append=key==="features" || key==="excludeOutputs" ||
+    if (key==="outputs" || key==="excludeOutputs" || key==="features" || key==="mounting" ||
+        key==="excludeParts" || key==="requireParts") {
+      const append=key==="features" || key==="excludeOutputs" || key==="excludeParts" ||
+        (key==="requireParts" && !/改用|改成|换成|改为/.test(simplified)) ||
         (key==="outputs" && /加|另|同时|也要|还要/.test(simplified));
       let original=append && fields[key] ? String(fields[key]).split("、") : [];
       if(key==="mounting" && fields.mounting) {
@@ -166,14 +171,16 @@ export function analyze(prior:State, text:string, model?:Extraction, unlock:Fiel
     suggestions.add("需要改动"+labels[key]+"时，请显式使用 --unlock "+key+"。");
   }
   // “不要 OLED”移除已选显示；后续重新指定 OLED 则撤销排除。同行自相矛盾时整轮拒绝。
-  for(const [from,to] of [["outputs","excludeOutputs"],["excludeOutputs","outputs"]] as const) {
+  for(const [from,to] of [["outputs","excludeOutputs"],["excludeOutputs","outputs"],
+    ["sensor","excludeParts"],["mcu","excludeParts"],["requireParts","excludeParts"],
+    ["excludeParts","requireParts"],["excludeParts","sensor"],["excludeParts","mcu"]] as const) {
     if(!inputs.has(from) || !fields[to]) continue;
     const remove=new Set(inputs.get(from)!.flatMap(f=>String(f.value).split("、")));
     const old=String(fields[to]).split("、");
     const remaining=old.filter(s=>!remove.has(s));
     if(remaining.length===old.length) continue;
     if(inputs.get(to)?.some(f=>remove.has(String(f.value)))) {
-      conflicts.add("同一种输出既被要求又被排除，请确认需要保留哪些输出。");
+      conflicts.add("同一项既被要求又被排除，请确认"+labels[to]+"。");
     } else if(remaining.length) {
       fields[to]=remaining.join("、");
       sources[to]={engine:inputs.get(from)![0].engine,revision:proposed,evidence:text};
@@ -185,8 +192,8 @@ export function analyze(prior:State, text:string, model?:Extraction, unlock:Fiel
     if(inputs.has("mounting") || locks.has("mounting")) conflicts.add("无安装孔与现有孔位要求冲突。");
     else { delete fields.mounting; delete sources.mounting; }
   }
-  if (fields.sensor==="SHT31-DIS" && fields.bus && !/^I2C\d*$/.test(String(fields.bus)))
-    issues.add("当前仅支持按一条 I²C 总线核对 SHT31-DIS 地址，请说明总线。");
+  if (isShtDis(fields.sensor) && fields.bus && !/^I2C\d*$/.test(String(fields.bus)))
+    issues.add("当前仅支持按一条 I²C 总线核对传感器地址，请说明总线。");
 
   const addresses=addressesFor(fields);
   if(addresses && !addresses.ok) {

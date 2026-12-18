@@ -1,4 +1,5 @@
 import { yuan } from "./cost.ts";
+import { bill } from "./csv.ts";
 import type { Choice, Row, Selection } from "./types.ts";
 
 function h(value: unknown) {
@@ -70,6 +71,17 @@ function status(c: Choice) {
   return flags.filter(Boolean).join("、") || (c.issues.length ? "待复核" : "");
 }
 
+function changes(c:Choice, batch:number) {
+  const d=c.delta;
+  if(!d) return "";
+  const signed=(v:number)=>(v>0?"+":v<0?"−":"")+per(Math.abs(v),batch);
+  const details=d.lines.map(l=>l.mpn+"（"+l.code+"） · "+l.before+" → "+l.after+" 件 · "+signed(l.changeMicros)+"/板");
+  return `<details class="delta"${d.lines.length<=4?" open":""}>
+<summary>相较第 ${d.revision} 版　${signed(d.changeMicros)}/板</summary>
+<small>按本次价格、批量和备料重算上版首项　${h(d.title)} · ${per(d.beforeMicros,batch)}/板</small>
+${details.length?list(details):"<p>采购量及金额相同。</p>"}</details>`;
+}
+
 function panel(c: Choice, i: number, s: Selection) {
   const margin = c.marginMicros;
   const incomplete = c.totalMicros === null;
@@ -79,7 +91,8 @@ function panel(c: Choice, i: number, s: Selection) {
   const warning = status(c);
   const headline = warning ? "待复核 · " + warning : i === 0 ? "首选方案" : "备选方案";
   return `<article data-option="${i}"${i ? " hidden" : ""}>
-<h2><span class="${warning ? "red" : "teal"}">${headline}　${serial(i)}</span>${h(c.title)}</h2>
+<h2><span class="${warning ? "red" : "teal"}">${headline}　${serial(i)}</span>${h(c.title)}
+<a class="download" href="data:text/csv;charset=utf-8;base64,${Buffer.from(bill(c)).toString("base64")}" download="WishBoard-v${s.revision}-${serial(i)}-BOM.csv">导出方案 ${serial(i)} 的 BOM ↓</a></h2>
 ${c.issues.length ? `<div class="alert">${list(c.issues)}</div>` : ""}
 <div class="summary"><div>
 <h3>${incomplete ? "每板已知小计" : "每板元件估算"}</h3><strong class="price">${hasPrice(c) ? per(amount, s.batch) : "待询价"}</strong>
@@ -90,6 +103,7 @@ ${c.issues.length ? `<div class="alert">${list(c.issues)}</div>` : ""}
 <p class="basis">${incomplete ? "只计已知单价，缺价物料未按零元计入。 " : ""}${reference ?
   "含立创商城展示价，仅供估算，实际采购价须另行确认。" : c.rows.some(r => r.basis === "tier") ?
   "已知价格按导入报价的实际采购数量选档，请核实有效期。" : "暂无适用报价。"}</p>
+${changes(c,s.batch)}
 <details><summary>选型说明与引脚建议</summary>${list(c.notes)}</details>
 </article>`;
 }
@@ -185,7 +199,11 @@ select{min-width:0;max-width:100%;flex:1 1 360px;padding:9px;color:var(--ink);ba
 details{margin:5px 0}
 summary,a{color:var(--teal);cursor:pointer}
 summary{padding:4px 0;font-weight:550}
+.delta{padding:8px 15px;border-left:3px solid var(--teal);background:#f3f8f7;margin:14px 0}
+.delta ul{font-size:14px}
 a{text-underline-offset:3px}
+.download{margin-left:auto;padding:8px 12px;border-radius:6px;border:1px solid var(--teal);font-size:13px;text-decoration:none}
+.download:hover,.download:focus{background:var(--teal);color:white}
 dl{margin:6px 0;font-size:12px;display:grid;grid-template-columns:auto 1fr;gap:4px 8px}
 dt{color:var(--muted)}
 dd{margin:0}
@@ -220,7 +238,8 @@ select{font-size:16px}
 body,main{background:white;margin:0;padding:0;max-width:none;font-size:10pt;print-color-adjust:exact;-webkit-print-color-adjust:exact}
 h1{font-size:20pt;margin:12px 0}h2{font-size:13pt;margin:12px 0}
 h2 span{width:auto}
-.toolbar,summary,noscript{display:none}
+.toolbar,summary,noscript,.download{display:none}
+.delta summary{display:block}
 .scroll{overflow:visible}
 table{min-width:0;font-size:8pt}
 td,th{padding:6px 5px}

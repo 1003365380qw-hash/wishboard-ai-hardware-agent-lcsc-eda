@@ -21,7 +21,7 @@ const lockTargets: Array<[RegExp,Field[]]> = [
   [/走线|布线|铜线/,["traces"]],
   [/预算|成本上限/,["budgetCny"]],
   [/测点数量|测点数/,["points"]],
-  [/主控|MCU/i,["mcu"]],
+  [/主控|MCU|STM32/i,["mcu"]],
   [/层数/,["layers"]],
   [/供电方式/,["power"]],
   [/采购量|批量/,["batch"]],
@@ -112,10 +112,19 @@ export function extractLocal(raw:string, prior:State):Extraction {
       add("function","土壤水分监测");
     if(task && !/(增加|再加|新增|减少|去掉).*(测点|探头|传感器)/.test(s)) add("function",task[1]);
 
-    for (const k of s.matchAll(/(?:STM32[A-Z0-9]*|ESP32(?:-[A-Z0-9]+)?|CH32[A-Z0-9]+|STC[0-9A-Z]+|RP2040|ATMEGA[0-9A-Z]+)(?![A-Z0-9])/gi))
-      if(!excludes.test(s.slice(0,k.index))) add("mcu",k[0].toUpperCase());
-    for (const k of s.matchAll(/(?:SHT\d{2}(?:-DIS)?|BME280|BH1750|DHT(?:11|22)|AHT20|DS18B20)(?![A-Z0-9])/gi))
-      if(!excludes.test(s.slice(0,k.index))) add("sensor",k[0].toUpperCase());
+    // 不截断订货后缀。如 SHT31-DIS-F2.5kS 与 SHT31-DIS-B2.5kS 不能直接替代。
+    const token=/(?<![A-Z0-9])(?:(STM32[A-Z0-9-]*|ESP32(?:-[A-Z0-9]+)?|CH32[A-Z0-9]+|STC[0-9A-Z]+|RP2040|ATMEGA[0-9A-Z]+)|(SHT\d{2}[A-Z0-9]*(?:-[A-Z0-9]+(?:\.[0-9A-Z]+)*)*|BME280|BH1750|DHT(?:11|22)|AHT20|DS18B20)|(C\d{4,}))(?![A-Z0-9])/gi;
+    let lastEnd=0, negative=false;
+    for(const k of s.matchAll(token)) {
+      const prefix=s.slice(lastEnd,k.index).trim();
+      const lead=prefix.replace(/(?:立创|立創|商城|型号|料号|的|\d+\s*[颗个片])+$/g,"").trim();
+      negative=excludes.test(lead) || /排除|禁用|避开|不要用|不采用/.test(lead) ||
+        (negative && /^(?:、|和|与|或|及)$/.test(prefix));
+      const key=k[1]?"mcu":k[2]?"sensor":"requireParts";
+      add(negative?"excludeParts":key,k[0].toUpperCase());
+      if(freeze && key==="requireParts") add("lock",key);
+      lastEnd=k.index+k[0].length;
+    }
     for (const k of s.matchAll(/I[2²]C\s*([0-9]+)?/gi)) {
       if(!excludes.test(s.slice(0,k.index))) add("bus","I2C"+(k[1]??""));
     }

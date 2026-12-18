@@ -1,7 +1,8 @@
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import {analyze, emptyState} from "../wish/analyze.ts";
-import {latest, type Run} from "../wish/store.ts";
+import {latest,readRevision, type Run} from "../wish/store.ts";
+import {attachDeltas} from "./delta.ts";
 import {refresh, type Catalog} from "./catalog.ts";
 import {defaults, select, type Settings} from "./select.ts";
 import {validateQuote} from "./quote.ts";
@@ -55,16 +56,25 @@ export async function partsCommand(args:string[]) {
   const run=demo?example(demo):latest(project)?.run;
   if(!run) throw Error("项目尚无需求存档，请先运行 wish");
   if(quoteFile) cfg.quote=validateQuote(JSON.parse(readFileSync(quoteFile,"utf8").replace(/^\uFEFF/,"")),cached);
-  const initial=select(run,cached,cfg);
-  let report=initial;
+  let catalog:Catalog=cached;
+  let report=select(run,catalog,cfg);
+  const prior=demo==="dual"?example("single"):project && run.state.revision>1?
+    readRevision(project,run.state.revision-1)?.run:undefined;
+  let baseline;
+  if(prior && prior.brief.status==="ready_for_review" && prior.state.fields.batch===report.batch) {
+    try { baseline=select(prior,catalog,cfg); }
+    catch { /* 旧版可能使用本阶段不支持的电路，不影响当前清单。 */ }
+  }
   if(live) {
-    const codes=new Set(initial.options.flatMap(o=>o.rows.map(r=>r.part.code)));
+    const codes=new Set([...report.options,...(baseline?.options??[])].flatMap(o=>o.rows.map(r=>r.part.code)));
     if(!json) console.log("读取 "+codes.size+" 个立创商城公开商品页。只发送商品页请求。");
     const fresh=await refresh([...codes],cached);
-    const catalog:Catalog={...cached,...fresh.catalog};
+    catalog={...cached,...fresh.catalog};
     report=select(run,catalog,cfg);
+    if(prior && baseline) baseline=select(prior,catalog,cfg);
     if(fresh.errors.length) report.warnings.unshift("以下商品页刷新失败，旧价格和库存已停用，商品资料沿用快照。",...fresh.errors);
   }
+  if(baseline) attachDeltas(report,baseline);
   const dir=writeReport(report);
   const review=report.options[0].issues.length>0;
   if(json) console.log(JSON.stringify({ok:!review,dir,report},null,2));

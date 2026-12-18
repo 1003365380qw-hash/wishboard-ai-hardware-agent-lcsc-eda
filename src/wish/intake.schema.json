@@ -43,6 +43,8 @@
               "traces",
               "rhErrorPct",
               "minFlashKB",
+              "requireParts",
+              "excludeParts",
               "delta",
               "lock"
             ]

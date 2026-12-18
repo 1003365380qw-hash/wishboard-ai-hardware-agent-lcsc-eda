@@ -18,6 +18,7 @@ export function modelPrompt(text:string, prior:State) {
     "数值只写阿拉伯数字。boardMm 用毫米宽x高，如 60x35，不含外壳尺寸。batch 是采购板数。budgetCny 仅指明确人民币单板器件上限，不把总价或含贴片费的价格换算成它。holes=0 是无安装孔。请勿把引脚号、产品名或首版编号当作数量。",
     "points 是最终测点数；增加第二个测点写 2。再加一个测点仅用 delta=1，减少一个仅用 delta=-1。避免同时给 points 和 delta。未指明数量不要猜。",
     "rhErrorPct 只表示典型湿度精度要求的正数部分，单位 %RH，不能用湿度报警阈值代替。minFlashKB 仅在明确指定 Flash 最低容量时填写，单位 KB。",
+    "保留型号的完整订货后缀，指定的立创编号放到 requireParts，排除的型号或立创编号放到 excludeParts。每项单独一个事实。不要自行替换器件型号。",
     "保留原设计或锁定时，用多个 key=lock 的事实，每项 value 是一个需保留的字段英文名，例如 boardMm、connector、holes、mounting、indicator、traces、enclosure。不要输出解锁动作。沿用外壳不代表尺寸已知。",
     "仅遇到冲突、歧义、预算口径不清、无法表达的重要要求时在 issues 中写具体中文问题。不要给采购、制造或电气验证结论。",
     JSON.stringify({existing:prior.fields,locks:prior.locks,request:text}),

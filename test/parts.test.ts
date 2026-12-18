@@ -1,11 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {example} from "../src/parts/command.ts";
+import {attachDeltas} from "../src/parts/delta.ts";
 import {analyze} from "../src/wish/analyze.ts";
 import {select,defaults} from "../src/parts/select.ts";
 import {validateQuote} from "../src/parts/quote.ts";
 import {renderHtml} from "../src/parts/html.ts";
-import {bill,summary} from "../src/parts/export.ts";
+import {summary} from "../src/parts/export.ts";
+import {bill} from "../src/parts/csv.ts";
 import snapshot from "../src/parts/snapshot.json" with {type:"json"};
 
 test("实测需求的单/双测点成本可复算，预留灯具和去耦，位号唯一",()=>{
@@ -112,10 +114,65 @@ test("HTML 方案与 BOM 行一一匹配，用户输入不改变页面和 CSV �
   const first=report.options[0];
   first.rows[0].source="=1+1";
   const html=renderHtml(report);
+  const downloads=[...html.matchAll(/href="data:text\/csv;charset=utf-8;base64,([^"]+)"/g)];
+  assert.equal(downloads.length,report.options.length);
+  downloads.forEach((d,i)=>assert.equal(Buffer.from(d[1],"base64").toString("utf8"),bill(report.options[i])));
   assert.doesNotMatch(html,/<script>alert/);
   assert.match(html,/&lt;script&gt;/);
   const rows=[...html.matchAll(/<tr data-options="([\d ]+)"/g)];
   report.options.forEach((c,i)=>assert.equal(rows.filter(r=>r[1].split(" ").includes(String(i))).length,c.rows.length));
   assert.equal(bill(first).split("\r\n").length,first.rows.length+2);
   assert.ok(bill(first).includes('"\'=1+1"'));
+});
+
+test("完整订货号不可截断，明确或排除 C 编号，传感器和主控跨轮保留约束",()=>{
+  const update=(s:string)=>({...analyze(example("auto").state,s),unlocked:[]});
+  for(const name of ["SHT31-DIS-F2.5kS","SHT31-DIS-B10kS"]) {
+    const full=update("鎖定 "+name);
+    assert.equal(full.state.fields.sensor,name.toUpperCase());
+    assert.throws(()=>select(full,snapshot),/传感器型号/);
+  }
+  const two=update("要2顆 SHT30-DIS-B2.5kS");
+  assert.equal(two.state.fields.points,2);
+  assert.equal(select(two,snapshot).options[0].sensor,"C77361");
+  assert.equal(analyze(two.state,"增加一个测点").brief.status,"blocked");
+  const ban=update("不用 SHT30，排除 STM32F030F4P6，预算 50 元");
+  const next={...analyze(ban.state,"首批12片"),unlocked:[]};
+  assert.ok(select(next,snapshot).options.every(o=>o.sensor!=="C77361" && o.mcu!=="C32908"));
+  assert.ok(select(update("指定 C80862，排除 C7507407"),snapshot).options.every(o=>
+    o.sensor==="C80862" && o.usb==="C7507408"));
+  assert.throws(()=>select(update("只用 C99999999"),snapshot),/料号/);
+  for(const k of ["锁定主控","锁定传感器型号"]) assert.throws(()=>select(update(k),snapshot),/已锁定/);
+  assert.equal(analyze(update("锁定 STM32F030F4P6").state,"不用 STM32F030F4P6").brief.status,"blocked");
+});
+
+test("F030F4 的硬件 I²C 与串口分开分配，避免套用 xC 引脚",()=>{
+  const s=select(example("dual"),snapshot);
+  for(const c of s.options) {
+    const text=c.notes.join(" ");
+    assert.doesNotMatch(text,/PF0|PF1/);
+    if(c.mcu==="C32908") assert.match(text,/PA9\/PA10 接 I²C1，PA2\/PA3 接 USART1/);
+    else assert.match(text,/PB6\/PB7 接 I²C1，PA2\/PA3 接 USART2/);
+  }
+});
+
+test("按同一批量重算改版差额，缺价或批量变化不报增量",()=>{
+  const a=select(example("single"),snapshot);
+  const b=select(example("dual"),snapshot);
+  attachDeltas(b,a);
+  const d=b.options[0].delta!;
+  assert.equal(d.beforeMicros,2214010000);
+  assert.equal(d.changeMicros,1761780000);
+  assert.match(summary(b),/\+17\.6178/);
+  assert.equal(d.lines.length,4);
+  assert.deepEqual(d.lines.map(l=>l.code),["C80862","C14663","C2286","C21190"]);
+  for(const c of b.options) {
+    assert.equal(c.delta!.lines.reduce((v,r)=>v+r.changeMicros,0),c.totalMicros!-d.beforeMicros);
+  }
+  const partial=select(example("dual"),snapshot,{...defaults,strict:true});
+  attachDeltas(partial,a);
+  assert.equal(partial.options[0].delta,undefined);
+  const diffBatch=select(example("dual"),snapshot);
+  attachDeltas(diffBatch,{...a,batch:101});
+  assert.equal(diffBatch.options[0].delta,undefined);
 });

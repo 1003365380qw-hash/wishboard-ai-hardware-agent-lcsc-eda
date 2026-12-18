@@ -9,12 +9,12 @@ import type {Choice, Selection, Row} from "./types.ts";
 export type Settings={strategy:Selection["strategy"],sparePct:number,quote?:Quote,strict?:boolean};
 export const defaults:Settings={strategy:"cost",sparePct:0};
 const profiles=[
-  {code:"C77361",name:"SHT30",rh:2},
-  {code:"C80862",name:"SHT31",rh:2},
-  {code:"C90161",name:"SHT35",rh:1.5},
+  {code:"C77361",name:"SHT30",rh:2,temperature:"0–65 ℃ 典型温度误差 ±0.2 ℃"},
+  {code:"C80862",name:"SHT31",rh:2,temperature:"0–90 ℃ 典型温度误差 ±0.2 ℃"},
+  {code:"C90161",name:"SHT35",rh:1.5,temperature:"20–60 ℃ 典型温度误差 ±0.1 ℃"},
 ];
 const controllers=[
-  {code:"C32908",name:"STM32F030F4P6",flash:16,pins:"PF1/PF0 接 I²C1，使用内部时钟。PA9/PA10 接 USART1。"},
+  {code:"C32908",name:"STM32F030F4P6",flash:16,pins:"PA9/PA10 接 I²C1，PA2/PA3 接 USART1。"},
   {code:"C724040",name:"STM32G030F6P6",flash:32,pins:"PB6/PB7 接 I²C1，PA2/PA3 接 USART2。"},
 ];
 const sockets=["C7507408","C7507407"];
@@ -37,6 +37,9 @@ export function blockers(run:Run) {
     errors.push("请明确首批数量和每板元器件人民币预算。");
   if(run.state.locks.includes("indicator") && String(f.excludeOutputs).includes("灯光提示"))
     errors.push("已锁定指示灯，排除灯光提示前请先核对约束。");
+  if(run.state.locks.includes("sensor") && !f.sensor) errors.push("已锁定传感器，请补充原传感器型号。");
+  if(run.state.locks.includes("mcu") && (!f.mcu || !controllers.some(m=>m.name===String(f.mcu).toUpperCase())))
+    errors.push("已锁定主控，请补充原主控的完整型号。");
   if(f.features && /蜂鸣|电池|充电|电机|继电器|水泵|加热|风扇/.test(simplify(String(f.features))))
     errors.push("附加要求超出已核对的器件范围，请先复核附加功能。");
   if(!errors.length && run.brief.status!=="ready_for_review") errors.push("请先补齐需求。");
@@ -87,9 +90,15 @@ export function select(run:Run, catalog:Catalog, config:Settings=defaults):Selec
   if(!sensors.length) throw Error("没有符合传感器型号 "+(sensorName||"不限")+" 和湿度典型精度要求的候选，保留原要求。");
   if(!mcus.length) throw Error("没有符合主控型号 "+(mcuName||"不限")+" 和 Flash 容量要求的候选，保留原要求。");
 
+  const required=f.requireParts?String(f.requireParts).toUpperCase().split("、"):[];
+  const excluded=f.excludeParts?String(f.excludeParts).toUpperCase().split("、"):[];
   const options:Choice[]=[];
   for(const s of sensors) for(const m of mcus) for(const usb of sockets) {
     const lines=components(s.code,m.code,usb,points,serial,lamp);
+    const parts=lines.map(([code])=>code);
+    if(required.some(id=>!parts.includes(id)) || excluded.some(id=>parts.includes(id) ||
+        id===s.name || id===s.name+"-DIS" || m.name.startsWith(id) ||
+        parts.some(code=>catalog[code].mpn.toUpperCase()===id))) continue;
     const rows:Row[]=lines.map(([code,role,refs])=>{
       const part=catalog[code];
       const price=pricing(part,quote);
@@ -110,7 +119,7 @@ export function select(run:Run, catalog:Catalog, config:Settings=defaults):Selec
     if(marginMicros!==null && marginMicros<0) issues.push("每板超预算约 "+yuan(-marginMicros,batch,4)+" 元");
     const basis=missing.length?"missing":rows.some(r=>r.basis==="reference")?"reference":"tier";
     const notes=[
-      "湿度典型精度 ±"+s.rh+"%RH，温度典型精度 "+catalog[s.code].specs["温度精度"]+"。精度随环境变化。",
+      "湿度典型精度 ±"+s.rh+"%RH，"+s.temperature+"。精度随环境变化。",
       m.flash+" KB Flash。"+m.pins,
       points===1?"U1 用 0x44，ADDR 接低电平。":"U1 用 0x44、U2 用 0x45，ADDR 分别接低、高电平。",
       "Type-C 仅取电，"+catalog[usb].mpn+" 须核对焊盘和外壳开口。",
@@ -119,6 +128,7 @@ export function select(run:Run, catalog:Catalog, config:Settings=defaults):Selec
       rows,notes,issues,short,unknown,missing,basis,subtotalMicros,totalMicros,marginMicros});
   }
 
+  if(!options.length) throw Error("指定或排除的型号和料号使所有方案不可用，请核对 "+[...required,...excluded].join("、")+"。");
   // 先看能否供应和完整核价，再看预算和用户偏好。缺价的小计不参与低价排名。
   function rank(c:Choice) {
     return [
@@ -139,8 +149,8 @@ export function select(run:Run, catalog:Catalog, config:Settings=defaults):Selec
     first.issues.length?"没有同时满足供货、价格完整性和预算的方案，首项仅供排查。":
       "先排除缺货、缺价、库存不明和超预算组合，优先完整阶梯报价。"+
       ({cost:"同等条件按整批采购成本从低到高排序。",accuracy:"同等条件优先较小的典型湿度误差。",memory:"同等条件优先较大的程序存储空间。"}[strategy]),
-    "规格匹配的传感器　"+sensors.map(s=>s.name).join("、")+"。",
-    "规格匹配的主控　"+mcus.map(m=>m.name).join("、")+"，均使用 3.3 V 逻辑和内部时钟。",
+    "规格匹配的传感器　"+sensors.filter(s=>options.some(c=>c.sensor===s.code)).map(s=>s.name).join("、")+"。",
+    "规格匹配的主控　"+mcus.filter(m=>options.some(c=>c.mcu===m.code)).map(m=>m.name).join("、")+"，均使用 3.3 V 逻辑和内部时钟。",
   ];
   if(!first.issues.length && first.totalMicros!==null) {
     const other=options.find(o=>o.sensor===first.sensor && o.usb===first.usb && o.mcu!==first.mcu &&
@@ -160,6 +170,8 @@ export function select(run:Run, catalog:Catalog, config:Settings=defaults):Selec
     "安装孔 "+f.holes+" 个"+(f.mounting?" · "+f.mounting:""),
     ...(f.rhErrorPct?["湿度典型误差不超过 ±"+f.rhErrorPct+"%RH"]:[]),
     ...(f.minFlashKB?["Flash 至少 "+f.minFlashKB+" KB"]:[]),
+    ...(required.length?["指定料号　"+required.join("、")]:[]),
+    ...(excluded.length?["排除料件　"+excluded.join("、")]:[]),
     ...locks.map(k=>"锁定"+labels[k]+" · "+(f[k]??"沿用原设计，待核对工程")),
   ];
   const warnings=[

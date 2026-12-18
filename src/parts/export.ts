@@ -2,43 +2,12 @@ import {existsSync,lstatSync,mkdirSync,mkdtempSync,writeFileSync} from "node:fs"
 import {join} from "node:path";
 import {yuan} from "./cost.ts";
 import {renderHtml} from "./html.ts";
-import type {Choice, Selection} from "./types.ts";
-
-const basis={tier:"导入阶梯价",reference:"含商城展示价",missing:"待询价"};
-const stock={enough:"快照够用",short:"不足",unknown:"待核对"};
-
-function csv(rows:(string|number|null)[][]) {
-  return "\uFEFF"+rows.map(row=>row.map(v=>{
-    const text=v===null?"":String(v).replace(/[\r\n\t]/g," ");
-    const clean=typeof v==="string" && /^\s*[=+\-@]/.test(text) && !/^-\d+(\.\d+)?$/.test(text) ? "'"+text:text;
-    return '"'+clean.replaceAll('"','""')+'"';
-  }).join(",")).join("\r\n")+"\r\n";
-}
-
-export function bill(c:Choice) {
-  return csv([
-    ["用途","位号","厂家型号","立创编号","品牌","封装","单板用量","总需求","采购量","余量","起购量","采购步长",
-      "库存快照","库存判断","价格口径","阶梯起点","单价 CNY","小计 CNY","来源","数据时间","立创商品页","数据手册"],
-    ...c.rows.map(r=>[r.role,r.refs.join(" "),r.part.mpn,r.part.code,r.part.brand,r.part.package,
-      r.refs.length,r.need,r.buy,r.spare,r.offer.moq,r.offer.step,r.offer.stock,stock[r.stock],
-      r.basis==="reference"?"公开展示价":basis[r.basis],r.tierMin,r.unit,
-      r.totalMicros===null?null:yuan(r.totalMicros,1,6),r.source,r.at,r.part.url,r.part.datasheet]),
-  ]);
-}
-
-function compare(report:Selection) {
-  return csv([
-    ["方案序号","测点","板数","备料百分比","传感器","主控","Type-C","价格口径","已知小计 CNY",
-      "整批合计 CNY","分摊每板 CNY","每板预算 CNY","每板余量 CNY","待核对"],
-    ...report.options.map((c,i)=>[i+1,report.points,report.batch,report.sparePct,c.sensor,c.mcu,c.usb,
-      basis[c.basis],c.subtotalMicros?yuan(c.subtotalMicros,1,6):null,c.totalMicros===null?null:yuan(c.totalMicros,1,6),
-      c.totalMicros===null?null:yuan(c.totalMicros,report.batch,6),
-      report.budgetCny,c.marginMicros===null?null:yuan(c.marginMicros,report.batch,6),c.issues.join(" / ")]),
-  ]);
-}
+import type {Selection} from "./types.ts";
+import {basis,bill,compare,csv} from "./csv.ts";
 
 export function summary(report:Selection) {
   const first=report.options[0];
+  const d=first.delta;
   const amount=!first.subtotalMicros?"全部物料待询价，暂无可用小计。":first.totalMicros===null ?
     "已知小计 "+yuan(first.subtotalMicros)+" 元，缺价时不计算整批总价和预算余量。" :
     "整批 "+yuan(first.totalMicros)+" 元 · 分摊 "+yuan(first.totalMicros,report.batch,4)+
@@ -47,6 +16,8 @@ export function summary(report:Selection) {
     "愿板 · "+report.project+" 第 "+report.revision+" 版 · "+report.points+" 个测点 · "+report.batch+" 块 · 备料 "+report.sparePct+"%",
     "比较 "+report.options.length+" 个组合 · "+basis[first.basis],
     (first.issues.length?"待复核　":"首选　")+first.title, amount,
+    ...(d?["相较第 "+d.revision+" 版首项按同条件重算，每板差额 "+
+      (d.changeMicros>0?"+":"")+yuan(d.changeMicros,report.batch,4)+" 元。"]:[]),
     ...first.issues,...report.reasons.slice(3),...report.warnings,
   ].join("\n");
 }
@@ -63,6 +34,10 @@ export function writeReport(report:Selection) {
   write("report.html",renderHtml(report));
   write("bom.csv",bill(first));
   write("comparison.csv",compare(report));
+  if(first.delta) write("changes.csv",csv([
+    ["立创编号","厂家型号","上版采购量","本版采购量","整批差额 CNY","每板差额 CNY"],
+    ...first.delta.lines.map(l=>[l.code,l.mpn,l.before,l.after,yuan(l.changeMicros,1,6),yuan(l.changeMicros,report.batch,6)]),
+  ]));
   json("selection.json",report);
   // 不预填商品页展示价，避免误导为采购报价。
   json("quote-template.json",{currency:"CNY",source:"",quotedAt:"",

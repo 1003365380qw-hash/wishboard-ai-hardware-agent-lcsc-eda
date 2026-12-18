@@ -30,7 +30,14 @@ export function latest(project:string):{run:Run,dir:string} | undefined {
   if(!existsSync(root)) return;
   const v=readdirSync(root).filter(n=>/^\d{6}$/.test(n)).sort().at(-1);
   if(!v) return;
+  return readRevision(project,Number(v));
+}
+
+export function readRevision(project:string, revision:number):{run:Run,dir:string} | undefined {
+  if(!Number.isSafeInteger(revision) || revision<1 || revision>999999) throw Error("无效的需求版本");
+  const root=directory(project), v=version(revision);
   const dir=join(root,v);
+  if(!existsSync(dir)) return;
   const path=join(dir,"requirements.json");
   if (!lstatSync(dir).isDirectory() || !lstatSync(path).isFile()) throw Error("存档路径异常");
   const run:Run=JSON.parse(readFileSync(path,"utf8"));

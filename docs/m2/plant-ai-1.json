@@ -1,0 +1,104 @@
+{
+  "state": {
+    "schema": "wishboard-intake/v1",
+    "project": "plant-ai",
+    "revision": 1,
+    "fields": {
+      "batch": 20,
+      "budgetCny": 35,
+      "product": "阳台盆栽缺水提醒器",
+      "function": "土壤过干时通过一颗小灯缓慢闪烁提醒",
+      "features": "夜间不扰眠、不连接手机、不改动现有花盆"
+    },
+    "locks": [],
+    "sources": {
+      "batch": {
+        "engine": "local",
+        "revision": 1,
+        "evidence": "20塊"
+      },
+      "budgetCny": {
+        "engine": "local",
+        "revision": 1,
+        "evidence": "35元"
+      },
+      "product": {
+        "engine": "codex",
+        "revision": 1,
+        "evidence": "我想讓陽台的盆栽自己喊渴"
+      },
+      "function": {
+        "engine": "codex",
+        "revision": 1,
+        "evidence": "土太乾時讓一顆小燈慢慢閃"
+      },
+      "features": {
+        "engine": "codex",
+        "revision": 1,
+        "evidence": "我想讓陽台的盆栽自己喊渴。土太乾時讓一顆小燈慢慢閃，晚上別吵醒人，也不要連手機。先試做20塊，每塊板的元件預算35元，不改現有花盆。"
+      }
+    }
+  },
+  "brief": {
+    "project": "plant-ai",
+    "revision": 1,
+    "text": "我想讓陽台的盆栽自己喊渴。土太乾時讓一顆小燈慢慢閃，晚上別吵醒人，也不要連手機。先試做20塊，每塊板的元件預算35元，不改現有花盆。",
+    "engine": "codex",
+    "fields": {
+      "batch": 20,
+      "budgetCny": 35,
+      "product": "阳台盆栽缺水提醒器",
+      "function": "土壤过干时通过一颗小灯缓慢闪烁提醒",
+      "features": "夜间不扰眠、不连接手机、不改动现有花盆"
+    },
+    "locks": [],
+    "changes": [
+      {
+        "key": "product",
+        "before": null,
+        "after": "阳台盆栽缺水提醒器"
+      },
+      {
+        "key": "function",
+        "before": null,
+        "after": "土壤过干时通过一颗小灯缓慢闪烁提醒"
+      },
+      {
+        "key": "features",
+        "before": null,
+        "after": "夜间不扰眠、不连接手机、不改动现有花盆"
+      },
+      {
+        "key": "batch",
+        "before": null,
+        "after": 20
+      },
+      {
+        "key": "budgetCny",
+        "before": null,
+        "after": 35
+      }
+    ],
+    "status": "needs_input",
+    "conflicts": [],
+    "suggestions": [],
+    "questions": [
+      "一块板需要几个测点？例如 1 个测点。",
+      "怎么看结果？例如串口输出、OLED 显示，或无需输出。",
+      "打算怎么供电？例如 Type-C 供电。",
+      "电路板可用的长和宽是多少？例如板框 60 × 35 mm。",
+      "怎么固定？例如无安装孔，或 2 个安装孔并说明孔径和孔距。",
+      "能用双层板吗？可回复“双层板”。"
+    ]
+  },
+  "metrics": {
+    "usage": {
+      "input_tokens": 8779,
+      "cached_input_tokens": 0,
+      "output_tokens": 201
+    },
+    "elapsedMs": 120082,
+    "model": null
+  },
+  "unlocked": []
+}

@@ -1,0 +1,119 @@
+{
+  "state": {
+    "schema": "wishboard-intake/v1",
+    "project": "drybox-ai",
+    "revision": 1,
+    "fields": {
+      "batch": 100,
+      "budgetCny": 50,
+      "power": "Type-C",
+      "enclosure": "沿用现有外壳",
+      "product": "3D打印耗材干燥盒",
+      "function": "自动报告盒内温湿度"
+    },
+    "locks": [
+      "enclosure"
+    ],
+    "sources": {
+      "batch": {
+        "engine": "local",
+        "revision": 1,
+        "evidence": "先做100片"
+      },
+      "budgetCny": {
+        "engine": "local",
+        "revision": 1,
+        "evidence": "50元"
+      },
+      "power": {
+        "engine": "local",
+        "revision": 1,
+        "evidence": "用Type-C供電"
+      },
+      "enclosure": {
+        "engine": "local",
+        "revision": 1,
+        "evidence": "現有外殼不能改"
+      },
+      "product": {
+        "engine": "codex",
+        "revision": 1,
+        "evidence": "我的3D打印耗材受潮了，想讓乾燥盒自己報出裡面的溫濕度"
+      },
+      "function": {
+        "engine": "codex",
+        "revision": 1,
+        "evidence": "想讓乾燥盒自己報出裡面的溫濕度"
+      }
+    }
+  },
+  "brief": {
+    "project": "drybox-ai",
+    "revision": 1,
+    "text": "我的3D打印耗材受潮了，想讓乾燥盒自己報出裡面的溫濕度，用Type-C供電，先做100片，單板元件不能超過50元，現有外殼不能改。",
+    "engine": "codex",
+    "fields": {
+      "batch": 100,
+      "budgetCny": 50,
+      "power": "Type-C",
+      "enclosure": "沿用现有外壳",
+      "product": "3D打印耗材干燥盒",
+      "function": "自动报告盒内温湿度"
+    },
+    "locks": [
+      "enclosure"
+    ],
+    "changes": [
+      {
+        "key": "product",
+        "before": null,
+        "after": "3D打印耗材干燥盒"
+      },
+      {
+        "key": "function",
+        "before": null,
+        "after": "自动报告盒内温湿度"
+      },
+      {
+        "key": "power",
+        "before": null,
+        "after": "Type-C"
+      },
+      {
+        "key": "batch",
+        "before": null,
+        "after": 100
+      },
+      {
+        "key": "budgetCny",
+        "before": null,
+        "after": 50
+      },
+      {
+        "key": "enclosure",
+        "before": null,
+        "after": "沿用现有外壳"
+      }
+    ],
+    "status": "needs_input",
+    "conflicts": [],
+    "suggestions": [],
+    "questions": [
+      "怎么看结果？例如串口输出、OLED 显示，或无需输出。",
+      "输入电压是多少？例如 5 V。",
+      "电路板可用的长和宽是多少？例如板框 60 × 35 mm。",
+      "怎么固定？例如无安装孔，或 2 个安装孔并说明孔径和孔距。",
+      "能用双层板吗？可回复“双层板”。"
+    ]
+  },
+  "metrics": {
+    "usage": {
+      "input_tokens": 8759,
+      "cached_input_tokens": 0,
+      "output_tokens": 177
+    },
+    "elapsedMs": 120888,
+    "model": null
+  },
+  "unlocked": []
+}

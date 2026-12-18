@@ -1,0 +1,174 @@
+{
+  "state": {
+    "schema": "wishboard-intake/v1",
+    "project": "drybox-ai",
+    "revision": 3,
+    "fields": {
+      "batch": 100,
+      "budgetCny": 50,
+      "power": "Type-C",
+      "enclosure": "沿用现有外壳",
+      "product": "3D打印耗材干燥盒",
+      "function": "自动报告盒内温湿度",
+      "boardMm": "60x35",
+      "holes": 0,
+      "layers": 2,
+      "voltageV": 5,
+      "points": 2,
+      "outputs": "串口",
+      "sensor": "SHT31-DIS",
+      "bus": "I2C1"
+    },
+    "locks": [
+      "enclosure",
+      "boardMm",
+      "connector",
+      "indicator",
+      "bus"
+    ],
+    "sources": {
+      "batch": {
+        "engine": "local",
+        "revision": 1,
+        "evidence": "先做100片"
+      },
+      "budgetCny": {
+        "engine": "local",
+        "revision": 1,
+        "evidence": "50元"
+      },
+      "power": {
+        "engine": "local",
+        "revision": 1,
+        "evidence": "用Type-C供電"
+      },
+      "enclosure": {
+        "engine": "local",
+        "revision": 1,
+        "evidence": "現有外殼不能改"
+      },
+      "product": {
+        "engine": "codex",
+        "revision": 1,
+        "evidence": "我的3D打印耗材受潮了，想讓乾燥盒自己報出裡面的溫濕度"
+      },
+      "function": {
+        "engine": "codex",
+        "revision": 1,
+        "evidence": "想讓乾燥盒自己報出裡面的溫濕度"
+      },
+      "boardMm": {
+        "engine": "local",
+        "revision": 2,
+        "evidence": "60×35 mm"
+      },
+      "holes": {
+        "engine": "local",
+        "revision": 2,
+        "evidence": "沒有安裝孔"
+      },
+      "layers": {
+        "engine": "local",
+        "revision": 2,
+        "evidence": "雙層"
+      },
+      "voltageV": {
+        "engine": "local",
+        "revision": 2,
+        "evidence": "5V"
+      },
+      "points": {
+        "engine": "local",
+        "revision": 3,
+        "evidence": "再增加一個測點"
+      },
+      "outputs": {
+        "engine": "local",
+        "revision": 2,
+        "evidence": "串口輸出"
+      },
+      "sensor": {
+        "engine": "local",
+        "revision": 2,
+        "evidence": "1 顆 SHT31-DIS"
+      },
+      "bus": {
+        "engine": "local",
+        "revision": 2,
+        "evidence": "I2C1"
+      }
+    }
+  },
+  "brief": {
+    "project": "drybox-ai",
+    "revision": 3,
+    "text": "再增加一個測點，共用原來的總線，保留接口和指示燈位置。",
+    "engine": "codex",
+    "fields": {
+      "batch": 100,
+      "budgetCny": 50,
+      "power": "Type-C",
+      "enclosure": "沿用现有外壳",
+      "product": "3D打印耗材干燥盒",
+      "function": "自动报告盒内温湿度",
+      "boardMm": "60x35",
+      "holes": 0,
+      "layers": 2,
+      "voltageV": 5,
+      "points": 2,
+      "outputs": "串口",
+      "sensor": "SHT31-DIS",
+      "bus": "I2C1"
+    },
+    "locks": [
+      "enclosure",
+      "boardMm",
+      "connector",
+      "indicator",
+      "bus"
+    ],
+    "changes": [
+      {
+        "key": "points",
+        "before": 1,
+        "after": 2
+      }
+    ],
+    "status": "ready_for_review",
+    "conflicts": [],
+    "suggestions": [],
+    "questions": [],
+    "addresses": {
+      "ok": true,
+      "code": "OK",
+      "assignments": [
+        {
+          "id": "U1",
+          "bus": "I2C1",
+          "model": "SHT31-DIS",
+          "address": 68,
+          "addrPin": "LOW"
+        },
+        {
+          "id": "U2",
+          "bus": "I2C1",
+          "model": "SHT31-DIS",
+          "address": 69,
+          "addrPin": "HIGH"
+        }
+      ],
+      "suggestions": [],
+      "message": "已为 2 个器件规划静态地址。请核对实际 ADDR 引脚连接。"
+    }
+  },
+  "metrics": {
+    "usage": {
+      "input_tokens": 8840,
+      "cached_input_tokens": 0,
+      "output_tokens": 97
+    },
+    "elapsedMs": 117417,
+    "model": null
+  },
+  "unlocked": []
+}

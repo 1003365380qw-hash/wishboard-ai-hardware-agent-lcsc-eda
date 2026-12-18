@@ -14,6 +14,7 @@ export type Choice = {
   missing:string[], short:string[], unknown:string[],
   basis:"tier"|"reference"|"missing",
   subtotalMicros:number, totalMicros:number|null, marginMicros:number|null,
+  unpricedCapMicros?:number,
   delta?:Delta,
 };
 export type Selection = {

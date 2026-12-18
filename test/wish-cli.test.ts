@@ -133,7 +133,17 @@ test("愿板对话中直接选型，支持 CLI 再核价、严格缺价和失败
   const {dir,report}=JSON.parse(result.stdout);
   assert.equal(report.options[0].mcu,"C724040");
   assert.equal(report.sparePct,2);
-  assert.deepEqual(readdirSync(join(cwd,dir)).sort(),["bom.csv","comparison.csv","quote-template.json","report.html","selection.json"]);
+  assert.deepEqual(readdirSync(join(cwd,dir)).sort(),["bom.csv","comparison.csv","quote-template.json","report.html","review.csv","selection.json"]);
+  const empty=parts("--review",join(dir,"review.csv"));
+  assert.equal(empty.status,2);
+  assert.equal(JSON.parse(empty.stdout).report.options[0].subtotalMicros,0);
+  const rerun=spawnSync(process.execPath,[cli,"wish","--start"],{cwd,encoding:"utf8",timeout:15000,
+    input:[project,"","/review",'"'+join(cwd,dir,"review.csv")+'"',"/exit",""].join("\n")});
+  assert.equal(rerun.status,0,rerun.stderr);
+  assert.match(rerun.stdout,/全部物料待询价/);
+  assert.equal(parts("--review",join(dir,"review.csv"),"--lcsc").status,1);
+  assert.equal(parts("--lcsc","--refresh").status,1);
+  assert.equal(parts("--lcsc","--quote","quote.json").status,1);
   const template=JSON.parse(readFileSync(join(cwd,dir,"quote-template.json"),"utf8"));
   template.source="模拟导入";
   template.quotedAt="2026-12-18";
@@ -145,6 +155,11 @@ test("愿板对话中直接选型，支持 CLI 再核价、严格缺价和失败
   const priced=parts("--strict","--quote","quote.json");
   assert.equal(priced.status,0,priced.stderr);
   assert.equal(JSON.parse(priced.stdout).report.options[0].basis,"tier");
+  const used=join(cwd,JSON.parse(priced.stdout).dir,"quote-used.json");
+  assert.equal(JSON.parse(readFileSync(used,"utf8")).strict,true);
+  const replay=parts("--quote",used);
+  assert.equal(replay.status,0,replay.stderr);
+  assert.deepEqual(JSON.parse(replay.stdout).report.options,JSON.parse(priced.stdout).report.options);
   const strict=parts("--strict");
   assert.equal(strict.status,2);
   assert.equal(JSON.parse(strict.stdout).report.options[0].totalMicros,null);

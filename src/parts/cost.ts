@@ -1,8 +1,12 @@
-export type Tier = { min: number; price: string };
+export type Tier = { min: number; max?: number; price: string };
+const stockStatuses = ["in_stock", "sufficient", "out_of_stock", "unknown"] as const;
+export type StockStatus = typeof stockStatuses[number];
 export type Offer = {
   moq: number;
   step: number;
+  stepEstimated?: boolean;
   stock: number | null;
+  stockStatus?: StockStatus;
   tiers: Tier[];
   reference: string | null;
 };
@@ -54,6 +58,23 @@ function ceilDiv(n: bigint, d: bigint) {
   return (n + d - 1n) / d;
 }
 
+// 数量上下限均含端点。省略上限时延续至下一档之前，末档可以没有上限。
+export function tierRanges(tiers: Tier[]): Tier[] {
+  const ranges = tiers.map(tier => {
+    if (!tier) throw new TypeError("无效的报价阶梯");
+    integer(tier.min, "阶梯数量");
+    if (tier.max !== undefined) integer(tier.max, "阶梯上限", tier.min);
+    return { ...tier };
+  }).sort((a, b) => a.min - b.min);
+  for (let i = 1; i < ranges.length; i++) {
+    const prev = ranges[i - 1], next = ranges[i];
+    if (prev.min === next.min) throw new RangeError("阶梯数量重复");
+    if (prev.max === undefined) prev.max = next.min - 1;
+    else if (prev.max >= next.min) throw new RangeError("报价阶梯范围重叠");
+  }
+  return ranges;
+}
+
 export function costLine(offer: Offer, perBoard: number, batch: number, sparePct: number): Line {
   if (!offer || !Array.isArray(offer.tiers)) throw new TypeError("缺少有效的报价阶梯列表");
   const need = safe(integer(perBoard, "单板用量") * integer(batch, "板数"), "需求量");
@@ -61,21 +82,26 @@ export function costLine(offer: Offer, perBoard: number, batch: number, sparePct
   const min = integer(offer.moq, "起订量");
   const step = integer(offer.step, "采购步长");
   const buy = safe(ceilDiv(target < min ? min : target, step) * step, "采购量");
+  if (offer.stepEstimated !== undefined && typeof offer.stepEstimated !== "boolean")
+    throw new TypeError("采购步长估算标记应为布尔值");
   if (offer.stock !== null) integer(offer.stock, "库存", 0);
+  if (offer.stockStatus !== undefined) {
+    if (!stockStatuses.includes(offer.stockStatus)) throw new TypeError("无效的库存状态");
+    if (offer.stock !== (offer.stockStatus === "out_of_stock" ? 0 : null))
+      throw new RangeError("库存状态与库存数量不符");
+  }
   const stock = offer.stock === null ? "unknown" : offer.stock < buy ? "short" : "enough";
 
-  // 校验所有报价，按实际采购量选档，不要求输入已排序。
+  // 校验所有报价。仅未到首档时可用显式提供的参考价，缺档或超出末档则待询价。
+  const ranges = tierRanges(offer.tiers);
+  const reference = offer.reference === null ? null : toMicros(offer.reference);
+  const allowReference = !ranges.length || buy < ranges[0].min;
   let tierMin: number | null = null;
-  let unit = offer.reference;
-  let price = unit === null ? null : toMicros(unit);
-  const seen = new Set<number>();
-  for (const tier of offer.tiers) {
-    if (!tier) throw new TypeError("无效的报价阶梯");
-    integer(tier.min, "阶梯数量");
-    if (seen.has(tier.min)) throw new RangeError("阶梯数量重复");
-    seen.add(tier.min);
+  let unit = allowReference ? offer.reference : null;
+  let price = allowReference ? reference : null;
+  for (const tier of ranges) {
     const micros = toMicros(tier.price);
-    if (tier.min <= buy && (tierMin === null || tier.min > tierMin)) {
+    if (tier.min <= buy && (tier.max === undefined || buy <= tier.max)) {
       tierMin = tier.min;
       unit = tier.price;
       price = micros;

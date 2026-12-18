@@ -100,7 +100,7 @@ export function select(run:Run, catalog:Catalog, config:Settings=defaults):Selec
         id===s.name || id===s.name+"-DIS" || m.name.startsWith(id) ||
         parts.some(code=>catalog[code].mpn.toUpperCase()===id))) continue;
     const rows:Row[]=lines.map(([code,role,refs])=>{
-      const part=catalog[code];
+      const part=quote?.strict?{...catalog[code],reference:null,stock:null}:catalog[code];
       const price=pricing(part,quote);
       if(config.strict) price.offer.reference=null;
       return {role,refs,part,...price,...costLine(price.offer,refs.length,batch,sparePct)};
@@ -113,9 +113,12 @@ export function select(run:Run, catalog:Catalog, config:Settings=defaults):Selec
     const subtotalMicros=total(rows.reduce((a,r)=>a+(r.totalMicros??0),0));
     const totalMicros=missing.length?null:subtotalMicros;
     const marginMicros=totalMicros===null?null:budget-totalMicros;
+    const partial=missing.length && subtotalMicros>0 ? {unpricedCapMicros:Math.max(0,budget-subtotalMicros)} : {};
     if(short.length) issues.push("库存不足　"+short.join("、"));
-    if(unknown.length) issues.push("库存待查　"+unknown.join("、"));
+    if(unknown.length) issues.push("库存数量待核　"+unknown.join("、"));
     if(missing.length) issues.push("待询价　"+missing.join("、")+"，仅统计已知小计。");
+    if(missing.length && subtotalMicros>=budget)
+      issues.push("已知小计已达到或超过整批预算，补齐缺价后将超预算。");
     if(marginMicros!==null && marginMicros<0) issues.push("每板超预算约 "+yuan(-marginMicros,batch,4)+" 元");
     const basis=missing.length?"missing":rows.some(r=>r.basis==="reference")?"reference":"tier";
     const notes=[
@@ -125,7 +128,7 @@ export function select(run:Run, catalog:Catalog, config:Settings=defaults):Selec
       "Type-C 仅取电，"+catalog[usb].mpn+" 须核对焊盘和外壳开口。",
     ];
     options.push({sensor:s.code,mcu:m.code,usb,title:s.name+" · "+m.name+" · "+catalog[usb].mpn,
-      rows,notes,issues,short,unknown,missing,basis,subtotalMicros,totalMicros,marginMicros});
+      rows,notes,issues,short,unknown,missing,basis,subtotalMicros,totalMicros,marginMicros,...partial});
   }
 
   if(!options.length) throw Error("指定或排除的型号和料号使所有方案不可用，请核对 "+[...required,...excluded].join("、")+"。");
@@ -133,9 +136,12 @@ export function select(run:Run, catalog:Catalog, config:Settings=defaults):Selec
   function rank(c:Choice) {
     return [
       Number(c.short.length>0), Number(c.missing.length>0), Number(c.unknown.length>0),
-      Number(c.marginMicros!==null && c.marginMicros<0),Number(c.basis!=="tier"),
-      c.issues.length===0 && strategy==="accuracy"?distance(c):0,
-      c.issues.length===0 && strategy==="memory"?-flash(c):0,
+      Number((c.marginMicros!==null && c.marginMicros<0) || c.unpricedCapMicros===0),Number(c.basis!=="tier"),
+      strategy==="accuracy"?distance(c):0,
+      strategy==="memory"?-flash(c):0,
+      c.rows.filter(r=>r.offer.stockStatus==="unknown").length,
+      c.missing.length?-c.rows.filter(r=>r.basis==="tier").length:0,
+      c.rows.filter(r=>r.offer.stockStatus==="in_stock").length,
       c.totalMicros??Number.MAX_SAFE_INTEGER,
     ];
   }
@@ -152,6 +158,7 @@ export function select(run:Run, catalog:Catalog, config:Settings=defaults):Selec
     "规格匹配的传感器　"+sensors.filter(s=>options.some(c=>c.sensor===s.code)).map(s=>s.name).join("、")+"。",
     "规格匹配的主控　"+mcus.filter(m=>options.some(c=>c.mcu===m.code)).map(m=>m.name).join("、")+"，均使用 3.3 V 逻辑和内部时钟。",
   ];
+  if(first.issues.length) reasons.push("同等风险下考虑精度或容量偏好、库存状态和适用档位数。缺价时不按小计比价。商城标注仅用于辅助排序，充足优先于有货。");
   if(!first.issues.length && first.totalMicros!==null) {
     const other=options.find(o=>o.sensor===first.sensor && o.usb===first.usb && o.mcu!==first.mcu &&
       !o.short.length && !o.unknown.length && o.totalMicros!==null && o.basis===first.basis);
@@ -180,7 +187,9 @@ export function select(run:Run, catalog:Catalog, config:Settings=defaults):Selec
   ];
   if(options.some(o=>o.rows.some(r=>r.basis==="reference")))
     warnings.unshift("立创商城展示价未注明适用数量，仅供估算。公开数据按起购量、步长 1 估算，实际阶梯与可售库存需复核。");
-  if(config.strict) warnings.unshift("严格核价模式仅使用导入的数量阶梯，缺价项计为待询价。");
+  if(config.strict || quote?.strict) warnings.unshift("严格核价仅使用适用于实购量的数量档，缺价不引用公开展示价。");
+  if(options.some(o=>o.rows.some(r=>r.offer.stockStatus!==undefined)))
+    warnings.unshift("商城仅标注库存状态。有货或充足不能证明本批够用。请在 review.csv 核实单价和可用件数，使用 --review 重新核算。");
   if(lamp) warnings.push("指示灯预估按一颗红色 LED 和限流电阻计，实际颜色、位置与阻值待核对。");
   if(f.features) warnings.push("附加要求需另行核对成本　"+f.features);
   if(locks.includes("connector") || locks.includes("enclosure"))

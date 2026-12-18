@@ -16,7 +16,8 @@ const usage = [
   "  --codex  使用已登录的 Codex 分析，会发送本次描述及已有需求字段和锁定项",
   "  --json   输出机器可读记录（单次输入）。--unlock boardMm 仅解锁指定字段。",
   "  --show   读取最近一次成功存档。默认离线，不执行 EDA 操作。",
-  "  对话中输入 /parts 选型核价，/parts-live 刷新立创商城公开商品页，/demo 查看双测点示例。",
+  "  输入 /parts 离线估算，/parts-live 刷新公开页，/parts-lcsc 查询商城账户价，/demo 查看双测点示例。",
+  "  输入 /review 按提示导入采购复核表，/demo-lcsc 和 /demo-review 用于双测点示例。",
 ].join("\n");
 
 function display(run:Run,dir:string|null,json:boolean) {
@@ -91,7 +92,8 @@ async function dialogue(project:string,codex:boolean,start:boolean) {
     const prior=latest(project);
     if(prior) display(prior.run,prior.dir,false);
     console.log("\n愿板 · "+project+"　"+(codex?"Codex 分析":"本地分析")+"　输入 /exit 结束，/show 查看上次需求");
-    console.log("/parts 选型核价　/parts-live 刷新商城展示价　/demo 查看双测点选型示例");
+    console.log("/parts 离线估算　/parts-live 刷新展示价　/parts-lcsc 授权查价　/review 导入复核表");
+    console.log("双测点示例　/demo 离线估算　/demo-lcsc 授权查价　/demo-review 导入复核表");
     if(!prior) console.log("例如　我想给干燥盒加温湿度监测，不改外壳，单板元件预算 50 元。");
     while(true) {
       const line=await ask("你想做什么，或者要改哪里？");
@@ -102,11 +104,19 @@ async function dialogue(project:string,codex:boolean,start:boolean) {
           const saved=latest(project);
           if(saved) display(saved.run,saved.dir,false);
           else console.log("暂无存档");
-        } else if(line==="/parts" || line==="/parts-live" || line==="/demo") {
-          await partsCommand(line==="/demo"?["--example","dual"]:
-            ["--project",project,...(line==="/parts-live"?["--refresh"]:[])]);
+        } else if(line==="/review" || line==="/demo-review") {
+          const raw=await ask("粘贴已填写的 review.csv 文件路径，直接按回车取消。只在本机读取。");
+          if(raw==="/exit") break;
+          if(!raw) continue;
+          const path=raw.replace(/^"(.+)"$/,"$1");
+          if(!/\.csv$/i.test(path)) throw Error("请选择 UTF-8 CSV 采购复核表");
+          const args=line==="/demo-review"?["--example","dual"]:["--project",project];
+          await partsCommand([...args,"--review",path]);
+        } else if(["/parts","/parts-live","/parts-lcsc","/demo","/demo-lcsc"].includes(line)) {
+          const source=line.endsWith("-lcsc")?["--lcsc"]:line==="/parts-live"?["--refresh"]:[];
+          await partsCommand([...(line.startsWith("/demo")?["--example","dual"]:["--project",project]),...source]);
         } else if(line.startsWith("/")) {
-          console.log("可用命令　/show　/parts　/parts-live　/demo　/exit");
+          console.log("可用命令　/show　/parts　/parts-live　/parts-lcsc　/review　/demo　/demo-lcsc　/demo-review　/exit");
         } else {
           if(codex) console.log("正在使用 Codex 分析本次需求，可能需要几分钟。");
           const {run,dir}=submit(project,line,codex?"codex":"local",[]);

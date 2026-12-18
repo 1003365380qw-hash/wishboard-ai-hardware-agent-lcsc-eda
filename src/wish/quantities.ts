@@ -53,9 +53,9 @@ export function extractQuantities(raw: string): { facts: Fact[]; issues: string[
     const right = text.slice(end, end + 65);
     if (/^0x[a-f0-9]/i.test(text.slice(m.index)) || /(?:SHT|(?<!BO)M|GPIO|TP|U)$/i.test(left)) continue;
     const range = /(?:[0-9一二两三四五六七八九十](?:\s*(?:元|块|片|层|V|mm|cm))?\s*[-~～—–至到或/]|[约≈負负-])\s*$/i.test(left);
-    const qty = (key: Key, suffix: string, prefix = "", value = n) => {
+    const qty = (key: Key, suffix: string, prefix = "", value = n, uncertain = range) => {
       consumed = end + suffix.length;
-      if (range || !Number.isFinite(value) || (value <= 0 && key !== "holes" && key !== "delta") ||
+      if (uncertain || !Number.isFinite(value) || (value <= 0 && key !== "holes" && key !== "delta") ||
           (key === "delta" && value === 0) || (!["budgetCny", "voltageV"].includes(key) && !Number.isSafeInteger(value))) {
         issues.add("请确认「" + raw.slice(m.index, end + suffix.length) + "」的具体数值和单位。");
       } else add(key, value, m.index - prefix.length, end + suffix.length);
@@ -92,7 +92,16 @@ export function extractQuantities(raw: string): { facts: Fact[]; issues: string[
       continue;
     }
     const voltage = right.match(/^\s*(?:V(?![A-Za-z])|伏特?)/i);
-    if (voltage) { qty("voltageV", voltage[0]); continue; }
+    if (voltage) {
+      // “5V 或 3.3V”是两个明确候选，交给上游拦截。范围和缺失单位的选项不能擅取端点。
+      const between = /[0-9一二两三四五六七八九十](?:\s*(?:V|伏特?))?\s*[-~—–至到]\s*$/i.test(left);
+      const alt = /[0-9一二两三四五六七八九十]\s*(V|伏特?)?\s*(?:或者?|\/)\s*$/i.exec(left);
+      const next = right.slice(voltage[0].length).match(/^\s*([-~—–至到]|或者?|\/)\s*(?:\d+(?:\.\d+)?|[零一二两三四五六七八九十百]+)\s*(V|伏特?|m?A)?/i);
+      if (between || (alt && !alt[1]) || (next && (!next[2] || /^[-~—–至到]$/.test(next[1])))) {
+        issues.add("请明确单一输入电压并注明单位，例如 5 V。");
+      } else qty("voltageV", voltage[0], "", n, range && !alt);
+      continue;
+    }
     const layers = right.match(/^\s*层/);
     if (layers) { qty("layers", layers[0]); continue; }
     const holePrefix = left.match(/(?:安装孔|固定孔|孔位)(?:数量)?\s*(?:改为|共|为|:)?\s*$/)?.[0];
@@ -114,7 +123,7 @@ export function extractQuantities(raw: string): { facts: Fact[]; issues: string[
       else qty("points", suffix, ordinal ?? pointPrefix);
       continue;
     }
-    const order = left.match(/(?:首批|批量|采购|打样|订购|下单|试产|量产|先做|数量)(?:数量|生产|制作|采购|做|打样)?\s*(?:为|:)?\s*$/)?.[0];
+    const order = left.match(/(?:首批|批量|采购|打样|订购|下单|试产|量产|先做|数量)(?:数量|生产|制作|采购|做|打样)?\s*(?:改[成为]|调整为|改到|为|:)?\s*$/)?.[0];
     const boards = right.match(/^\s*(?:片(?!机)|块|套|台|件|pcs)(?:板|PCB)?/i)?.[0];
     if (order || (boards && (n !== 1 || /片|pcs/i.test(boards)))) qty("batch", boards ?? "", order);
     else if (budget && /^\s*(?:[,。;!?]|$)/.test(right)) issues.add("请注明单板元器件预算的币种和单位。");

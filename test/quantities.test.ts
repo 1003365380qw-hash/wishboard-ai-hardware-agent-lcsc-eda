@@ -54,6 +54,26 @@ test("同值去重，有分歧的明确数值交上游复核", () => {
     [["boardMm","60x35"],["batch",108],["budgetCny",50],["holes",2]]);
 });
 
+test("明确的电压选项需完整保留；电压范围或缺失单位的选项需追问", () => {
+  for (const s of ["输入 5V 或 3.3V","輸入５Ｖ或者３．３Ｖ","5V/3.3V","5伏 或 3.3伏"])
+    assert.deepEqual(parsed(s),[["voltageV",5],["voltageV",3.3]],s);
+  assert.deepEqual(parsed("Type-C 输入 5V/2A"),[["voltageV",5]]);
+  for (const s of ["5V~12V","5V 或 12","5V 至 12 V","5伏到12伏","5-12V","5 或 12V","3.3V～5V"]) {
+    const {facts,issues}=extractQuantities(s);
+    assert.deepEqual(facts,[],s);
+    assert.ok(issues.some(q=>q.includes("输入电压")),s);
+  }
+});
+
+test("明确改批量时保留完整证据，支持省略单位和改为单件", () => {
+  for (const s of ["首批改為200片", "首批調整為兩百塊", "首批改成200", "采购数量改为200片"]) {
+    assert.deepEqual(parsed(s),[["batch",200]],s);
+    assert.equal(extractQuantities(s).facts[0].evidence,s);
+  }
+  assert.deepEqual(parsed("首批改為一塊"),[["batch",1]]);
+  assert.deepEqual(parsed("第三個測點也接在 I2C1，首批改為200片"),[["points",3],["batch",200]]);
+});
+
 test("总价、非人民币及模糊报价不作为单板预算", () => {
   for (const s of ["总预算 500 元","整批100元","總額一千元","预算10美元","USD 20","$5","預算約五十元",
     "30到50元","预算30元至50元","至少20元","预算50元左右","预算50","预算-1元","预算0元"]) {

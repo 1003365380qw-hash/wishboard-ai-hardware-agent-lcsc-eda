@@ -51,8 +51,10 @@ export function renderBrief(b: Brief, markdown = false): string {
   section(blocked ? "拟议改动（未写入）" : "本次变更", changes.map(({key, before, after}) =>
     labels[key] + "　" + display(key, before) + " → " + display(key, after)));
   const fields = keys.filter(k => b.fields[k] != null || b.locks.includes(k));
-  section(blocked ? "原有需求（保持不变）" : "需求清单", fields.map(key =>
-    labels[key] + "　" + display(key, b.fields[key]) + (b.locks.includes(key) ? "（已锁定）" : "")));
+  section(blocked ? "原有需求（保持不变）" : "需求清单", fields.map(key => {
+    if (b.fields[key] == null) return labels[key] + "　沿用原设计（已锁定，待核对工程）";
+    return labels[key] + "　" + display(key, b.fields[key]) + (b.locks.includes(key) ? "（已锁定）" : "");
+  }));
 
   if (addr?.ok && !blocked) {
     section("I²C 静态地址建议", addr.assignments.map(a =>

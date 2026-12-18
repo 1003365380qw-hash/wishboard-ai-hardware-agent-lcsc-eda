@@ -2,7 +2,7 @@ import type { planAddresses } from "../address.ts";
 
 export const labels = {
   product: "应用场景", function: "核心功能", mcu: "主控", sensor: "传感器",
-  points: "测点数量", bus: "传感器总线", outputs: "数据输出", features: "附加要求",
+  points: "测点数量", bus: "传感器总线", outputs: "数据输出", excludeOutputs:"排除的输出", features: "附加要求",
   power: "供电方式", voltageV: "输入电压", boardMm: "板框尺寸", layers: "PCB 层数",
   holes: "安装孔数量", mounting: "孔位与安装", batch: "预计采购数量",
   budgetCny: "单板器件预算", enclosure: "外壳", connector: "接口位置",

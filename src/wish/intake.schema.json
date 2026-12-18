@@ -1,0 +1,64 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "facts",
+    "issues"
+  ],
+  "properties": {
+    "facts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "key",
+          "value",
+          "evidence"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "enum": [
+              "product",
+              "function",
+              "mcu",
+              "sensor",
+              "points",
+              "bus",
+              "outputs",
+              "excludeOutputs",
+              "features",
+              "power",
+              "voltageV",
+              "boardMm",
+              "layers",
+              "holes",
+              "mounting",
+              "batch",
+              "budgetCny",
+              "enclosure",
+              "connector",
+              "indicator",
+              "traces",
+              "delta",
+              "lock"
+            ]
+          },
+          "value": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "issues": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

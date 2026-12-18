@@ -1,0 +1,140 @@
+import {extractQuantities} from "./quantities.ts";
+import {type Extraction, type Fact, type Field, type State} from "./types.ts";
+
+// 等长转换以便保留原句证据。型号以原文为准。
+const forms = new Map(("溫温 濕湿 電电 傳传 測测 點点 個个 顆颗 雙双 單单 線线 乾干 殼壳 鎖锁 設设 計计 變变 " +
+  "燈灯 顯显 報报 層层 體体 機机 動动 內内 輸输 購购 裝装 壓压 過过 調调 監监 鋰锂 兩两 頭头 數数 無无 " +
+  "連连 轉转 鈕钮 藍蓝 風风 總总 與与 刪删 換换 預预 讀读 寬宽 採采 開开 為为 號号 給给 來来 " +
+  "盤盘 閃闪 爍烁 徑径 應应 價价 釘钉 絲丝 續续 揚扬 準准 魚鱼 牆墙 邊边 " +
+  "現现 讓让 時时 別别 試试 塊块 遠远 還还 澆浇 綠绿 戶户 標标 間间 圖图 聲声 關关 擾扰").split(" ").map(s=>[s[0],s[1]] as const));
+
+export function simplify(s:string) {
+  return s.replace(/[！-～]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xfee0)).replace(/./gu,c=>forms.get(c) ?? c);
+}
+
+const lockTargets: Array<[RegExp,Field[]]> = [
+  [/外壳|壳体|模具/,["enclosure"]],
+  [/板框|板形|板子?尺寸|板子?大小|PCB尺寸/i,["boardMm"]],
+  [/孔位|安装孔|固定孔|螺丝孔/,["holes","mounting"]],
+  [/接口|插座|连接器|Type[\s-]?C位置/i,["connector"]],
+  [/指示灯|(?<!O)LED位置/i,["indicator"]],
+  [/走线|布线|铜线/,["traces"]],
+  [/预算|成本上限/,["budgetCny"]],
+  [/测点数量|测点数/,["points"]],
+  [/主控|MCU/i,["mcu"]],
+  [/层数/,["layers"]],
+  [/供电方式/,["power"]],
+  [/采购量|批量/,["batch"]],
+  [/总线|I[2²]C/i,["bus"]],
+];
+const keep = /锁定|保留|不变|不改|不动|不换|沿用|保持|维持|不许改|不要动|别动|不能(?:再)?[改动换移]|不要[改换移]|不可[改动换移]|禁止[改动换移]/;
+const movement = /(?:移动|挪动|挪到|改动|更换|替换|移到|移至|改到|换到|放到|右移|左移|上移|下移|重新布|重画|重做|扩大|缩小|改成|改为|换个|换掉|换成|修改|改一下|换一个|换外壳|改外壳)/;
+export function moving(evidence:string) {
+  const text=simplify(evidence);
+  return !keep.test(text) && movement.test(text);
+}
+const excludes = /(?:不要|无需|不需要|不用|取消|去掉|关闭|不使用|不带|不加|别用|移除|禁止使用|不做|不选)(?:再|改用|使用|添加|增加|加装|带|用)?\s*$/;
+const outputs: [RegExp,string][]=[
+  [/UART|串口|串行口/i,"串口"],[/OLED/i,"OLED"],[/LCD/i,"LCD"],
+  [/蓝牙|BLE\b/i,"蓝牙"],[/Wi-?Fi/i,"Wi-Fi"],[/RS[\s-]?485/i,"RS-485"],
+];
+const functions: [RegExp,string][] = [
+  [/温湿度|温度和湿度|温度与湿度|湿度和温度|测温测湿/,"温湿度监测"],
+  [/湿度|测湿/,"湿度监测"],[/温度|测温/,"温度监测"],
+  [/光照|照度|光强/,"光照监测"],[/呼吸灯/,"呼吸灯"],[/水位/,"水位监测"],
+  [/倒计时/,"倒计时"],[/分压/,"电压分压"],[/测电压|电压采集|电压表/,"电压测量"],
+];
+const power: [RegExp,string][]=[
+  [/USB[\s-]?C|Type[\s-]?C/i,"Type-C"], [/锂电|锂离子|锂聚合物/,"锂电池"],
+  [/干电池|纽扣电池|电池/, "电池"], [/USB/i,"USB"],[/直流(?:供电|输入)|\bDC\b/i,"直流电源"],
+];
+
+export function extractLocal(raw:string, prior:State):Extraction {
+  const quantities=extractQuantities(raw);
+  const facts:Fact[]=[];
+  const issues=[...quantities.issues];
+  const text=simplify(raw);
+  const put=(key:Fact["key"],value:Fact["value"],evidence:string)=>{
+    if(!facts.some(f=>f.key===key && f.value===value)) facts.push({key,value,evidence});
+  };
+  for(const q of quantities.facts) {
+    const left=text.slice(0,raw.indexOf(q.evidence)).slice(-14);
+    if(q.value!==0 && excludes.test(left)) {
+      if(!quantities.facts.some(a=>a.key===q.key&&a.value!==q.value))
+        issues.push("请明确替代「"+q.evidence+"」的要求。");
+    } else put(q.key,q.value,q.evidence);
+  }
+  for(const m of text.matchAll(/[^,。\n;!?]+/g)) {
+    const s=m[0].trim();
+    if(!s) continue;
+    const evidence=raw.slice(m.index,m.index+m[0].length).trim();
+    const add=(key:Fact["key"],value:Fact["value"])=>put(key,value,evidence);
+    const wanted=(pattern:RegExp)=>{
+      const at=s.search(pattern);
+      return at>=0 && !excludes.test(s.slice(0,at));
+    };
+
+    const freeze=keep.test(s);
+    if(prior.fields.bus && /共用原[来有]的?总线/.test(s)) add("lock","bus");
+    for(const [pattern,targets] of lockTargets) {
+      if(!pattern.test(s)) continue;
+      if(freeze) {
+        for(const key of targets) add("lock",key);
+        if(targets.includes("enclosure") && !prior.fields.enclosure) add("enclosure","沿用现有外壳");
+      }
+      if(moving(s)) {
+        for(const key of targets) if(["connector","indicator","traces","enclosure","mounting"].includes(key)) add(key,evidence);
+      }
+    }
+    if(/孔距|孔心距|中心距|孔径|孔位.{0,6}坐标|按.{0,6}(?:图纸|附件)/.test(s) ||
+      (/间距|直径/.test(s) && (/孔/.test(text)||prior.fields.holes))) add("mounting",evidence);
+
+    if(/干燥盒|干燥箱|防潮箱|耗材盒/.test(s))
+      add("product", /3D|打印耗材/i.test(text) ? "3D 打印耗材干燥盒" : s.match(/干燥盒|干燥箱|防潮箱|耗材盒/)![0]);
+    else if(/盆栽|花盆|绿植/.test(s)) add("product","盆栽");
+    else if(/温室|大棚|鱼缸|水族箱|储物柜|冷藏箱|冰箱|仓库|孵化箱|宠物箱/.test(s))
+      add("product",s.match(/温室|大棚|鱼缸|水族箱|储物柜|冷藏箱|冰箱|仓库|孵化箱|宠物箱/)![0]);
+
+    const task=functions.find(([p])=>wanted(p));
+    if(!task && /盆栽|花盆|绿植/.test(text) && /缺水|喊渴|土(?:壤)?太干|土壤水分/.test(s))
+      add("function","土壤水分监测");
+    if(task && !/(增加|再加|新增|减少|去掉).*(测点|探头|传感器)/.test(s)) add("function",task[1]);
+
+    for (const k of s.matchAll(/(?:STM32[A-Z0-9]*|ESP32(?:-[A-Z0-9]+)?|CH32[A-Z0-9]+|STC[0-9A-Z]+|RP2040|ATMEGA[0-9A-Z]+)(?![A-Z0-9])/gi))
+      if(!excludes.test(s.slice(0,k.index))) add("mcu",k[0].toUpperCase());
+    for (const k of s.matchAll(/(?:SHT\d{2}(?:-DIS)?|BME280|BH1750|DHT(?:11|22)|AHT20|DS18B20)(?![A-Z0-9])/gi))
+      if(!excludes.test(s.slice(0,k.index))) add("sensor",k[0].toUpperCase());
+    for (const k of s.matchAll(/I[2²]C\s*([0-9]+)?/gi)) {
+      if(!excludes.test(s.slice(0,k.index))) add("bus","I2C"+(k[1]??""));
+    }
+    if(/(?:另一条|第二条|两条|不同|分开).*(?:总线|I[2²]C)/i.test(s))
+      issues.push("请按测点说明各自连接的总线，当前一次只能规划一条总线。");
+    if(/(?<!\d)0x[\da-f]{2}\b/i.test(s)) issues.push("请单独核对指定的地址和占用情况，本阶段只支持自动地址建议。");
+
+    for(const [p,value] of outputs) {
+      const index=s.search(p);
+      if(index<0) continue;
+      const preceding=s.slice(0,index).replace(/(?:(?:OLED|LCD|蓝牙|串口|Wi-?Fi)(?:屏幕|显示|屏)?\s*(?:、|和|或|与)\s*)+$/i,"");
+      add(excludes.test(preceding)?"excludeOutputs":"outputs",value);
+    }
+    if(!/OLED|LCD/i.test(s) && /显示屏|屏幕|数码管/.test(s))
+      add(wanted(/显示屏|屏幕|数码管/)?"outputs":"excludeOutputs","本地显示");
+    if(!freeze && /小灯|指示灯|(?<!O)LED/i.test(s) && /闪|亮|提示|提醒|报警|告警|指示/.test(s))
+      add(wanted(/小灯|指示灯|(?<!O)LED/i)?"outputs":"excludeOutputs","灯光提示");
+    if(wanted(/不需要输出|无需输出|不需要显示也不通信/)) add("outputs","无需输出");
+    if(wanted(/蜂鸣|报警|告警|提醒|闪烁|慢慢闪/) || (!freeze && wanted(/指示灯|(?<!O)LED/i))) add("features",evidence);
+    if(/(?:不|别).{0,6}(?:吵|扰|手机|花盆)/.test(s)) add("features",evidence);
+    if(/不要|不需要|不用|去掉|不带|无需|排除/.test(s) && /电池|蜂鸣器|指示灯/.test(s))
+      add("features",evidence);
+    for(const [p,value] of power) {
+      if(!wanted(p) || (value==="USB"&&/USB[\s-]?C/i.test(s)) ||
+        (value==="电池" && /锂电|锂离子|锂聚合物/.test(s))) continue;
+      if(value==="Type-C" && !/供电|输入|电源|取电/.test(s) && /锁|位置|充电|保留|接口|不动|不改/.test(s)) continue;
+      add("power",value);
+    }
+    if(wanted(/充电/)) add("features",evidence);
+  }
+  if (!facts.some(f=>f.key==="power") && /[\d.]\s*(?:V|伏)\s*(?:直流)?(?:供电|电源|输入)/i.test(text))
+    put("power","外部电源",raw);
+  return {facts,issues:[...new Set(issues)]};
+}

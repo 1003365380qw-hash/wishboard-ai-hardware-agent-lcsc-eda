@@ -1,0 +1,212 @@
+import { planAddresses } from "../address.ts";
+import { extractLocal, moving, simplify } from "./local.ts";
+import { isField, keys, labels, numbers, type Brief, type Extraction, type Fact, type Field, type Fields, type State } from "./types.ts";
+
+export function emptyState(project:string):State {
+  return {schema:"wishboard-intake/v1",project,revision:0,fields:{},locks:[],sources:{}};
+}
+
+export function validValue(key:Field, value:unknown) {
+  if (numbers.has(key)) return typeof value==="number" && Number.isFinite(value)
+    && value <= Number.MAX_SAFE_INTEGER && (value>0 || (key==="holes" && value===0))
+    && (key==="budgetCny" || key==="voltageV" || Number.isSafeInteger(value));
+  if (typeof value!=="string" || !value.trim() || value.length>2000) return false;
+  if (key==="boardMm") return /^\d+(?:\.\d+)?x\d+(?:\.\d+)?$/.test(value) &&
+    value.split("x").every(n=>Number(n)>0 && Number.isFinite(Number(n)));
+  return true;
+}
+
+// 安装孔可以分轮说明。后续只修改孔径时保留之前的孔距，反之亦然。
+function mountingParts(value:string) {
+  const s=simplify(value);
+  const parts=[];
+  if (/孔径|直径/.test(s)) parts.push("diameter");
+  if (/孔距|孔心距|中心距|间距|坐标|图纸|附件/.test(s)) parts.push("location");
+  return parts;
+}
+
+function questionsFor(f:Fields) {
+  const questions:string[]=[];
+  if (!f.function) questions.push("这块板要实现什么功能？例如监测温湿度。");
+  if (!f.points && (f.sensor || /监测|采集|测量|感测|传感|温度|湿度|光照|土壤/.test(simplify(String(f.function)))))
+    questions.push("一块板需要几个测点？例如 1 个测点。");
+  if (!f.outputs && !/呼吸灯|分压/.test(String(f.function)))
+    questions.push("怎么看结果？例如串口输出、OLED 显示，或无需输出。");
+  if (!f.power) questions.push("打算怎么供电？例如 Type-C 供电。");
+  else if (!f.voltageV) questions.push("输入电压是多少？例如 5 V。");
+  if (!f.boardMm) questions.push("电路板可用的长和宽是多少？例如板框 60 × 35 mm。");
+  if (f.holes==null) questions.push("怎么固定？例如无安装孔，或 2 个安装孔并说明孔径和孔距。");
+  else if (f.holes) {
+    const given=mountingParts(String(f.mounting));
+    if(!given.includes("diameter")) questions.push("安装孔的孔径是多少？例如孔径 3 mm。");
+    if(!given.includes("location")) questions.push("请说明孔位坐标、孔距或对应的结构图纸。");
+  }
+  if (!f.layers) questions.push("能用双层板吗？可回复“双层板”。");
+  else if (f.layers!==2) questions.push("首版仅面向双层板。能否调整层数？");
+  if (!f.batch) questions.push("首批计划采购多少块板？例如首批 100 片。");
+  if (!f.budgetCny) questions.push("单板元器件预算上限是多少元？不含制板和贴装。");
+  if (f.sensor==="SHT31-DIS" && Number(f.points)>1 && !f.bus)
+    questions.push("这些 SHT31-DIS 是否共用一条 I²C 总线？例如共用 I2C1。");
+  return questions;
+}
+
+// 只有在输入明确包含型号、数量和总线时才做静态地址预检。三个已足以证明冲突。
+function addressesFor(f:Fields) {
+  if (f.sensor!=="SHT31-DIS" || !f.points || !/^I2C\d*$/.test(String(f.bus))) return;
+  return planAddresses({devices:Array.from({length:Math.min(3,Number(f.points))},(_,i)=>({
+    id:"U"+(i+1),bus:f.bus,model:f.sensor,
+  }))});
+}
+
+function collect(text:string, prior:State, model?:Extraction) {
+  const local=extractLocal(text,prior);
+  const issues=new Set(local.issues);
+  const facts=local.facts.map(f=>({...f,engine:"local" as Brief["engine"]}));
+  if (model) {
+    for (const issue of model.issues) issues.add(issue);
+    for (const f of model.facts) {
+      if(!text.includes(f.evidence) || !f.evidence) throw Error("未找到模型事实的原文依据");
+      const existing=local.facts.filter(a=>a.key===f.key);
+      if (f.key==="lock") {
+        if(!isField(f.value)) throw Error("锁定目标无效");
+      } else if (numbers.has(f.key) || f.key==="boardMm") {
+        // 数量由原文重新计算，模型不能单独指定价格、数量或单位。
+        if(!existing.some(a=>a.value===f.value) && !(
+            f.key==="points" && local.facts.some(a=>a.key==="delta" && prior.fields.points!=null &&
+              Number(prior.fields.points)+Number(a.value)===f.value)))
+          issues.add("请用明确的数值和单位重述「"+f.evidence+"」，模型和本地解析结果不一致。");
+        continue;
+      } else if (f.key==="outputs" || f.key==="excludeOutputs") {
+        // 确保模型不能把本地已明确排除的输出重新加回来。
+        if(local.facts.some(a=>a.key==="outputs" || a.key==="excludeOutputs")) continue;
+      } else if (existing.length && f.key!=="features" && f.key!=="function" && f.key!=="product") {
+        continue;
+      }
+      if (["function","product","features"].includes(f.key)) {
+        for(let i=facts.length-1;i>=0;i--) {
+          const a=facts[i];
+          if(a.key===f.key && a.engine==="local" && (f.key!=="features" || f.evidence.includes(a.evidence)))
+            facts.splice(i,1);
+        }
+      }
+      facts.push({...f,engine:"codex"});
+    }
+  }
+  return {facts,issues};
+}
+
+export function analyze(prior:State, text:string, model?:Extraction, unlock:Field[]=[]):
+    {brief:Brief,state:State} {
+  if (!text.trim() || text.length>2000) throw Error("请提供 1 至 2000 个字符的硬件需求");
+  const {facts,issues}=collect(text,prior,model);
+  const conflicts=new Set<string>(), suggestions=new Set<string>();
+  const fields:Fields={...prior.fields};
+  const locks=new Set(prior.locks);
+  const sources={...prior.sources};
+  const inputs=new Map<Field, (Fact & {engine:Brief["engine"]})[]>();
+  const proposed=prior.revision+1;
+  const simplified=simplify(text);
+  for (const key of unlock) {
+    if(!prior.locks.includes(key)) conflicts.add(labels[key]+"未锁定，无法解锁。");
+    locks.delete(key);
+  }
+  if (/解锁|取消锁定|解除锁定/.test(simplified))
+    conflicts.add("解锁需要在命令行明确指定 --unlock 字段名，请将本句改为具体修改要求。");
+
+  for(const f of facts) {
+    if(f.key==="lock") {
+      if(isField(f.value)) locks.add(f.value);
+      continue;
+    }
+    let key=f.key, value=f.value;
+    if(key==="delta") {
+      if(prior.fields.points==null) {
+        issues.add("没有原测点数量，请明确改动后的测点总数。");
+        continue;
+      }
+      key="points";
+      value=Number(prior.fields.points)+Number(value);
+    }
+    if(!isField(key) || !validValue(key,value)) {
+      conflicts.add("无效的需求值，请核对「"+f.evidence+"」。");
+      continue;
+    }
+    if(!inputs.has(key)) inputs.set(key,[]);
+    inputs.get(key)!.push({...f,key,value});
+  }
+
+  for(const [key,list] of inputs) {
+    const values=[...new Set(list.map(f=>f.value))];
+    const first=list[0];
+    let value=first.value;
+    if (key==="outputs" || key==="excludeOutputs" || key==="features" || key==="mounting") {
+      const append=key==="features" || key==="excludeOutputs" ||
+        (key==="outputs" && /加|另|同时|也要|还要/.test(simplified));
+      let original=append && fields[key] ? String(fields[key]).split("、") : [];
+      if(key==="mounting" && fields.mounting) {
+        const replacing=mountingParts(values.join("、"));
+        original=String(fields.mounting).split("、").filter(v=>!mountingParts(v).some(k=>replacing.includes(k)));
+      }
+      value=[...new Set([...original,...values])].join("、");
+    } else if(values.length>1) {
+      conflicts.add(labels[key]+"出现多个值（"+values.join("、")+"），请只指定一个。");
+      continue;
+    }
+    const old=prior.fields[key];
+    if(value===old) continue;
+    if (locks.has(key) && ["connector","indicator","enclosure","traces","mounting","boardMm"].includes(key)
+        && list.some(f=>moving(f.evidence))) locked(key);
+    fields[key]=value;
+    sources[key]={engine:first.engine,revision:proposed,
+      evidence:list.length===1 ? first.evidence : text};
+  }
+
+  function locked(key:Field) {
+    conflicts.add(labels[key]+"已锁定，不能按本次要求改动。");
+    suggestions.add("需要改动"+labels[key]+"时，请显式使用 --unlock "+key+"。");
+  }
+  // “不要 OLED”移除已选显示；后续重新指定 OLED 则撤销排除。同行自相矛盾时整轮拒绝。
+  for(const [from,to] of [["outputs","excludeOutputs"],["excludeOutputs","outputs"]] as const) {
+    if(!inputs.has(from) || !fields[to]) continue;
+    const remove=new Set(inputs.get(from)!.flatMap(f=>String(f.value).split("、")));
+    const old=String(fields[to]).split("、");
+    const remaining=old.filter(s=>!remove.has(s));
+    if(remaining.length===old.length) continue;
+    if(inputs.get(to)?.some(f=>remove.has(String(f.value)))) {
+      conflicts.add("同一种输出既被要求又被排除，请确认需要保留哪些输出。");
+    } else if(remaining.length) {
+      fields[to]=remaining.join("、");
+      sources[to]={engine:inputs.get(from)![0].engine,revision:proposed,evidence:text};
+    } else {delete fields[to]; delete sources[to];}
+  }
+  if (String(fields.outputs).includes("无需输出、") || String(fields.outputs).includes("、无需输出"))
+    conflicts.add("同时要求输出和无需输出，请确认。");
+  if(fields.holes===0 && fields.mounting) {
+    if(inputs.has("mounting") || locks.has("mounting")) conflicts.add("无安装孔与现有孔位要求冲突。");
+    else { delete fields.mounting; delete sources.mounting; }
+  }
+  if (fields.sensor==="SHT31-DIS" && fields.bus && !/^I2C\d*$/.test(String(fields.bus)))
+    issues.add("当前仅支持按一条 I²C 总线核对 SHT31-DIS 地址，请说明总线。");
+
+  const addresses=addressesFor(fields);
+  if(addresses && !addresses.ok) {
+    conflicts.add(addresses.message);
+    addresses.suggestions.forEach(s=>suggestions.add(s));
+  }
+  if(!facts.length && !unlock.length && !issues.size)
+    issues.add("这句话没有提取到明确字段。请补充用途和参数，或使用 --codex 分析。");
+  const changed=keys.filter(k=>fields[k]!==prior.fields[k]);
+  for (const key of unlock) {
+    if(!changed.includes(key)) conflicts.add("请在解锁时明确给出"+labels[key]+"的新要求。");
+  }
+  for (const key of changed) if(locks.has(key) && prior.fields[key]!==undefined) locked(key);
+  const changes=changed.map(key=>({key,before:prior.fields[key]??null,after:fields[key]??null}));
+  const blocked=conflicts.size>0;
+  const questions=blocked?[]:[...new Set([...issues,...questionsFor(fields)])];
+  const state:State=blocked?prior:{...prior,revision:proposed,fields,locks:[...locks],sources};
+  return {state,brief:{
+    project:state.project,revision:state.revision,text,engine:model?"codex":"local",
+    fields:state.fields,locks:state.locks,changes,status:blocked?"blocked":questions.length?"needs_input":"ready_for_review",
+    conflicts:[...conflicts],suggestions:[...suggestions],questions,addresses,
+  }};
+}

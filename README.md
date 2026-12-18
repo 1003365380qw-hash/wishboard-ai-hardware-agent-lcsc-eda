@@ -24,6 +24,14 @@ node examples/parts/replay.ts
 
 以 100 块、0% 备料为例，双测点版估算 39.7579 元/板，比单测点增加 17.6178 元/板。价格取自 2026-12-18 的立创商城公开展示价，实际数量阶梯需另行核对。只计清单中的元件，未含 PCB、贴装或运费。用 `--strict` 可以仅采纳导入的数量阶梯。缺价时整批合计和预算余量留空。
 
+**要按实际采购量核价**，在已配置 [立创商城 Agent](https://www.szlcsc.com/lc_agent.html) 的 Codex 环境输入 `/parts-lcsc`。只想试用双测点案例时输入 `/demo-lcsc`。授权查询只提交候选料号，商城返回的数量档可能不覆盖本批。用报告中的 `review.csv` 补齐本批单价和可用库存，保存为 UTF-8 CSV 后输入 `/review`（示例用 `/demo-review`），按提示粘贴文件路径。
+
+```powershell
+node src/cli.ts parts --example dual --lcsc
+```
+
+本批有缺价或库存数量待核时，程序仍生成报告并返回 2。报告可切换方案，比较 10、100、1,000 块和当前批量的成本与适用档位。商城账户数据留在本机 `runs/` 下，请勿将私人报价加入公开仓库。
+
 [复现、报价导入与限制](docs/m3.md) · [18 种器件及资料依据](docs/m3-sources.md) · [双测点 BOM](docs/m3/dual.csv) · [逐项价差](docs/m3/changes.csv)
 
 ## M2 · 说出你的硬件想法

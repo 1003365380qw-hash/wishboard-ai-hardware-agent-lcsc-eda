@@ -1,7 +1,7 @@
 // 带固定商城快照的离线示例。每步通过公开 CLI 创建独立的报告目录。
 import assert from "node:assert/strict";
 import {spawnSync} from "node:child_process";
-import {readFileSync} from "node:fs";
+import {readFileSync,writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {fileURLToPath} from "node:url";
 import type {Selection} from "../../src/parts/types.ts";
@@ -50,4 +50,15 @@ const sensor=test.top.rows.find(r=>r.part.code==="C80862")!;
 assert.equal(sensor.buy,210);
 assert.equal(sensor.unit,"16.00");
 assert.equal(sensor.stock,"short");
-console.log("\n五项验证通过。最后一项使用模拟阶梯报价，采购 210 件，库存缺 5 件。");
+// 仅做离线验收。单价、库存均为刻意设置的演示值，不代表商城实际报价。
+const review=join(two.dir,"simulated-review.csv");
+const template=readFileSync(join(two.dir,"review.csv"),"utf8");
+writeFileSync(review,template.replace(/^("C\d+","[^"]+","\d+"),"",""/gm,'$1,"0.12","800"'),{flag:"wx"});
+const filled=run("dual",0,"--review",review);
+assert.equal(filled.top.basis,"tier");
+assert.equal(filled.top.delta?.changeMicros,48000000);
+const changed=run("dual",2,"--spare","1","--quote",join(filled.dir,"quote-used.json"));
+assert.equal(changed.top.rows[0].buy,202);
+assert.equal(changed.top.rows[0].unit,null);
+assert.equal(changed.top.totalMicros,null);
+console.log("\n七项验证通过。最后三项使用模拟报价和库存。200 件报价不会用于 202 件。");

@@ -1,5 +1,5 @@
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { analyze, emptyState, validValue } from "./analyze.ts";
 import { renderBrief } from "./brief.ts";
 import { withCodex } from "./codex.ts";
@@ -10,6 +10,8 @@ export type Run = {
   metrics?:Omit<ReturnType<typeof withCodex>,"extraction">,
   unlocked:Field[],
 };
+
+export class RevisionConflict extends Error {}
 
 function version(n:number) {return String(n).padStart(6,"0");}
 
@@ -51,6 +53,37 @@ export function readRevision(project:string, revision:number):{run:Run,dir:strin
   return {run,dir};
 }
 
+function writeRun(dir:string, run:Run) {
+  writeFileSync(join(dir,"requirements.json"),JSON.stringify(run,null,2)+"\n");
+  writeFileSync(join(dir,"brief.md"),renderBrief(run.brief,true)+"\n");
+}
+
+function publish(stage:string, dir:string) {
+  try { renameSync(stage,dir); }
+  catch(error) {
+    if(existsSync(dir)) throw new RevisionConflict("已有更新版本，请重新读取需求后再试");
+    throw error;
+  }
+}
+
+// 整个示例的历史一次性发布，避免续写到仅复制了一部分的项目。
+export function copyProject(project:string, history:Run[]) {
+  const root=directory(project);
+  if(existsSync(root)) throw new RevisionConflict("项目已存在，请另取项目名");
+  if(!history.length || history.some(({state,brief},i)=>
+    state.revision!==i+1 || brief.revision!==i+1 || brief.status==="blocked"))
+    throw Error("示例版本不完整");
+  mkdirSync(dirname(root),{recursive:true});
+  const stage=mkdtempSync(join(dirname(root),".pending-"));
+  for(const run of history) {
+    const dir=join(stage,version(run.state.revision));
+    mkdirSync(dir);
+    writeRun(dir,{...run,state:{...run.state,project},brief:{...run.brief,project}});
+  }
+  publish(stage,root);
+  return readRevision(project,history.length)!.run;
+}
+
 export function save(run:Run) {
   const {state,brief}=run;
   const root=directory(state.project);
@@ -59,16 +92,17 @@ export function save(run:Run) {
   mkdirSync(root,{recursive:true});
   const dir=join(root,version(state.revision));
   // 临时目录写完再改名。模型推理期间若有其他提交，不覆盖胜出的版本。
-  if(existsSync(dir)) throw Error("已有更新版本，请重新读取需求后再试");
+  if(existsSync(dir)) throw new RevisionConflict("已有更新版本，请重新读取需求后再试");
   const stage=mkdtempSync(join(root,".pending-"));
-  writeFileSync(join(stage,"requirements.json"),JSON.stringify(run,null,2)+"\n");
-  writeFileSync(join(stage,"brief.md"),renderBrief(brief,true)+"\n");
-  renameSync(stage,dir);
+  writeRun(stage,run);
+  publish(stage,dir);
   return dir;
 }
 
-export function submit(project:string,text:string,engine:Brief["engine"],unlock:Field[]) {
+export function submit(project:string,text:string,engine:Brief["engine"],unlock:Field[],expectedRevision?:number) {
   const prior=latest(project)?.run.state??emptyState(project);
+  if(expectedRevision!==undefined && prior.revision!==expectedRevision)
+    throw new RevisionConflict("项目版本已变化，请重新读取最新需求后再提交");
   if(!text.trim() || text.length>2000) throw Error("请提供 1 至 2000 个字符的硬件需求");
   let run:Run;
   if(engine==="codex") {

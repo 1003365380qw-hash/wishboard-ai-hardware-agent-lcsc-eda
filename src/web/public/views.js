@@ -1,0 +1,184 @@
+import {icon as i} from "./icons.js"
+import {boardSvg} from "./board.js"
+
+export const labels={product:"应用场景",function:"核心功能",mcu:"主控",sensor:"传感器",points:"测点数量",bus:"传感器总线",outputs:"数据输出",excludeOutputs:"排除的输出",features:"附加要求",power:"供电方式",voltageV:"输入电压",boardMm:"板框尺寸",layers:"PCB 层数",holes:"安装孔",mounting:"孔位与安装",batch:"首批数量",budgetCny:"单板预算",enclosure:"外壳",connector:"接口位置",indicator:"指示灯位置",traces:"指定走线",rhErrorPct:"湿度误差上限",minFlashKB:"最低 Flash",requireParts:"指定料号",excludeParts:"排除的料件"}
+export const strategies={cost:"成本优先",accuracy:"精度优先",memory:"存储优先"}
+export const sources={snapshot:"本地快照",lcsc:"商城授权查询",public:"公开商品页",review:"采购复核表",quote:"导入报价"}
+export const demos={dual:"干燥盒温湿度监测板",single:"单测点温湿度采集板",auto:"温湿度传感器选型"}
+export const tabs=[["preview","cube","方案预览"],["spec","file","需求清单"],["bom","list","物料清单"],["cost","bars","成本分析"]]
+const units={points:" 个",voltageV:" V",boardMm:" mm",layers:" 层",holes:" 个",batch:" 块",budgetCny:" 元 / 板",rhErrorPct:" %RH",minFlashKB:" KB"}
+export const h=x=>String(x??"").replace(/[&<>"']/g,t=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[t]))
+export const qty=n=>n==null?"—":n.toLocaleString("zh-CN")
+export const fmt=(k,v)=>v==null?"沿用原设计":h(k==="boardMm"?String(v).replace("x"," × "):v)+(units[k]||"")
+export const list=items=>items?.length?'<ul>'+items.map(t=>'<li>'+h(t)+'</li>').join("")+'</ul>':""
+export function money(value,div=1,precision=2) {
+ if(value==null)return "—"
+ const base=BigInt(div)*10n**BigInt(6-precision)
+ const scaled=(BigInt(Math.abs(value))+base/2n)/base
+ const scale=10n**BigInt(precision)
+ return (value<0?"−":"")+"¥"+qty(scaled/scale)+"."+String(scaled%scale).padStart(precision,"0")
+}
+export const opt=s=>s.result?.report.options[s.option]
+export const codeName=(c,code)=>c.rows.find(r=>r.part.code===code).part.mpn
+export const version=v=>"V"+v
+export const button=(act,ico,label,cls="",attrs="")=>`<button type="button" class="${cls}" data-act="${act}" ${attrs}>${ico?i(ico,16):""}${label}</button>`
+export const square=(act,ico,title)=>`<button type="button" data-act="${act}" class="square bare" title="${title}" aria-label="${title}">${i(ico)}</button>`
+const tag=label=>'<span class="badge">'+h(label)+'</span>'
+const assistant=content=>`<div class="answer"><h3><img src="/mark.svg" width="24" alt="">WishBoard</h3>${content}</div>`
+const user=text=>'<div class="request">'+h(text)+'</div>'
+const hint=(t,icon="alert")=>'<div class="hint">'+i(icon,16)+'<div>'+t+'</div></div>'
+const inStock=r=>r.offer.stock==null?({sufficient:"充足 · 数量待核",in_stock:"有货 · 数量待核"}[r.offer.stockStatus]||"数量待核"):r.stock==="short"?"缺 "+qty(r.buy-r.offer.stock)+" 件":qty(r.offer.stock)+" 件"
+const field=(k,value,icon,lock)=>`<div class="fact">${i(icon,16)}<span>${k}</span><strong>${value}</strong>${lock?i("lock",13):""}</div>`
+function specSummary(s) {
+ const {fields:f,locks}=s.run.state,c=opt(s)
+ const parts=[]
+ if(c||f.mcu)parts.push(field("主控芯片",h(c?codeName(c,c.mcu):f.mcu),"chip",locks.includes("mcu")))
+ if(c||f.sensor)parts.push(field("传感器",h(f.sensor||codeName(c,c.sensor).split("-")[0])+(f.points?" × "+f.points:""),"thermo",locks.includes("sensor")))
+ if(f.power)parts.push(field("供电方式",h(f.power)+" "+(f.voltageV?fmt("voltageV",f.voltageV):""),"plug",locks.includes("power")))
+ if(f.boardMm)parts.push(field("板框尺寸",fmt("boardMm",f.boardMm),"size",locks.includes("boardMm")))
+ if(f.layers)parts.push(field("PCB 层数",fmt("layers",f.layers),"layers",locks.includes("layers")))
+ return parts.length?`<div class="facts">${parts.join("")}</div>`:""
+}
+export function feed(s) {
+ const {run,blocked,demo}=s
+ if(!run)return assistant(`<p>想做一块什么样的电路板？告诉我它的用途、预算和尺寸，我会整理成一份可以继续修改的需求清单。</p>
+ <p>当前选型支持 Type-C 供电的单、双测点温湿度板。你可以用下面的例子开始。</p>
+ <button class="template" data-act="sample">帮我做一块干燥盒温湿度监测板，串口输出，先做 100 块，单板元件预算 50 元。${i("edit",16)}</button>`)
+ const {brief:b,state:{fields:f}}=run,c=opt(s)
+ let text=b.text
+ if(demo==="dual"&&b.revision===3) text="我想做一块干燥盒温湿度监测板，用 Type-C 供电，两个测点，串口输出。先做 100 块，每块元件预算 50 元以内。"
+ const complete=b.status==="ready_for_review"
+ let content=""
+ if(c) {
+  const n=s.result.report.options.length
+  content=`<p>已筛选出 <b>${n} 套方案</b>，${c.issues.length?"当前方案有待核对项。":"当前按"+strategies[s.strategy]+"配置。"}</p>${specSummary(s)}`
+  if(f.points===2)content+='<p>建议共用 I²C，地址设为 <code>0x44</code> 和 <code>0x45</code>。</p>'
+  if(c.totalMicros!==null) content+=`<p>每板元件估算 <b class="green">${money(c.totalMicros,s.result.report.batch)}</b>，${c.marginMicros>=0?"在预算内。":"超出预算，请调整方案。"}</p>`
+  else content+=`<p>还有 ${c.missing.length} 种物料需要核价，补齐价格后可计算总成本。</p>`
+  content+=button("compare","compare","对比方案 "+i("right",14),"plain-link")
+ }else{
+  content=complete?"<p>需求已整理完成，可在右侧逐项复核。</p>":"<p>已经记下你的想法。请再补充以下信息，可以一次回答多项。</p>"+list(b.questions)
+  content+=list(b.suggestions)
+  if(s.problem)content+=hint(h(s.problem))
+ }
+ const updated=!demo&&b.revision>1?'<p class="edits">'+b.changes.map(t=>h(labels[t.key])+"　"+(t.before!=null?fmt(t.key,t.before)+" → ":"")+fmt(t.key,t.after)).join("<br>")+'</p>':""
+ const prev=!demo&&b.revision>1?button("history","history","查看之前的 "+(b.revision-1)+" 个版本","earlier bare"):""
+ return prev+user(text)+assistant(updated+content)+(blocked?user(blocked.text)+assistant('<p><b>本次修改未保存</b></p>'+list(blocked.conflicts)+list(blocked.suggestions)+button("retry","edit","修改后重试","plain-link")):"")
+}
+
+export function starters(){
+ return `<div class="scrollpage"><h2>从一块板开始</h2>
+  <p class="muted">在左侧描述你的想法，或选取下方一种配置作为起点。发送前可以修改任意参数。</p>
+  <div class="starters">${[1,2].map(n=>`<button data-act="sample" data-value="${n}" class="starter">
+  <span>${boardSvg({points:n,view:n===1?"top":"iso"})}</span>
+  <strong>${n===1?"单测点采集板":"双测点监测板"}${i("arrow")}</strong>
+  <small>SHT31 × ${n} · 5 V Type-C · 串口输出</small></button>`).join("")}</div></div>`
+}
+
+function suggestions(f){
+ if(!/温度|湿度|温湿度|溫度|濕度|溫濕度/.test(f.function||""))return ""
+ const numeric=(k,label,placeholder,unit)=>`<label>${label}（${unit}）<input name="${k}" type="number" min="1" max="99999" value="${placeholder}" required></label>`
+ const choice=(k,label,names)=>`<label>${label}<select name="${k}">${names.map(n=>'<option>'+n+'</option>').join("")}</select></label>`
+ const fields=[
+  !f.points&&choice("points","测点数量",["1 个测点","2 个测点"]),
+  !f.outputs&&choice("outputs","数据输出",["串口输出","指示灯提示","无需输出"]),
+  !f.power&&choice("power","供电方式",["Type-C 5V 供电"]),
+  f.power&&!f.voltageV&&numeric("voltage","输入电压",5,"V"),
+  !f.layers&&choice("layers","PCB 层数",["双层板"]),
+  !f.boardMm&&numeric("w","板框长度",60,"mm"),
+  !f.boardMm&&numeric("h","板框宽度",35,"mm"),
+  f.holes==null&&choice("holes","固定方式",["无安装孔","2 个安装孔","4 个安装孔"]),
+  !f.bus&&choice("bus","传感器总线",["I2C1"]),
+  !f.batch&&numeric("batch","首批数量",100,"块"),
+  !f.budgetCny&&numeric("budget","单板元件预算",50,"元")
+ ].filter(Boolean)
+ if(!fields.length)return ""
+ return `<div class="suggestions"><h3>补充设计参数</h3><p class="muted">这些是建议值。核对后填入对话框，也可以在左侧直接回答。</p>
+ <form id="suggest"><div class="settings-grid">${fields.join("")}</div>
+ <div class="end"><button class="primary">${i("edit",16)} 填入对话框</button></div></form></div>`
+}
+export function spec(s) {
+ if(!s.run)return starters()
+ const {state:{fields,locks,sources:origins},brief:b}=s.run
+ const groups=[["使用场景",["product","function","points","outputs","excludeOutputs","features"]],["器件与电源",["sensor","mcu","bus","power","voltageV","rhErrorPct","minFlashKB","requireParts","excludeParts"]],["结构与约束",["boardMm","layers","holes","mounting","enclosure","connector","indicator","traces"]],["批量与预算",["batch","budgetCny"]]]
+ const sections=groups.map(([title,keys])=>{
+  const rows=keys.filter(k=>fields[k]!=null||locks.includes(k)).map(k=>`<tr><td>${labels[k]}</td><td><strong>${fmt(k,fields[k])}</strong> ${locks.includes(k)?i("lock",13):""}</td><td title="${h(origins[k]?.evidence)}">${h(origins[k]?.evidence)||"保留原约束"}</td></tr>`).join("")
+  return rows?`<h3>${title}</h3><table class="fields"><tbody>${rows}</tbody></table>`:""
+ }).join("")
+ const form=b.questions.length&&(s.demo||s.head===b.revision)?suggestions(fields):""
+ return `<div class="scrollpage"><div class="row"><h2>需求清单 ${tag(version(b.revision))}</h2>${locks.length?button("locks","lock","管理约束","",s.demo||s.head===b.revision?"":"disabled"):""}</div>
+ ${form||(b.questions.length?hint("还需要补充"+list(b.questions)):"")}${s.problem?hint(h(s.problem)):""}
+ ${sections}
+ ${b.addresses?.ok?'<h3>静态地址规划</h3>'+b.addresses.assignments.map(a=>'<p><code>'+h(a.id)+'　'+h(a.bus)+'　0x'+a.address.toString(16)+'　ADDR '+h(a.addrPin)+'</code></p>').join("")+'<p class="muted">'+h(b.addresses.message)+'</p>':""}
+ <h3>本次输入</h3><p>${h(b.text)}</p></div>`
+}
+export function empty(title,info,act,label) {
+ return `<div class="empty">${i("board",40)}<h2>${title}</h2><p>${h(info)}</p>${button(act,"arrow",label)}</div>`
+}
+const metric=(label,value,style="")=>`<div class="metric ${style}"><span>${label}</span><strong>${value}</strong></div>`
+const stats=(c,r)=>`<div class="metrics">
+ ${metric("单板元件估算",c.totalMicros===null?"待核价":money(c.totalMicros,r.batch),"feature")}
+ ${metric("整批估算 · "+qty(r.batch)+" 块",money(c.totalMicros))}
+ ${metric("物料种类",c.rows.length+' <small>种</small>')}
+ ${metric("单板预算余量",money(c.marginMicros,r.batch),c.marginMicros<0?"warn":"")}
+</div>`
+export function preview(s) {
+ const {view,option}=s, c=opt(s),r=s.result.report,f=s.run.state.fields
+ const [width,height]=String(f.boardMm).split("x").map(Number)
+ const board=boardSvg({choice:c,points:f.points,width,height,holes:f.holes,view})
+ return `<div class="canvas ${view==="top"?"top-view":""}" id="canvas">
+   <div class="boardwrap" id="boardwrap">${board}</div>
+   <div class="modes well">
+    ${button("iso","cube","立体","bare",'aria-pressed="'+(view==="iso")+'"')}
+    ${button("top","layers","俯视","bare",'aria-pressed="'+(view==="top")+'"')}
+   </div>
+   <div class="corner well">${square("labels","tags","显示或隐藏器件标注")}${square("expand","expand","展开或收起画布")}</div>
+   <div class="callouts" id="callouts"></div>
+   <div class="canvas-note"><svg width="41" height="38" viewBox="0 0 44 40" aria-hidden="true"><path d="M16 26V5" stroke="#4783ca" stroke-width="1.6"/><path d="M16 26 3 34" stroke="#bc594d" stroke-width="1.6"/><path d="M16 26 38 31" stroke="#159776" stroke-width="1.6"/><circle cx="16" cy="26" r="2.5" fill="#627773"/><circle cx="16" cy="5" r="2.5" fill="#4783ca"/><circle cx="3" cy="34" r="2.5" fill="#bc594d"/><circle cx="38" cy="31" r="2.5" fill="#159776"/></svg>
+     <span>${fmt("boardMm",f.boardMm)} · ${f.layers} 层板<small>布局示意，非实际 PCB</small></span>
+   </div>
+   <div class="zoom well">${square("minus","minus","缩小")}<button class="bare zoom-value" title="重置缩放" data-act="fit">${s.zoom}%</button>${square("plus","plus","放大")}<em></em>${square("rotate","rotate","旋转 90°")}${square("fit","fit","适应画布")}</div>
+  </div>
+  <section class="overview">
+   <div class="row"><div class="row current"><h2>方案概览</h2>${button("compare","","方案 "+String(option+1).padStart(2,"0")+" · "+strategies[s.strategy]+i("down",13),"bare plan-select")}</div>${button("cost","","查看成本明细"+i("arrow",15),"plain-link")}</div>
+   ${stats(c,r)}
+   <div class="summary-foot"><span>${i("history",14)}${sources[s.source]} · ${c.basis==="reference"?"展示价仅供估算":c.basis==="missing"?"缺价 "+c.missing.length+" 项":"按采购量核价"}${c.short.length?" · 缺货 "+c.short.length+" 项":c.unknown.length?" · 库存数量待核":""}</span>
+    ${button("prices","refresh","更新报价","bare")}</div>
+  </section>`
+}
+export function bom(s) {
+ const c=opt(s)
+ return `<section class="scrollpage"><div class="row"><h2>物料清单 ${tag(c.rows.length+" 种")}</h2>${button("bill","export","导出 BOM")}</div>
+ <div class="row tools"><label class="search">${i("search")}<input id="filter" placeholder="搜索型号、用途、位号或料号" aria-label="搜索物料"></label>${button("prices","refresh","更新报价")}</div>
+ <p class="muted">${qty(s.result.report.batch)} 块板 · 备料 ${s.sparePct}% · ${sources[s.source]}　点击物料查看规格及报价依据。</p>
+ <table class="bill"><thead><tr><th>器件 / 型号</th><th>位号</th><th class="num">采购量</th><th class="num">单价</th><th class="num">小计</th><th>库存</th></tr></thead>
+ <tbody>${c.rows.map(r=>`<tr data-search="${h([r.part.mpn,r.part.code,r.role,...r.refs].join(" "))}">
+ <td><button data-act="part" class="bare" data-code="${h(r.part.code)}">${h(r.part.mpn)}</button><small>${h(r.role)} · ${h(r.part.code)}</small></td><td>${h(r.refs.join(", "))}</td><td class="num">${qty(r.buy)}</td>
+ <td class="num">${r.unit===null?"待询":"¥"+h(r.unit)}</td><td class="num">${money(r.totalMicros)}</td><td class="${r.stock==="short"?"warn":""}">${inStock(r)}</td></tr>`).join("")}</tbody></table>
+ <p id="noresults" hidden>未找到对应的物料。</p></section>`
+}
+export function partInfo(r) {
+ const p=r.part
+ const attrs=[["位号",r.refs.join(", ")],["立创编号",p.code],["品牌",p.brand],["封装",p.package],["实购量",r.buy+" 件"],["库存",inStock(r)],["起订 / 步长",r.offer.moq+" / "+r.offer.step+(r.offer.stepEstimated?"（估算）":"")],["本批单价",r.unit?"¥"+r.unit:"待核价"],...Object.entries(p.specs)]
+ return `<p>${h(r.role)}</p><dl class="props">${attrs.map(([k,v])=>'<dt>'+h(k)+'</dt><dd>'+h(v)+'</dd>').join("")}</dl>
+ ${list(r.offer.tiers.map(t=>t.min+(t.max===undefined?" 件起":t.min===t.max?" 件":"–"+t.max+" 件")+"　¥"+t.price))}
+ <p class="muted">${h(r.source)} · ${h(r.at)}</p><div class="row">${[["商品详情",p.url,"item"],["规格书",p.datasheet,"atta"]].map(([k,url,domain])=>url?.startsWith("https://"+domain+".szlcsc.com/")?`<a href="${h(url)}" target="_blank" rel="noreferrer">${k} ${i("link",14)}</a>`:"").join("")}</div>`
+}
+export function cost(s) {
+ const c=opt(s),r=s.result.report, d=c.delta
+ const groups=[["传感器",c.sensor],["主控",c.mcu],["Type-C",c.usb],["其他元件",null]]
+ const sums=groups.map(([label,code])=>{
+  const rows=c.rows.filter(row=>code?row.part.code===code:!groups.some(g=>g[1]===row.part.code))
+  return {label,amount:rows.reduce((a,t)=>a+(t.totalMicros??0),0),missing:rows.filter(t=>t.unit===null).length}
+ })
+ return `<section class="scrollpage"><div class="row"><h2>成本分析</h2>${button("prices","refresh","更新报价")}</div>
+ ${stats(c,r)}<p class="muted">${h(c.title)} · ${sources[s.source]} · 备料 ${s.sparePct}% · ${c.basis==="reference"?"含展示价，实际采购需复核":"按实购量核价"}</p>
+ ${c.issues.length?hint(list(c.issues)):""}
+ ${c.totalMicros===null?`<p>已知采购小计 ${c.subtotalMicros?money(c.subtotalMicros):"—"}${c.unpricedCapMicros!=null?"，其余物料最多可用 "+money(c.unpricedCapMicros):""}。</p>`:""}
+ <h3>整批已知成本构成</h3>
+ ${sums.map(g=>`<div class="cost-line"><span>${g.label}</span><div><i style="width:${c.subtotalMicros?g.amount/c.subtotalMicros*100:0}%"></i></div><strong>${g.amount?money(g.amount):"—"}${g.missing?"（缺 "+g.missing+" 项）":""}</strong></div>`).join("")}
+ ${d?`<h3>与 V${d.revision} 对比</h3><p>保持本批数量与报价，整批成本变化 ${d.changeMicros>0?"+":""}${money(d.changeMicros)}。</p>
+ <table><thead><tr><th>器件</th><th>上版 → 本版</th><th class="num">整批差额</th></tr></thead><tbody>${d.lines.map(t=>'<tr><td>'+h(t.mpn)+'</td><td>'+qty(t.before)+' → '+qty(t.after)+'</td><td class="num">'+money(t.changeMicros,1,4)+'</td></tr>').join("")}</tbody></table>`:""}
+ <h3>报价依据与限制</h3>${list(r.warnings)}
+ <div class="row">${button("compare","compare","对比方案")}<a href="${s.result.files["report.html"]}" target="_blank" rel="noreferrer">查看完整报告和批量试算 ${i("link",14)}</a></div></section>`
+}

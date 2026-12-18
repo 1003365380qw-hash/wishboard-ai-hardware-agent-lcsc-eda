@@ -1,0 +1,169 @@
+import {spawn} from "node:child_process";
+import {randomUUID} from "node:crypto";
+import {existsSync, lstatSync, readFileSync} from "node:fs";
+import {createServer as httpServer, type IncomingMessage, type ServerResponse} from "node:http";
+import {dirname, extname, join} from "node:path";
+import {fileURLToPath} from "node:url";
+import {RevisionConflict} from "../wish/store.ts";
+import {fork, parts, readApi, RequestError, wish} from "./api.ts";
+
+const host="127.0.0.1";
+const publicDir=fileURLToPath(new URL("./public/",import.meta.url));
+const assets=/^\/(?:index\.html|[\w-][\w.-]*\.(?:css|js|woff2|svg))$/;
+const mime:Record<string,string>={
+  ".js":"text/javascript; charset=utf-8", ".css":"text/css; charset=utf-8",
+  ".html":"text/html; charset=utf-8", ".woff2":"font/woff2", ".svg":"image/svg+xml",
+  ".csv":"text/csv; charset=utf-8", ".json":"application/json; charset=utf-8",
+};
+const downloads=["report.html","bom.csv","review.csv","comparison.csv","selection.json",
+  "quote-used.json","quote-template.json","changes.csv"];
+const maxBytes=1024*1024;
+
+function sendJson(res:ServerResponse,value:unknown,status=200) {
+  res.writeHead(status,{"Content-Type":mime[".json"]});
+  res.end(JSON.stringify(value));
+}
+
+function localUrl(req:IncomingMessage) {
+  const {origin,host:authority,"sec-fetch-site":site}=req.headers;
+  const suffix=req.socket.localPort===80?"":":"+req.socket.localPort;
+  if((authority!==host+suffix && authority!=="localhost"+suffix) ||
+     (origin!==undefined && origin!=="http://"+authority) ||
+     (site!==undefined && site!=="same-origin" && site!=="none"))
+    throw new RequestError(403,"工作台仅接受本机同源请求");
+  const base="http://"+authority;
+  if(!req.url?.startsWith("/") || req.url.startsWith("//")) throw Error("无效的请求地址");
+  const url=new URL(req.url,base);
+  if(url.origin!==base) throw new RequestError(403,"无效的请求来源");
+  return url;
+}
+
+async function body(req:IncomingMessage):Promise<Record<string,unknown>> {
+  if(req.headers["content-type"]?.split(";")[0].trim().toLowerCase()!=="application/json")
+    throw new RequestError(415,"请使用 application/json 提交");
+  const tooLarge=new RequestError(413,"提交内容超过 1 MiB");
+  if(Number(req.headers["content-length"])>maxBytes) throw tooLarge;
+  let size=0;
+  const chunks:Buffer[]=[];
+  for await(const chunk of req.iterator({destroyOnReturn:false})) {
+    size+=chunk.length;
+    if(size>maxBytes) throw tooLarge;
+    chunks.push(chunk);
+  }
+  let data;
+  try { data=JSON.parse(Buffer.concat(chunks).toString("utf8")); }
+  catch { throw Error("无法解析 JSON"); }
+  if(!data || typeof data!=="object" || Array.isArray(data)) throw Error("请提交 JSON 对象");
+  return data;
+}
+
+function file(res:ServerResponse,dir:string,name:string,report=false) {
+  const path=join(dir,name);
+  if(!lstatSync(dir,{throwIfNoEntry:false})?.isDirectory() ||
+     !lstatSync(path,{throwIfNoEntry:false})?.isFile())
+    throw new RequestError(404,"找不到文件");
+  if(report && name==="report.html") {
+    // 独立报告自带方案切换脚本，在隔离的来源中运行，允许下载 BOM 和打开供应商资料。
+    res.setHeader("Content-Security-Policy","sandbox allow-scripts allow-downloads allow-popups allow-popups-to-escape-sandbox; "+
+      "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'");
+  } else if(report) {
+    res.setHeader("Content-Disposition",'attachment; filename="'+name+'"');
+  }
+  res.setHeader("Content-Type",mime[extname(name)]);
+  res.end(readFileSync(path));
+}
+
+export function createServer() {
+  // 只记录本次启动后实际生成的报告。请求永远不能提供磁盘路径。
+  const reports=new Map<string,{dir:string,name:string}>();
+  return httpServer(async (req,res)=>{
+    res.setHeader("Cache-Control","no-store");
+    res.setHeader("X-Content-Type-Options","nosniff");
+    res.setHeader("Referrer-Policy","no-referrer");
+    res.setHeader("Cross-Origin-Resource-Policy","same-origin");
+    res.setHeader("Content-Security-Policy","default-src 'self'; style-src 'self' 'unsafe-inline'; "+
+      "img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
+    try {
+      const url=localUrl(req);
+      const path=url.pathname;
+      if(req.method==="GET" || req.method==="HEAD") {
+        if(path==="/") return file(res,publicDir,"index.html");
+        if(assets.test(path)) return file(res,publicDir,path.slice(1));
+        if(path.startsWith("/api/files/")) {
+          const entry=reports.get(path);
+          if(!entry ||
+              !lstatSync("runs",{throwIfNoEntry:false})?.isDirectory() ||
+              !lstatSync(dirname(entry.dir),{throwIfNoEntry:false})?.isDirectory())
+            throw new RequestError(404,"找不到报告，请重新选型");
+          return file(res,entry.dir,entry.name,true);
+        }
+        return sendJson(res,readApi(url));
+      }
+      if(req.method!=="POST") throw new RequestError(405,"请求方法不支持");
+      const data=await body(req);
+      if(path==="/api/wish") return sendJson(res,await wish(data));
+      if(path==="/api/fork") return sendJson(res,fork(data));
+      if(path==="/api/parts") {
+        const {dir,report,bills}=await parts(data);
+        const id=randomUUID();
+        const files:Record<string,string>={};
+        for(const name of downloads) {
+          if(!existsSync(join(dir,name))) continue;
+          files[name]="/api/files/"+id+"/"+name;
+          reports.set(files[name],{dir,name});
+        }
+        return sendJson(res,{report,files,bills});
+      }
+      throw new RequestError(404,"没有该接口");
+    } catch(error) {
+      req.resume();
+      if(res.destroyed || res.headersSent) return;
+      if(!(error instanceof Error) || "code" in error || error instanceof SyntaxError || error instanceof TypeError)
+        return sendJson(res,{error:"处理失败，请检查本机存档和工作目录"},500);
+      const status=error instanceof RequestError?error.status:error instanceof RevisionConflict?409:400;
+      sendJson(res,{error:error.message},status);
+    }
+  });
+}
+
+function openBrowser(url:string) {
+  const command=process.platform==="win32"?join(process.env.SystemRoot??"C:\\Windows","explorer.exe"):
+    process.platform==="darwin"?"open":"xdg-open";
+  const child=spawn(command,[url],{windowsHide:true,stdio:"ignore",shell:false});
+  child.on("error",()=>console.warn("请在浏览器中手动打开 "+url));
+  child.unref();
+}
+
+function start(args:string[]) {
+  let port:number|undefined, open=false;
+  while(args.length) {
+    const arg=args.shift();
+    if(arg==="--open") open=true;
+    else if(arg==="--port" && port===undefined && /^\d{1,5}$/.test(args[0]) && Number(args[0])<=65535)
+      port=Number(args.shift());
+    else throw Error("用法 node src/web/server.ts [--port 4177] [--open]");
+  }
+  const server=createServer();
+  server.on("error",(error:NodeJS.ErrnoException)=>{
+    if(port===undefined && error.code==="EADDRINUSE") {
+      port=0;
+      server.listen(port,host);
+      return;
+    }
+    console.error("工作台无法启动："+error.message);
+    process.exitCode=1;
+  });
+  server.once("listening",()=>{
+    const address=server.address();
+    if(!address || typeof address==="string") return;
+    const url="http://"+host+":"+address.port+"/";
+    console.log("愿板 WishBoard　"+url+"\n按 Ctrl+C 关闭工作台");
+    if(open) openBrowser(url);
+  });
+  server.listen(port??4177,host);
+}
+
+if(import.meta.main) {
+  try { start(process.argv.slice(2)); }
+  catch(error) { console.error((error as Error).message); process.exitCode=1; }
+}

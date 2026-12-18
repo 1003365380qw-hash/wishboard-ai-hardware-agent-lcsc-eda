@@ -1,0 +1,41 @@
+// The same stroke grid is used on controls and on the requirement list.
+const lines={
+  down:'m6 9 6 6 6-6', right:'m9 6 6 6-6 6', back:'m15 6-6 6 6 6', up:'M12 20V4m-7 7 7-7 7 7',
+  export:'M12 3v12M6.5 10 12 15.5 17.5 10M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4',
+  import:'M12 15V3M6 9l6-6 6 6M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4',
+  plus:'M5 12h14M12 5v14', minus:'M5 12h14',close:'M6 6l12 12M18 6 6 18',
+  folder:'M3 6q0-2 2-2h5l2 2h7q2 0 2 2v10q0 2-2 2H5q-2 0-2-2ZM3 10h18',
+  history:'M3 12a9 9 0 1 0 2.35-6L3 9M3 4v5h5m4-2v5l3 2',
+  help:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM9 9a3 3 0 1 1 4 2.83q-1 .35-1 2.17m0 3h.01',
+  chat:'M21 11.5c0 5-4 8.5-9 8.5-1.7 0-3-.3-4.4-.93L3 20.5l1.14-4.28A8.3 8.3 0 0 1 3 11.5C3 6.5 7 3 12 3s9 3.5 9 8.5ZM8 11.65h.01M12 11.65h.01M16 11.65h.01',
+  check:'m4 12 5 5L20 6', ok:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM8 12l3 3 5-6',
+  cube:'m12 2 9 5v10l-9 5-9-5V7Zm0 20V12m9-5-9 5-9-5m4.5-2.5 9 5',
+  board:'M5 3h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 2-2ZM8 8h8v8H8ZM3 12h5m8 0h5M12 3v5m0 8v5',
+  file:'M5 4q0-2 2-2h7l5 5v13q0 2-2 2H7q-2 0-2-2ZM14 2v6h5M9 12h6M9 16h6',
+  bars:'M4 4v16h16M9 15V9m5 6V5m5 10v-3',
+  list:'M4 5h16v14H4zM4 10h16M4 14.5h16M10 5v14',
+  chip:'M5 5h14v14H5zM9 9h6v6H9ZM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3',
+  sliders:'M3 7h4m4 0h10M3 17h10m4 0h4M7 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0m6 10a2 2 0 1 0 4 0 2 2 0 1 0-4 0',
+  lock:'M7 10V8a5 5 0 0 1 10 0v2M6 10h12q2 0 2 2v7q0 2-2 2H6q-2 0-2-2v-7q0-2 2-2Zm6 5v2',
+  layers:'m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5',
+  thermo:'M14.5 14V5.5a3.5 3.5 0 1 0-7 0V14a5 5 0 1 0 7 0ZM11 9v9m7-12h3m-3 4h2',
+  plug:'M8 7V2m8 5V2M5 7h14v4a7 7 0 0 1-14 0ZM12 18v4',
+  bolt:'M13 2 4 14h7l-1 8L20 10h-8Z',
+  budget:'M3 7q0-3 3-3h11v4M3 7v11q0 2 2 2h15V8H5Q3 8 3 7ZM20 12h-5v4h5',
+  expand:'M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5',
+  shrink:'M4 9h5V4m6 0v5h5m0 6h-5v5m-6 0v-5H4',
+  fit:'M3 8V5a2 2 0 0 1 2-2h3m8 0h3a2 2 0 0 1 2 2v3m0 8v3a2 2 0 0 1-2 2h-3m-8 0H5a2 2 0 0 1-2-2v-3M8 8h8v8H8Z',
+  tags:'M3 3h9l10 10-9 9L3 12ZM8 7.5a.5.5 0 1 1-1 0 .5.5 0 0 1 1 0',
+  rotate:'M4 12a8 8 0 1 1 1 4M4 6v6h6', link:'M14 4h6v6m0-6L10 14M10 5H4v15h15v-6',
+  compare:'M3 4h7v16H3zM14 4h7v16h-7Z',edit:'M3 21l5-1 13-13-4-4L4 16ZM14 6l4 4',
+  monitor:'M3 4h18v13H3zM8 21h8m-4-4v4',
+  search:'M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0Zm-1.5 4.5 5 5',
+  spark:'M10 3c1 6 2 8 8 9-6 1-7 3-8 9-1-6-2-8-8-9 6-1 7-3 8-9ZM19 2v6M16 5h6',
+  refresh:'M20 10a8 8 0 0 0-14-4L3 9m0-5v5h5m-4 5a8 8 0 0 0 14 4l3-3m0 5v-5h-5',
+  size:'M3 6h18v12H3zM7 6v4m5-4v2m5-2v4',
+  branch:'M6 8v7q0 3 3 3h6M6 8a3 3 0 1 1 0-6 3 3 0 1 1 0 6Zm12 7a3 3 0 1 1 0 6 3 3 0 1 1 0-6ZM15 18l-2-2m2 2-2 2',
+  arrow:'M4 12h16m-6-6 6 6-6 6',alert:'M12 3 2 20h20ZM12 9v4m0 3h.01'
+}
+export function icon(name,n=18) {
+ return `<svg class="ico" width="${n}" height="${n}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${lines[name]}"/></svg>`
+}

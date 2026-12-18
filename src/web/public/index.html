@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>WishBoard 愿板 · 硬件设计工作台</title>
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <button class="brand bare" data-act="projects" title="打开项目库"><img src="/mark.svg" alt="" width="34" height="32"><strong>WishBoard</strong><span>愿板</span></button>
+  <span class="slash">/</span>
+  <h1><button id="projectName" data-act="projects" class="bare">打开项目</button></h1>
+  <span id="kind" class="badge">示例</span>
+  <div class="grow"></div>
+  <span class="local" id="status"><i></i>本地运行</span>
+  <button data-act="projects" class="bare" title="项目库" aria-label="项目库"><i data-ico="folder"></i><span>项目库</span></button>
+  <button data-act="help" class="bare square" title="使用指南" aria-label="使用指南"><i data-ico="help"></i></button>
+  <span class="divider"></span>
+  <button data-act="new"><i data-ico="plus"></i>新建项目</button>
+  <button data-act="exports" class="primary"><i data-ico="export"></i>导出<i data-ico="down" data-size="15"></i></button>
+</header>
+<main id="workspace">
+  <aside class="sheet">
+    <div class="pane-head">
+      <h2><i data-ico="chat" data-size="20"></i>设计对话</h2>
+      <button id="history" class="bare muted" data-act="history"></button>
+    </div>
+    <div id="feed" tabindex="0" aria-label="设计对话记录"></div>
+    <div class="compose">
+      <div id="quick"></div>
+      <form id="wish">
+        <textarea rows="2" aria-label="硬件需求" id="text" maxlength="2000" placeholder="描述你的硬件想法，或继续修改需求…" required></textarea>
+        <div class="composer-tools">
+          <button type="button" id="engine" class="bare" data-act="engine"></button>
+          <button type="button" id="locks" class="bare" data-act="locks"></button>
+          <div class="grow"></div>
+          <button class="primary square" id="send" title="发送需求（Enter）" aria-label="发送需求"><i data-ico="up" data-size="21"></i></button>
+        </div>
+      </form>
+    </div>
+  </aside>
+  <div id="resize" role="separator" tabindex="0" aria-orientation="vertical" aria-label="调整对话区宽度"></div>
+  <section class="sheet stage">
+    <nav class="pane-head" aria-label="设计工作台" id="tabs"></nav>
+    <div id="scene" class="scene"></div>
+  </section>
+</main>
+<dialog id="modal" aria-labelledby="modalTitle"></dialog>
+<div id="toast" hidden role="status"></div>
+<div id="busy" hidden role="status"></div>
+<noscript>请启用 JavaScript 以使用愿板工作台。</noscript>
+</body>
+</html>

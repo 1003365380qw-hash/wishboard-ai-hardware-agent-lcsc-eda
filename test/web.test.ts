@@ -1,0 +1,189 @@
+import assert from "node:assert/strict";
+import {once} from "node:events";
+import {mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync} from "node:fs";
+import {get as httpGet} from "node:http";
+import {tmpdir} from "node:os";
+import {basename, dirname, join} from "node:path";
+import test, {type TestContext} from "node:test";
+import {createServer} from "../src/web/server.ts";
+import {bill} from "../src/parts/csv.ts";
+import quote from "../examples/parts/tiers-demo.json" with {type:"json"};
+
+async function workbench(t:TestContext) {
+  const cwd=process.cwd(), temp=realpathSync(tmpdir());
+  const root=mkdtempSync(join(temp,"wishboard-web-"));
+  const server=createServer();
+  t.after(async()=>{
+    if(server.listening) {
+      const closed=once(server,"close");
+      server.close();
+      server.closeAllConnections();
+      await closed;
+    }
+    process.chdir(cwd);
+    assert.equal(dirname(realpathSync(root)),temp);
+    assert.ok(basename(root).startsWith("wishboard-web-"));
+    rmSync(root,{recursive:true,maxRetries:3});
+  });
+  process.chdir(root);
+  server.listen(0,"127.0.0.1");
+  await once(server,"listening");
+  const address=server.address();
+  assert.ok(address && typeof address!=="string");
+  const base="http://127.0.0.1:"+address.port;
+  const request=(path:string,init?:RequestInit)=>fetch(base+path,init);
+  async function json(path:string,data?:object,status=200) {
+    const res=await request(path,data?{method:"POST",headers:{"Content-Type":"application/json",Origin:base},
+      body:JSON.stringify(data)}:undefined);
+    const result=await res.json();
+    assert.equal(res.status,status,path+" "+(result.error||""));
+    if(status>=400) assert.equal(typeof result.error,"string");
+    return result;
+  }
+  return {base,request,json};
+}
+
+test("工作台仅响应本机同源的合法请求，不公开磁盘路径",async t=>{
+  const {base,request,json}=await workbench(t);
+  const js=await request("/board.js");
+  assert.equal(js.status,200);
+  assert.match(js.headers.get("content-type")!,/javascript/);
+  assert.match(js.headers.get("content-security-policy")!,/frame-ancestors 'none'/);
+  assert.equal(js.headers.get("access-control-allow-origin"),null);
+  await js.text();
+  for(const path of ["/server.ts","/.local/settings.json","/api/files/unknown/report.html","/docs/m2/drybox-ai-3.json"])
+    await json(path,undefined,404);
+  const hostStatus=await new Promise<number|undefined>((resolve,reject)=>{
+    httpGet(base+"/api/projects",{headers:{Host:"external.test"}},res=>{
+      res.resume();
+      resolve(res.statusCode);
+    }).once("error",reject);
+  });
+  assert.equal(hostStatus,403);
+  const post=(body:string,headers:Record<string,string>={})=>request("/api/wish",{
+    method:"POST",headers:{"Content-Type":"application/json",...headers},body,
+  });
+  assert.equal((await post("{}",{Origin:"http://external.test"})).status,403);
+  assert.equal((await post("{}",{"Content-Type":"text/plain"})).status,415);
+  assert.equal((await post("{")).status,400);
+  assert.equal((await post("[]")).status,400);
+  assert.equal((await post("a".repeat(1024*1024+1))).status,413);
+  await json("/api/wish",{project:"../other",revision:0,text:"双层"},400);
+  await json("/api/fork",{project:"CON",demo:"dual"},400);
+  await json("/api/project?project=missing",undefined,404);
+  await json("/api/project?project=missing&revision=0",undefined,400);
+  assert.deepEqual(readdirSync("."),[]);
+});
+
+test("从空白项目开始，拦截冲突和过期提交，显式解锁后可继续",async t=>{
+  const {json}=await workbench(t);
+  const project="干燥盒-01";
+  const path="/api/project?project="+encodeURIComponent(project);
+  const text="干燥盒监测温湿度，板框 60×35 mm，锁定板框";
+  const first=await json("/api/wish",{project,text,engine:"local",revision:0,unlock:[]});
+  assert.equal(first.saved,true);
+  assert.equal(first.run.brief.status,"needs_input");
+  const edit={project,revision:1,text:"板框改为 70×40 mm"};
+  const blocked=await json("/api/wish",edit);
+  assert.equal(blocked.saved,false);
+  assert.equal(blocked.run.brief.status,"blocked");
+  assert.deepEqual((await json(path)).run,first.run);
+  await json("/api/wish",{project,text},400);
+  await json("/api/wish",{project,text,revision:0},409);
+  await json("/api/wish",{...edit,unlock:["__proto__"]},400);
+  const saved=await json("/api/wish",{...edit,unlock:["boardMm"]});
+  assert.equal(saved.saved,true);
+  assert.equal(saved.run.state.revision,2);
+  assert.equal(saved.run.state.fields.boardMm,"70x40");
+  assert.deepEqual((await json(path+"&revision=1")).run,first.run);
+  const {projects}=await json("/api/projects");
+  assert.equal(projects.length,1);
+  assert.equal(projects[0].project,project);
+  assert.equal(projects[0].revision,2);
+  assert.ok(Date.parse(projects[0].updatedAt));
+  assert.deepEqual(readdirSync(join("runs","wishes",project)),["000001","000002"]);
+});
+
+test("本机未安装 Codex 时，外部查询失败不保存需求或替换成快照",async t=>{
+  const {json}=await workbench(t);
+  // 限定到测试目录内不存在的可执行文件，确保不接触真实账户。
+  const previous=process.env.WISHBOARD_CODEX_BIN;
+  process.env.WISHBOARD_CODEX_BIN=join(process.cwd(),"missing-codex.exe");
+  t.after(()=>{
+    if(previous===undefined) delete process.env.WISHBOARD_CODEX_BIN;
+    else process.env.WISHBOARD_CODEX_BIN=previous;
+  });
+  const request={project:"未保存",engine:"codex",text:"首批 100 片",revision:0};
+  await json("/api/wish",{...request,revision:1},409);
+  assert.match((await json("/api/wish",request,400)).error,/Codex/);
+  assert.match((await json("/api/parts",{demo:"dual",source:"lcsc"},400)).error,/Codex|立创/);
+  assert.deepEqual(readdirSync("."),[]);
+});
+
+test("示例可查看历史或整套复制，副本按版本重算且不覆盖原项目",async t=>{
+  const {json}=await workbench(t);
+  const project="复制项目";
+  const current=await json("/api/demo?name=dual");
+  assert.equal(current.run.state.revision,3);
+  assert.equal((await json("/api/demo?name=dual&revision=1")).run.brief.status,"needs_input");
+  await json("/api/demo?name=single&revision=3",undefined,400);
+  assert.deepEqual((await json("/api/projects")).projects,[]);
+  const {run}=await json("/api/fork",{demo:"dual",project});
+  assert.equal(run.state.project,project);
+  assert.equal(run.brief.project,project);
+  assert.deepEqual(run.state.sources,current.run.state.sources);
+  assert.deepEqual(readdirSync(join("runs","wishes",project)),["000001","000002","000003"]);
+  assert.match(readFileSync(join("runs","wishes",project,"000001","brief.md"),"utf8"),/复制项目/);
+  await json("/api/fork",{demo:"auto",project},409);
+  const blocked=await json("/api/wish",{project,revision:3,text:"再加一个测点"});
+  assert.equal(blocked.saved,false);
+  assert.equal(blocked.run.brief.addresses.code,"BUS_FULL");
+  const first=await json("/api/parts",{project,revision:2,source:"snapshot"});
+  assert.equal(first.report.points,1);
+  const next=await json("/api/parts",{project,revision:3,source:"snapshot"});
+  assert.equal(next.report.points,2);
+  assert.equal(next.report.options[0].delta.revision,2);
+  assert.ok(next.files["changes.csv"]);
+  await json("/api/parts",{project,revision:1},400);
+  const forked=await json("/api/fork",{demo:"dual",project:"旧版",revision:2});
+  assert.equal(forked.run.state.revision,2);
+  assert.deepEqual((await json("/api/demo?name=dual")).run,current.run);
+});
+
+test("各方案 BOM、报告、复核表和阶梯报价使用同一套报价规则",async t=>{
+  const {json,request}=await workbench(t);
+  const auto=await json("/api/parts",{demo:"auto",strategy:"memory",sparePct:2});
+  assert.equal(auto.report.options.length,12);
+  assert.equal(auto.report.options[0].mcu,"C724040");
+  assert.equal(auto.report.sparePct,2);
+  assert.deepEqual(auto.bills,auto.report.options.map(bill));
+  assert.equal(auto.files["quote-used.json"],undefined);
+  for(const [name,url] of Object.entries(auto.files) as [string,string][]) {
+    const res=await request(url);
+    assert.equal(res.status,200);
+    if(name==="report.html") {
+      assert.match(res.headers.get("content-security-policy")!,/allow-scripts/);
+      assert.match(await res.text(),/data-option="11"/);
+    } else {
+      assert.match(res.headers.get("content-disposition")!,/attachment/);
+      if(name==="selection.json") assert.deepEqual(await res.json(),auto.report);
+      else if(name==="bom.csv") assert.equal(Buffer.from(await res.arrayBuffer()).toString(),auto.bills[0]);
+      else await res.text();
+    }
+  }
+  await json(auto.files["bom.csv"].replace("bom.csv","requirements.json"),undefined,404);
+  const review=await (await request(auto.files["review.csv"])).text();
+  const checked=await json("/api/parts",{demo:"auto",source:"review",review,sparePct:2});
+  assert.equal(checked.report.options[0].totalMicros,null);
+  assert.equal(checked.report.options[0].subtotalMicros,0);
+  const priced=await json("/api/parts",{demo:"dual",source:"quote",quote,strict:true,sparePct:2});
+  const row=priced.report.options[0].rows[0];
+  assert.equal(row.unit,"16.00");
+  assert.equal(row.buy,210);
+  assert.equal(row.stock,"short");
+  assert.equal(priced.report.options[0].totalMicros,null);
+  assert.deepEqual(await (await request(priced.files["quote-used.json"])).json(),{...quote,strict:true});
+  for(const invalid of [{project:"other"},{source:"review",review:"C:/fake.csv"},{source:"quote",quote:{}},
+    {strategy:"other"},{strict:"false"},{sparePct:101},{source:"unknown"},{quote}])
+    await json("/api/parts",{demo:"dual",...invalid},400);
+});

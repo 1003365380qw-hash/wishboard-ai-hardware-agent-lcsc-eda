@@ -1,0 +1,51 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {example} from "../src/parts/command.ts";
+import {select,defaults} from "../src/parts/select.ts";
+import snapshot from "../src/parts/snapshot.json" with {type:"json"};
+
+// 直接检查浏览器使用的 ES 模块，无网络或浏览器依赖。
+const dir=new URL("../src/web/public/",import.meta.url);
+const {boardSvg}=await import(new URL("board.js",dir).href);
+const view=await import(new URL("views.js",dir).href);
+
+test("桌面预览按真实方案切换主控、排针、测点和指示灯，丝印位号与物料一一对应",()=>{
+  const run=example("auto");
+  for(const points of [1,2]) for(const outputs of ["串口","灯光提示","串口、灯光提示","无需输出"]) {
+    Object.assign(run.state.fields,{points,outputs});
+    for(const choice of select(run,snapshot).options) for(const angle of ["iso","top"]) {
+      const svg:string=boardSvg({choice,points,width:60,height:35,view:angle});
+      const pairs=Array.from(svg.matchAll(/data-ref="([^"]+)" data-code="([^"]+)"/g),m=>m[1]+" "+m[2]);
+      const expected=choice.rows.flatMap(r=>r.refs.map(id=>id+" "+r.part.code));
+      assert.deepEqual(pairs.sort(),expected.sort());
+      assert.doesNotMatch(svg,/NaN|undefined|Infinity/);
+    }
+  }
+});
+
+test("预览、成本、物料和方案表的金额取自同一份微元结果，待询价不补零",()=>{
+  const run=example("dual");
+  const state={run,result:{report:select(run,snapshot),files:{"report.html":"/file"}},option:0,source:"snapshot",strategy:"cost",zoom:100};
+  assert.match(view.preview(state),/¥39\.76/);
+  assert.match(view.cost(state),/¥3,975\.79/);
+  assert.match(view.bom(state),/¥3,516\.00/);
+  assert.equal(view.money(-125000,1),"−¥0.13");
+  state.result.report=select(run,snapshot,{...defaults,strict:true});
+  assert.match(view.preview(state),/待核价/);
+  assert.doesNotMatch(view.cost(state),/¥0\.00/);
+  assert.doesNotMatch(view.bom(state),/¥0\.00/);
+});
+
+test("需求、料号说明及报价来源在浏览器里作为文字显示",()=>{
+  const run=example("dual");
+  const raw='<script>alert("demo")</script>';
+  run.brief.text=raw;
+  run.state.fields.product=raw;
+  const state={run,head:3,result:{report:select(run,snapshot)},option:0,strategy:"cost"};
+  const row=state.result.report.options[0].rows[0];
+  const text=[view.feed(state),view.spec(state),view.partInfo({...row,source:raw,role:raw})];
+  for(const html of text) {
+    assert.doesNotMatch(html,/<script>/);
+    assert.match(html,/&lt;script&gt;/);
+  }
+});

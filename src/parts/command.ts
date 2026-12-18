@@ -25,13 +25,16 @@ const usage=[
   "  --json  向标准输出写入选型报告。报告目录保存在 runs/parts/ 下。",
 ].join("\n");
 
-export function example(name:string):Run {
+export function example(name:string,revision?:number):Run {
+  const last=name==="dual"?3:name==="single"?2:name==="auto"?1:0;
+  if(!last) throw Error("示例名称须为 single、dual 或 auto");
+  const version=revision??last;
+  if(!Number.isInteger(version) || version<1 || version>last) throw Error("无效的示例版本");
   if(name==="auto") {
     const r=analyze(emptyState("自动选型示例"),"做一块干燥盒温湿度监测板，1个测点，I2C1，串口输出，Type-C 5V供电，双层，60×35 mm，无安装孔，首批10片，每板元件预算55元。");
     return {...r,unlocked:[]};
   }
-  if(name!=="single" && name!=="dual") throw Error("示例名称须为 single、dual 或 auto");
-  const file=name==="single"?"drybox-ai-2.json":"drybox-ai-3.json";
+  const file="drybox-ai-"+version+".json";
   return JSON.parse(readFileSync(new URL("../../docs/m2/"+file,import.meta.url),"utf8"));
 }
 
@@ -64,13 +67,37 @@ export async function partsCommand(args:string[]) {
     throw Error("--lcsc、--review 需单独使用，不能与其他报价来源混用");
   const run=demo?example(demo):latest(project)?.run;
   if(!run) throw Error("项目尚无需求存档，请先运行 wish");
-  if(quoteFile) cfg.quote=validateQuote(JSON.parse(readFileSync(quoteFile,"utf8").replace(/^\uFEFF/,"")),cached);
-  if(cfg.quote && cfg.strict) cfg.quote.strict=true;
-  if(reviewFile) cfg.quote=readReview(readFileSync(reviewFile,"utf8"),cached);
+  const {dir,report,quote}=await runParts(run,cfg,{
+    demo, live, agent, log:json?undefined:console.log,
+    quote:quoteFile?JSON.parse(readFileSync(quoteFile,"utf8").replace(/^\uFEFF/,"")):undefined,
+    review:reviewFile?readFileSync(reviewFile,"utf8"):undefined,
+  });
+  const review=report.options[0].issues.length>0;
+  if(json) console.log(JSON.stringify({ok:!review,dir,report},null,2));
+  else {
+    console.log(summary(report));
+    console.log("\n选型报告　"+join(dir,"report.html")+"\n首项物料　"+join(dir,"bom.csv"));
+    console.log("采购复核　"+join(dir,"review.csv"));
+    if(quote) console.log("本次报价　"+join(dir,"quote-used.json"));
+  }
+  return review?2:0;
+}
+
+// CLI 和工作台都传入已选择的需求版本，复核表和报价只传内容。
+type Inputs={
+  demo?:string, live?:boolean, agent?:boolean, log?:(message:string)=>void,
+  quote?:unknown, review?:string,
+};
+export async function runParts(run:Run,settings:Settings,inputs:Inputs) {
+  const {demo,live,agent,log}=inputs;
+  const cfg={...settings};
+  if(inputs.quote!==undefined) cfg.quote=validateQuote(inputs.quote,cached);
+  if(cfg.quote && cfg.strict) cfg.quote={...cfg.quote,strict:true};
+  if(inputs.review!==undefined) cfg.quote=readReview(inputs.review,cached);
   let catalog:Catalog=cached;
   let report=select(run,catalog,cfg);
-  const prior=demo==="dual"?example("single"):project && run.state.revision>1?
-    readRevision(project,run.state.revision-1)?.run:undefined;
+  const {project,revision}=run.state;
+  const prior=revision<=1?undefined:demo?example(demo,revision-1):readRevision(project,revision-1)?.run;
   let baseline;
   if(prior && prior.brief.status==="ready_for_review" && prior.state.fields.batch===report.batch) {
     try { baseline=select(prior,catalog,cfg); }
@@ -80,13 +107,13 @@ export async function partsCommand(args:string[]) {
     const codes=new Set([...report.options,...(baseline?.options??[])].flatMap(o=>o.rows.map(r=>r.part.code)));
     const messages:string[]=[];
     if(agent) {
-      if(!json) console.log("向立创商城 Agent 查询 "+codes.size+" 个料号，仅提交 C 编号。");
+      log?.("向立创商城 Agent 查询 "+codes.size+" 个料号，仅提交 C 编号。");
       const result=lcscQuote([...codes],await queryLcsc([...codes]),cached);
       cfg.quote=result.quote;
       messages.push("立创商城 Agent · "+result.queriedAt+" · 匹配 "+Object.keys(result.quote.items).length+
         "/"+codes.size+" 个候选料号。匹配商品不代表价格适用于本批。",...result.warnings);
     } else {
-      if(!json) console.log("读取 "+codes.size+" 个立创商城公开商品页。只发送商品页请求。");
+      log?.("读取 "+codes.size+" 个立创商城公开商品页。只发送商品页请求。");
       const fresh=await refresh([...codes],cached);
       catalog={...cached,...fresh.catalog};
       if(fresh.errors.length) messages.push("以下商品页刷新失败，旧价格和库存已停用，商品资料沿用快照。",...fresh.errors);
@@ -97,13 +124,5 @@ export async function partsCommand(args:string[]) {
   }
   if(baseline) attachDeltas(report,baseline);
   const dir=writeReport(report,baseline,cfg.quote);
-  const review=report.options[0].issues.length>0;
-  if(json) console.log(JSON.stringify({ok:!review,dir,report},null,2));
-  else {
-    console.log(summary(report));
-    console.log("\n选型报告　"+join(dir,"report.html")+"\n首项物料　"+join(dir,"bom.csv"));
-    console.log("采购复核　"+join(dir,"review.csv"));
-    if(cfg.quote) console.log("本次报价　"+join(dir,"quote-used.json"));
-  }
-  return review?2:0;
+  return {dir,report,quote:cfg.quote};
 }

@@ -30,8 +30,33 @@ export function doctor() {
 
 const clean = (path: string) => realpathSync(path).replaceAll("\\", "/");
 
+export function inspectSchematic(root:string,sheet="sch/Schematic1/P1.esch2") {
+  const path=clean(join(root,"WishBoard-M4.eprj3"));
+  const format=call("format","validate","--file",clean(join(root,sheet)));
+  if(!format.ok)throw Error("格式校验失败 "+JSON.stringify(format.problems.slice(0,2)));
+  const status=call("doctor");
+  if(!status.connected||!status.versionMatch)throw Error("请启动嘉立创 EDA 并确认 CLI 版本匹配。");
+  const session=call("open","--path",path,"--headless","true");
+  if(!session?.headless||!session.sessionId||session.path?.replaceAll("\\","/")!==path)
+    throw Error("未获得目标工程的独立隐藏会话");
+  const id=String(session.sessionId);
+  try{
+    const script=fileURLToPath(new URL("./schematic/inspect.js",import.meta.url));
+    const {png,passed,problems,refs,netlist}=call("invoke","--session",id,"--code-file",clean(script),
+      "--timeout","85000","--args",JSON.stringify({path}));
+    const result={version:status.bridgeVersion,format:format.summary,passed,problems,refs};
+    writeFileSync(join(root,"..","native.net"),netlist);
+    if(png)writeFileSync(join(root,"..","native.png"),Buffer.from(png,"base64"));
+    writeFileSync(join(root,"..","native.json"),JSON.stringify(result,null,2));
+    return result;
+  }finally{
+    const closed=call("session","close","--session",id,"--destroy","true");
+    if(closed.status!=="closed")throw Error("验证会话未正常关闭");
+  }
+}
+
 // 只操作本程序新建的 M1 隔离副本。先验证嵌套的 value.ok，再开会话。
-export function inspectBoard(root: string, reportDir: string) {
+export function inspectBoard(root: string, reportDir: string,exportGerber=false) {
   const eda = doctor();
   if (!eda.ok) throw new Error("EDA 桥接服务不可用或版本不一致");
   const format = ["sch/Schematic1/P1.esch2", "pcb/PCB1.epcb2"].map(file => {
@@ -48,12 +73,13 @@ export function inspectBoard(root: string, reportDir: string) {
   try {
     const code = fileURLToPath(new URL("./read-board.js", import.meta.url));
     result = call("invoke", "--session", id, "--code-file", clean(code),
-      "--timeout", "85000", "--args", JSON.stringify({path}));
+      "--timeout", "85000", "--args", JSON.stringify({path,exportGerber}));
   } finally {
     const closed = call("session", "close", "--session", id, "--destroy", "true");
     if (closed.status !== "closed") throw new Error("测试会话未关闭: " + id);
   }
-  const {png, ...checks} = result;
+  const {png,gerber, ...checks} = result;
+  if(gerber&&exportGerber)writeFileSync(join(reportDir,"Gerber.zip"),Buffer.from(gerber,"base64"));
   if (png) writeFileSync(join(reportDir,"pcb.png"), Buffer.from(png,"base64"));
   return { eda, format, ...checks, closed: true };
 }

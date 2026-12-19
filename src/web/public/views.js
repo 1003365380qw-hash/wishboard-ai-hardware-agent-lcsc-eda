@@ -1,5 +1,6 @@
 import {icon as i} from "./icons.js"
 import {boardSvg} from "./board.js"
+import {conceptSvg} from "./concept.js"
 
 export const labels={product:"应用场景",function:"核心功能",mcu:"主控",sensor:"传感器",points:"测点数量",bus:"传感器总线",outputs:"数据输出",excludeOutputs:"排除的输出",features:"附加要求",power:"供电方式",voltageV:"输入电压",boardMm:"板框尺寸",layers:"PCB 层数",holes:"安装孔",mounting:"孔位与安装",batch:"首批数量",budgetCny:"单板预算",enclosure:"外壳",connector:"接口位置",indicator:"指示灯位置",traces:"指定走线",rhErrorPct:"湿度误差上限",minFlashKB:"最低 Flash",requireParts:"指定料号",excludeParts:"排除的料件"}
 export const strategies={cost:"成本优先",accuracy:"精度优先",memory:"存储优先"}
@@ -41,9 +42,7 @@ function specSummary(s) {
 }
 export function feed(s) {
  const {run,blocked,demo}=s
- if(!run)return assistant(`<p>想做一块什么样的电路板？告诉我它的用途、预算和尺寸，我会整理成一份可以继续修改的需求清单。</p>
- <p>当前选型支持 Type-C 供电的单、双测点温湿度板。你可以用下面的例子开始。</p>
- <button class="template" data-act="sample">帮我做一块干燥盒温湿度监测板，串口输出，先做 100 块，单板元件预算 50 元。${i("edit",16)}</button>`)
+ if(!run)return ""
  const {brief:b,state:{fields:f}}=run,c=opt(s)
  let text=b.text
  if(demo==="dual"&&b.revision===3) text="我想做一块干燥盒温湿度监测板，用 Type-C 供电，两个测点，串口输出。先做 100 块，每块元件预算 50 元以内。"
@@ -56,23 +55,21 @@ export function feed(s) {
   if(c.totalMicros!==null) content+=`<p>每板元件估算 <b class="green">${money(c.totalMicros,s.result.report.batch)}</b>，${c.marginMicros>=0?"在预算内。":"超出预算，请调整方案。"}</p>`
   else content+=`<p>还有 ${c.missing.length} 种物料需要核价，补齐价格后可计算总成本。</p>`
   content+=button("compare","compare","对比方案 "+i("right",14),"plain-link")
+ }else if(b.plan){
+  const p=b.plan
+  const first=p.todo.length?p.todo.slice(0,2):b.questions.slice(0,1)
+  content=`<p class="plan-title">${h(p.title)} · 初步构想</p><p>${h(p.summary)}</p>
+    ${first.length?'<p class="next-q">'+h(first[0])+'</p>':""}
+    ${(first[1]?'<p>'+h(first[1])+'</p>':"")+button("spec","file","查看需求与待确认项","plain-link")}
+    ${b.restored?'<p class="muted">已隔离示例板的旧参数，原始版本仍保存在本机。</p>':""}`
  }else{
   content=complete?"<p>需求已整理完成，可在右侧逐项复核。</p>":"<p>已经记下你的想法。请再补充以下信息，可以一次回答多项。</p>"+list(b.questions)
   content+=list(b.suggestions)
   if(s.problem)content+=hint(h(s.problem))
  }
- const updated=!demo&&b.revision>1?'<p class="edits">'+b.changes.map(t=>h(labels[t.key])+"　"+(t.before!=null?fmt(t.key,t.before)+" → ":"")+fmt(t.key,t.after)).join("<br>")+'</p>':""
+ const updated=!demo&&!b.restored&&b.revision>1?'<p class="edits">'+b.changes.map(t=>h(labels[t.key])+"　"+(t.before!=null?fmt(t.key,t.before)+" → ":"")+fmt(t.key,t.after)).join("<br>")+'</p>':""
  const prev=!demo&&b.revision>1?button("history","history","查看之前的 "+(b.revision-1)+" 个版本","earlier bare"):""
  return prev+user(text)+assistant(updated+content)+(blocked?user(blocked.text)+assistant('<p><b>本次修改未保存</b></p>'+list(blocked.conflicts)+list(blocked.suggestions)+button("retry","edit","修改后重试","plain-link")):"")
-}
-
-export function starters(){
- return `<div class="scrollpage"><h2>从一块板开始</h2>
-  <p class="muted">在左侧描述你的想法，或选取下方一种配置作为起点。发送前可以修改任意参数。</p>
-  <div class="starters">${[1,2].map(n=>`<button data-act="sample" data-value="${n}" class="starter">
-  <span>${boardSvg({points:n,view:n===1?"top":"iso"})}</span>
-  <strong>${n===1?"单测点采集板":"双测点监测板"}${i("arrow")}</strong>
-  <small>SHT31 × ${n} · 5 V Type-C · 串口输出</small></button>`).join("")}</div></div>`
 }
 
 function suggestions(f){
@@ -98,14 +95,14 @@ function suggestions(f){
  <div class="end"><button class="primary">${i("edit",16)} 填入对话框</button></div></form></div>`
 }
 export function spec(s) {
- if(!s.run)return starters()
+ if(!s.run)return ""
  const {state:{fields,locks,sources:origins},brief:b}=s.run
  const groups=[["使用场景",["product","function","points","outputs","excludeOutputs","features"]],["器件与电源",["sensor","mcu","bus","power","voltageV","rhErrorPct","minFlashKB","requireParts","excludeParts"]],["结构与约束",["boardMm","layers","holes","mounting","enclosure","connector","indicator","traces"]],["批量与预算",["batch","budgetCny"]]]
  const sections=groups.map(([title,keys])=>{
   const rows=keys.filter(k=>fields[k]!=null||locks.includes(k)).map(k=>`<tr><td>${labels[k]}</td><td><strong>${fmt(k,fields[k])}</strong> ${locks.includes(k)?i("lock",13):""}</td><td title="${h(origins[k]?.evidence)}">${h(origins[k]?.evidence)||"保留原约束"}</td></tr>`).join("")
   return rows?`<h3>${title}</h3><table class="fields"><tbody>${rows}</tbody></table>`:""
  }).join("")
- const form=b.questions.length&&(s.demo||s.head===b.revision)?suggestions(fields):""
+ const form=!b.plan&&b.questions.length&&(s.demo||s.head===b.revision)?suggestions(fields):""
  return `<div class="scrollpage"><div class="row"><h2>需求清单 ${tag(version(b.revision))}</h2>${locks.length?button("locks","lock","管理约束","",s.demo||s.head===b.revision?"":"disabled"):""}</div>
  ${form||(b.questions.length?hint("还需要补充"+list(b.questions)):"")}${s.problem?hint(h(s.problem)):""}
  ${sections}
@@ -123,9 +120,9 @@ const stats=(c,r)=>`<div class="metrics">
  ${metric("单板预算余量",money(c.marginMicros,r.batch),c.marginMicros<0?"warn":"")}
 </div>`
 export function preview(s) {
- const {view,option}=s, c=opt(s),r=s.result.report,f=s.run.state.fields
+ const {view,option}=s, c=opt(s),r=s.result?.report,f=s.run.state.fields,p=s.run.brief.plan
  const [width,height]=String(f.boardMm).split("x").map(Number)
- const board=boardSvg({choice:c,points:f.points,width,height,holes:f.holes,view})
+ const board=p?conceptSvg(f,p,view,s.labels):boardSvg({choice:c,points:f.points,width,height,holes:f.holes,view})
  return `<div class="canvas ${view==="top"?"top-view":""}" id="canvas">
    <div class="boardwrap" id="boardwrap">${board}</div>
    <div class="modes well">
@@ -135,16 +132,36 @@ export function preview(s) {
    <div class="corner well">${square("labels","tags","显示或隐藏器件标注")}${square("expand","expand","展开或收起画布")}</div>
    <div class="callouts" id="callouts"></div>
    <div class="canvas-note"><svg width="41" height="38" viewBox="0 0 44 40" aria-hidden="true"><path d="M16 26V5" stroke="#4783ca" stroke-width="1.6"/><path d="M16 26 3 34" stroke="#bc594d" stroke-width="1.6"/><path d="M16 26 38 31" stroke="#159776" stroke-width="1.6"/><circle cx="16" cy="26" r="2.5" fill="#627773"/><circle cx="16" cy="5" r="2.5" fill="#4783ca"/><circle cx="3" cy="34" r="2.5" fill="#bc594d"/><circle cx="38" cy="31" r="2.5" fill="#159776"/></svg>
-     <span>${fmt("boardMm",f.boardMm)} · ${f.layers} 层板<small>布局示意，非实际 PCB</small></span>
+     <span>${f.boardMm?fmt("boardMm",f.boardMm):"尺寸待定"}${f.layers?" · "+h(f.layers)+" 层板":""}<small>${p?"功能示意 · 器件待验证":"布局示意，非实际 PCB"}</small></span>
    </div>
    <div class="zoom well">${square("minus","minus","缩小")}<button class="bare zoom-value" title="重置缩放" data-act="fit">${s.zoom}%</button>${square("plus","plus","放大")}<em></em>${square("rotate","rotate","旋转 90°")}${square("fit","fit","适应画布")}</div>
   </div>
   <section class="overview">
+   ${p?`<div class="row"><h2>${h(p.title)} ${tag("概念板")}</h2>${button("tab","list","候选器件","plain-link",'data-value="bom"')}</div>
+    <div class="plan-chips">${p.modules.map((m,j)=>button("module","","<em>"+String(j+1).padStart(2,"0")+"</em>"+h(m.label),"",'data-value="'+j+'"')).join("")}</div>
+    <div class="summary-foot"><span>${p.needsPurpose?"先确认主要功能，再细化板上模块":"候选模块待核对，暂不估算整板价格"}</span>${button("spec","arrow","需求清单","plain-link")}</div>`:`
    <div class="row"><div class="row current"><h2>方案概览</h2>${button("compare","","方案 "+String(option+1).padStart(2,"0")+" · "+strategies[s.strategy]+i("down",13),"bare plan-select")}</div>${button("cost","","查看成本明细"+i("arrow",15),"plain-link")}</div>
    ${stats(c,r)}
    <div class="summary-foot"><span>${i("history",14)}${sources[s.source]} · ${c.basis==="reference"?"展示价仅供估算":c.basis==="missing"?"缺价 "+c.missing.length+" 项":"按采购量核价"}${c.short.length?" · 缺货 "+c.short.length+" 项":c.unknown.length?" · 库存数量待核":""}</span>
-    ${button("prices","refresh","更新报价","bare")}</div>
+    ${button("prices","refresh","更新报价","bare")}</div>`}
   </section>`
+}
+export function conceptParts(s) {
+ const p=s.run.brief.plan, priced=s.moduleQuote
+ const candidates=p.modules.filter(m=>m.code).length
+ const batch=s.run.state.fields.batch
+ return `<section class="scrollpage"><div class="row"><h2>${s.tab==="cost"?"模块询价":"候选器件"} ${tag(h(p.title))}</h2>
+ ${button("inquire","refresh","商城询价","",candidates?"":"disabled")}</div>
+ <p class="muted">${candidates?"按每种候选暂取 1 件 / 板。选择商城询价只提交候选料号，数量档未覆盖时留空。":"先确定主要功能，再匹配器件。"} ${batch?"本批 "+h(batch)+" 块。":"请补充首批数量以核对阶梯价。"}</p>
+ <table class="bill"><thead><tr><th>功能</th><th>候选型号 / 立创编号</th><th>封装</th><th>采购量</th><th>单价</th></tr></thead>
+ <tbody>${p.modules.map((m,j)=>{
+   const q=priced?.items?.[m.code]
+   return `<tr><td>${button("module","",h(m.label),"bare",'data-value="'+j+'"')}</td>
+    <td>${h(m.mpn||"待选型")}<small>${h(m.code)}</small></td><td>${h(m.package||"—")}</td>
+    <td>${q?.buy||"—"}</td><td>${q?.unit?"¥"+h(q.unit):"—"}</td></tr>`
+ }).join("")}</tbody></table>
+ ${priced?`<p>${h(priced.quotedAt)} · 已匹配数量档 ${priced.priced} 项。${priced.priced?"已核价项目小计 "+money(priced.subtotal):"请补充匹配采购量的报价。"}</p>`:""}
+ <p class="hint">未核对接口、电源、外围元件和结构，不能据此判断整板是否符合预算。</p></section>`
 }
 export function bom(s) {
  const c=opt(s)

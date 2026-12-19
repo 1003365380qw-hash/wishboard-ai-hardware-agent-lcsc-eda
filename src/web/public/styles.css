@@ -275,13 +275,6 @@ input[type="checkbox"]{width:16px;height:16px;accent-color:var(--accent);margin:
 
 .top-view .boardwrap{inset:11% 16% 12%}
 .callouts>svg{display:block}
-.starters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:24px}
-.starter{display:block;white-space:normal;padding:0;text-align:left;overflow:hidden;border-radius:13px}
-.starter:hover{border-color:var(--accent)}
-.starter>span{display:grid;place-items:center;aspect-ratio:1.5;background:#f7faf9 url(/grid.svg) center}
-.starter span svg{width:88%;height:auto}
-.starter strong{display:flex;justify-content:space-between;align-items:center;font-size:16px;margin:18px 20px 9px}
-.starter small{display:block;font-size:13px;margin:0 20px 20px}
 .suggestions{padding:20px 22px;background:#f6f9f8;border-radius:12px;margin-top:18px}
 .suggestions h3{margin:0}
 .suggestions p{margin-top:4px}
@@ -306,3 +299,38 @@ input[type="checkbox"]{width:16px;height:16px;accent-color:var(--accent);margin:
  .overview{padding-top:10px}
  .top-view .boardwrap{inset:13% 16% 14%}
 }
+
+.module-shape{cursor:pointer}
+.module-shape:hover{filter:brightness(1.3)}
+.design-svg.quiet text{display:none}
+.plan-chips{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}
+.plan-chips{max-height:82px;overflow:auto}
+.plan-chips em{font:12px "IBM Plex Mono",monospace;color:var(--accent)}
+.plan-title{font-size:15px;font-weight:600}
+.next-q{font-weight:600}
+.engine-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.engine-cards label{display:block;cursor:pointer;padding:14px;border:1px solid var(--edge);border-radius:10px;margin:0}
+.engine-cards label:has(:checked){border-color:var(--accent);background:#f0faf6;color:var(--accent)}
+.engine-cards input{width:16px;height:16px;float:right;accent-color:var(--accent);margin:2px 0 0}
+.engine-cards svg{vertical-align:middle}
+.engine-cards small{display:block;margin-top:6px}
+#engine{max-width:70%;min-width:0}
+#engine span{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#offlineNote{margin-top:20px}
+@media(max-width:1160px){.topbar{padding:0 12px;gap:7px}#projectName{max-width:19vw}.topbar .local{display:none}.plan-chips button{padding:0 9px}}
+.welcome-title{display:none}
+.welcome #workspace{display:flex;align-items:center;justify-content:center;padding:0 32px 10vh}
+.welcome{background:radial-gradient(ellipse at 50% 47%,#ffffff 6%,#f4f8f6 52%,#edf4f1 100%)}
+.welcome aside{width:min(760px,75vw);background:none;border:0;overflow:visible}
+.welcome #workspace:before{content:"";position:fixed;inset:var(--chrome) 0 0;background:url(/grid.svg) center;mask-image:radial-gradient(ellipse at center,transparent 30%,#0008 95%);pointer-events:none}
+.welcome :is(.pane-head,#feed,#quick,#locks,#resize,.stage,.slash,h1,#kind,[data-act=exports],[data-act=new]){display:none}
+.welcome .welcome-title{display:flex;align-items:center;gap:24px;flex-direction:column;margin-bottom:36px}
+.welcome-title h2{font-size:34px;font-weight:600;line-height:1.35;letter-spacing:-1px}
+.welcome .compose{padding:0;z-index:1}
+.welcome #wish{padding:20px 21px 16px;background:white;border:1px solid #ccddd6;border-radius:20px;box-shadow:0 12px 36px #124b3910,0 3px 9px #254e4306}
+.welcome #wish:focus-within{border-color:#76aa9a;box-shadow:0 12px 42px #124b391a}
+.welcome textarea{font-size:17px;min-height:76px;padding:1px 3px}
+.welcome #send{width:40px;height:40px;border-radius:13px}
+.welcome #engine{font-size:14px}
+.welcome .divider{display:none}
+.welcome .composer-tools{margin-top:12px}

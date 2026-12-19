@@ -6,7 +6,11 @@ const forms = new Map(("溫温 濕湿 電电 傳传 測测 點点 個个 顆颗 
   "燈灯 顯显 報报 層层 體体 機机 動动 內内 輸输 購购 裝装 壓压 過过 調调 監监 鋰锂 兩两 頭头 數数 無无 " +
   "連连 轉转 鈕钮 藍蓝 風风 總总 與与 刪删 換换 預预 讀读 寬宽 採采 開开 為为 號号 給给 來来 " +
   "盤盘 閃闪 爍烁 徑径 應应 價价 釘钉 絲丝 續续 揚扬 準准 魚鱼 牆墙 邊边 " +
-  "現现 讓让 時时 別别 試试 塊块 遠远 還还 澆浇 綠绿 戶户 標标 間间 圖图 聲声 關关 擾扰").split(" ").map(s=>[s[0],s[1]] as const));
+  "現现 讓让 時时 別别 試试 塊块 遠远 還还 澆浇 綠绿 戶户 標标 間间 圖图 聲声 關关 擾扰 " +
+  "幫帮 飲饮 庫库 倉仓 貓猫 餵喂 糧粮 稱称 檯台 鍵键 錄录 儲储 門门 鈴铃 鐘钟 語语 靜静 " +
+  "會会 麥麦 體体 劑剂 運运 載载 換换 懶懒 觸触 車车 動动 擴扩 線线 檢检 騎骑 氣气 應应 廚厨 " +
+  "鬧闹 為为 蓋盖 體体 閥阀 轉转 溫温 繼继 熱热 視视 櫃柜 應应 隔隔 無无 潤润 務务 錶表 認认 " +
+  "餘余 樣样 種种 濃浓 營营 換换 幣币 續续 膠胶 後后 於于 顏颜 麵面 髮发 發发 場场 選选 齊齐").split(" ").map(s=>[s[0],s[1]] as const));
 
 export function simplify(s:string) {
   return s.replace(/[！-～]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xfee0)).replace(/./gu,c=>forms.get(c) ?? c);
@@ -43,7 +47,7 @@ const outputs: [RegExp,string][]=[
 ];
 const functions: [RegExp,string][] = [
   [/温湿度|温度和湿度|温度与湿度|湿度和温度|测温测湿/,"温湿度监测"],
-  [/湿度|测湿/,"湿度监测"],[/温度|测温/,"温度监测"],
+  [/土壤湿度|土壤水分/,"土壤水分监测"],[/湿度|测湿/,"湿度监测"],[/温度|测温/,"温度监测"],
   [/光照|照度|光强/,"光照监测"],[/呼吸灯/,"呼吸灯"],[/水位/,"水位监测"],
   [/倒计时/,"倒计时"],[/分压/,"电压分压"],[/测电压|电压采集|电压表/,"电压测量"],
 ];
@@ -148,7 +152,8 @@ export function extractLocal(raw:string, prior:State):Extraction {
     if(/不要|不需要|不用|去掉|不带|无需|排除/.test(s) && /电池|蜂鸣器|指示灯/.test(s))
       add("features",evidence);
     for(const [p,value] of power) {
-      if(!wanted(p) || (value==="USB"&&/USB[\s-]?C/i.test(s)) ||
+      if(!wanted(p) || (value==="USB"&&/USB[\s-]?(?:C|HID|MIDI|键盘|鼠标|串口|数据)/i.test(s)) ||
+        (value==="电池" && /不要|不用|无需|不带/.test(s)) ||
         (value==="电池" && /锂电|锂离子|锂聚合物/.test(s))) continue;
       if(value==="Type-C" && !/供电|输入|电源|取电/.test(s) && /锁|位置|充电|保留|接口|不动|不改/.test(s)) continue;
       add("power",value);

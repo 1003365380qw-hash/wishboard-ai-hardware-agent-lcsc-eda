@@ -2,7 +2,8 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { dirname, join } from "node:path";
 import { analyze, emptyState, validValue } from "./analyze.ts";
 import { renderBrief } from "./brief.ts";
-import { withCodex } from "./codex.ts";
+import { withCodex, type AgentOptions } from "./codex.ts";
+import { startsProduct, concept, scopeIssue, detectProduct } from "./ideas.ts";
 import { isField, type Brief, type Field, type State } from "./types.ts";
 
 export type Run = {
@@ -50,6 +51,19 @@ export function readRevision(project:string, revision:number):{run:Run,dir:strin
       !Object.entries(state.fields).every(([k,value])=>isField(k) && validValue(k,value)) ||
       run.brief?.revision!==state.revision || run.brief.project!==project)
     throw Error("存档不匹配，请核对项目大小写及最近的 requirements.json");
+  // 旧版会把全新产品套在示例上。读取时隔离错配字段，保留磁盘中的原始历史。
+  const text=run.brief.text;
+  const changed=state.sources.product?.revision===revision && (state.sources.function?.revision??revision)<revision;
+  if(revision>1&&state.fields.function&&(
+     startsProduct(state,text) || (changed&&scopeIssue(state.fields,text)&&detectProduct(text)))){
+    const fresh=analyze({...emptyState(project),revision:revision-1},text);
+    if(fresh.state.fields.product&&fresh.brief.status!=="blocked"){
+      fresh.brief.restored=true;
+      return {run:{...fresh,unlocked:[]},dir};
+    }
+  }
+  if(!run.brief.plan&&scopeIssue(state.fields,text)&&run.brief.status!=="blocked")
+    run.brief.plan=concept(state.fields);
   return {run,dir};
 }
 
@@ -99,14 +113,14 @@ export function save(run:Run) {
   return dir;
 }
 
-export function submit(project:string,text:string,engine:Brief["engine"],unlock:Field[],expectedRevision?:number) {
+export function submit(project:string,text:string,engine:Brief["engine"],unlock:Field[],expectedRevision?:number,options:AgentOptions={}) {
   const prior=latest(project)?.run.state??emptyState(project);
   if(expectedRevision!==undefined && prior.revision!==expectedRevision)
     throw new RevisionConflict("项目版本已变化，请重新读取最新需求后再提交");
   if(!text.trim() || text.length>2000) throw Error("请提供 1 至 2000 个字符的硬件需求");
   let run:Run;
   if(engine==="codex") {
-    const {extraction,...metrics}=withCodex(text,prior);
+    const {extraction,...metrics}=withCodex(text,prior,options);
     run={...analyze(prior,text,extraction,unlock),metrics,unlocked:unlock};
   } else {
     run={...analyze(prior,text,undefined,unlock),unlocked:unlock};

@@ -5,12 +5,16 @@ import {createServer as httpServer, type IncomingMessage, type ServerResponse} f
 import {dirname, extname, join} from "node:path";
 import {fileURLToPath} from "node:url";
 import {RevisionConflict} from "../wish/store.ts";
-import {fork, parts, readApi, RequestError, wish} from "./api.ts";
+import {Worker} from "node:worker_threads";
+import type {buildSchematic} from "../schematic/build.ts";
+import type {Choice} from "../parts/types.ts";
+import {fork, parts, readApi, RequestError, wish,route,inquire} from "./api.ts";
 
 const host="127.0.0.1";
 const publicDir=fileURLToPath(new URL("./public/",import.meta.url));
 const assets=/^\/(?:index\.html|[\w-][\w.-]*\.(?:css|js|woff2|svg))$/;
 const mime:Record<string,string>={
+  ".zip":"application/zip",
   ".js":"text/javascript; charset=utf-8", ".css":"text/css; charset=utf-8",
   ".html":"text/html; charset=utf-8", ".woff2":"font/woff2", ".svg":"image/svg+xml",
   ".csv":"text/csv; charset=utf-8", ".json":"application/json; charset=utf-8",
@@ -74,8 +78,10 @@ function file(res:ServerResponse,dir:string,name:string,report=false) {
 }
 
 export function createServer() {
+  let generating=false;
   // 只记录本次启动后实际生成的报告。请求永远不能提供磁盘路径。
   const reports=new Map<string,{dir:string,name:string}>();
+  const choices=new Map<string,Choice[]>();
   return httpServer(async (req,res)=>{
     res.setHeader("Cache-Control","no-store");
     res.setHeader("X-Content-Type-Options","nosniff");
@@ -101,8 +107,27 @@ export function createServer() {
       }
       if(req.method!=="POST") throw new RequestError(405,"请求方法不支持");
       const data=await body(req);
+      if(path==="/api/route") return sendJson(res,route(data));
+      if(path==="/api/modules") return sendJson(res,await inquire(data));
       if(path==="/api/wish") return sendJson(res,await wish(data));
       if(path==="/api/fork") return sendJson(res,fork(data));
+      if(path==="/api/schematic") {
+        const options=typeof data.selection==="string"?choices.get(data.selection):undefined;
+        if(!options||typeof data.index!=="number"||!Number.isInteger(data.index)||!options[data.index])
+          throw new RequestError(400,"找不到刚刚选定的物料，重新选型后再试。");
+        if(generating)throw new RequestError(409,"上一份工程仍在生成中，请稍后重试。");
+        const choice=options[data.index],official=data.official===true;
+        generating=true;
+        const {dir,info}=await new Promise<ReturnType<typeof buildSchematic>>((resolve,reject)=>{
+          const worker=new Worker(new URL("./schematic.ts",import.meta.url),{workerData:{choice,official}});
+          worker.once("message",v=>v.error?reject(Error(v.error)):resolve(v));
+          worker.once("error",reject);
+          worker.once("exit",()=>reject(Error("原理图生成未完成。")));
+        }).finally(()=>{generating=false});
+        const name="WishBoard-M4.zip",url="/api/files/"+randomUUID()+"/"+name;
+        reports.set(url,{dir,name});
+        return sendJson(res,{info,url});
+      }
       if(path==="/api/parts") {
         const {dir,report,bills}=await parts(data);
         const id=randomUUID();
@@ -112,6 +137,8 @@ export function createServer() {
           files[name]="/api/files/"+id+"/"+name;
           reports.set(files[name],{dir,name});
         }
+        if(choices.size>=24)choices.delete(choices.keys().next().value!);
+        choices.set(files["selection.json"],report.options);
         return sendJson(res,{report,files,bills});
       }
       throw new RequestError(404,"没有该接口");

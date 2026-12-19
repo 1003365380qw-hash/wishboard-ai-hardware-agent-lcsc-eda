@@ -3,9 +3,20 @@
   "additionalProperties": false,
   "required": [
     "facts",
-    "issues"
+    "issues",
+    "advice"
   ],
   "properties": {
+    "advice": {
+      "type":"object","additionalProperties":false,
+      "required":["summary","question","blocks","shape"],
+      "properties":{
+        "summary":{"type":"string"},
+        "question":{"type":"string"},
+        "blocks":{"type":"array","items":{"type":"string"}},
+        "shape":{"type":"string","enum":["disc","square","wide","long"]}
+      }
+    },
     "facts": {
       "type": "array",
       "items": {

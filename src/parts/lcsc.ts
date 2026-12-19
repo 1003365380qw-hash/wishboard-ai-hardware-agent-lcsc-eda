@@ -1,6 +1,8 @@
 import {ids, type Catalog, type Listing} from "./catalog.ts";
 import {costLine, type StockStatus, type Tier} from "./cost.ts";
 import {validateQuote, type Quote} from "./quote.ts";
+import modules from "./module-parts.json" with {type:"json"};
+const allowed:Record<string,number>={...ids,...Object.fromEntries(Object.entries(modules).map(([code,m])=>[code,m.id]))};
 
 // 只保留报价所需的白名单字段。服务端的原始响应、账户和会话信息不写入文件。
 function record(value:unknown):Record<string,unknown> {
@@ -37,7 +39,7 @@ function itemFor(item:Record<string,unknown>, part:Listing, warnings:string[]):Q
   const p=record(item.productRecord);
   if(p.productModel!==part.mpn || p.encapsulationModel!==part.package ||
       record(item.brandVO).brandName!==part.brand ||
-      (p.productId!=null && String(p.productId)!==String(ids[part.code])))
+      (p.productId!=null && String(p.productId)!==String(allowed[part.code])))
     throw Error("商品标识变化");
   if(p.productUnit!=="个" || [p.currency,item.currency].some(v=>v!=null && v!=="CNY"))
     throw Error("采购单位或币种变化");
@@ -59,7 +61,7 @@ export function lcscQuote(codes:string[], batches:unknown[], catalog:Catalog, no
   const warnings:string[]=[];
   const items:Quote["items"]={};
   if(!codes.length || new Set(codes).size!==codes.length ||
-      codes.some(code=>!Object.hasOwn(ids,code) || !Object.hasOwn(catalog,code)) ||
+      codes.some(code=>!Object.hasOwn(allowed,code) || !Object.hasOwn(catalog,code)) ||
       batches.length!==Math.ceil(codes.length/10)) throw Error("商城批次与查询清单不一致");
   for(const [i,batch] of batches.entries()) {
     const expected=codes.slice(i*10,i*10+10);

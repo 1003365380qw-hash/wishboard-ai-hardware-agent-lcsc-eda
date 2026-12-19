@@ -1,5 +1,6 @@
 import { isShtDis, planAddresses } from "../address.ts";
 import { extractLocal, moving, simplify } from "./local.ts";
+import {concept, extraFacts, scopeIssue, startsProduct} from "./ideas.ts";
 import { isField, keys, labels, numbers, type Brief, type Extraction, type Fact, type Field, type Fields, type State } from "./types.ts";
 
 export function emptyState(project:string):State {
@@ -27,7 +28,7 @@ function mountingParts(value:string) {
 
 function questionsFor(f:Fields) {
   const questions:string[]=[];
-  if (!f.function) questions.push("这块板要实现什么功能？例如监测温湿度。");
+  if (!f.function) questions.push("你希望产品在什么情况下执行什么动作？");
   if (!f.points && (f.sensor || /监测|采集|测量|感测|传感|温度|湿度|光照|土壤/.test(simplify(String(f.function)))))
     questions.push("一块板需要几个测点？例如 1 个测点。");
   if (!f.outputs && !/呼吸灯|分压/.test(String(f.function)))
@@ -60,6 +61,13 @@ function addressesFor(f:Fields) {
 
 function collect(text:string, prior:State, model?:Extraction) {
   const local=extractLocal(text,prior);
+  local.facts.push(...extraFacts(text,prior,local.facts));
+  // 多功能需求优先保留原用途，附加功能随本轮 features 一并记录。
+  const functions=local.facts.filter(v=>v.key==="function");
+  if(functions.length>1 && functions.some(f=>f.value==="温湿度监测"||f.value==="土壤水分监测"))
+    local.facts=local.facts.filter(v=>v.key!=="function"||v.value==="温湿度监测"||v.value==="土壤水分监测");
+  if(/(?:CO[2₂]|二氧化碳|光照|气压|烟雾|红外|土壤|加速度).{0,5}传感器/i.test(simplify(text)))
+    local.facts=local.facts.filter(f=>f.key!=="delta");
   const issues=new Set(local.issues);
   const facts=local.facts.map(f=>({...f,engine:"local" as Brief["engine"]}));
   if (model) {
@@ -85,7 +93,7 @@ function collect(text:string, prior:State, model?:Extraction) {
       } else if (existing.length && f.key!=="features" && f.key!=="function" && f.key!=="product") {
         continue;
       }
-      if (["function","product","features"].includes(f.key)) {
+      if (["function","product"].includes(f.key)) {
         for(let i=facts.length-1;i>=0;i--) {
           const a=facts[i];
           if(a.key===f.key && a.engine==="local" && (f.key!=="features" || f.evidence.includes(a.evidence)))
@@ -109,6 +117,9 @@ export function analyze(prior:State, text:string, model?:Extraction, unlock:Fiel
   const inputs=new Map<Field, (Fact & {engine:Brief["engine"]})[]>();
   const proposed=prior.revision+1;
   const simplified=simplify(text);
+  if(startsProduct(prior,text)){
+    conflicts.add("识别到不同产品，已保留当前项目。请新建项目后发送这条需求。");
+  }
   for (const key of unlock) {
     if(!prior.locks.includes(key)) conflicts.add(labels[key]+"未锁定，无法解锁。");
     locks.delete(key);
@@ -200,8 +211,8 @@ export function analyze(prior:State, text:string, model?:Extraction, unlock:Fiel
     conflicts.add(addresses.message);
     addresses.suggestions.forEach(s=>suggestions.add(s));
   }
-  if(!facts.length && !unlock.length && !issues.size)
-    issues.add("这句话没有提取到明确字段。请补充用途和参数，或使用 --codex 分析。");
+  if(!facts.length && !unlock.length && !issues.size && prior.revision)
+    issues.add("还没确定这次要改哪项功能。可以描述具体动作，或切换到 Codex 分析。");
   const changed=keys.filter(k=>fields[k]!==prior.fields[k]);
   for (const key of unlock) {
     if(!changed.includes(key)) conflicts.add("请在解锁时明确给出"+labels[key]+"的新要求。");
@@ -209,11 +220,14 @@ export function analyze(prior:State, text:string, model?:Extraction, unlock:Fiel
   for (const key of changed) if(locks.has(key) && prior.fields[key]!==undefined) locked(key);
   const changes=changed.map(key=>({key,before:prior.fields[key]??null,after:fields[key]??null}));
   const blocked=conflicts.size>0;
-  const questions=blocked?[]:[...new Set([...issues,...questionsFor(fields)])];
+  const plan=scopeIssue(fields,text)?concept(fields,model?.advice):undefined;
+  const initialChoice=!!(plan?.needsPurpose&&!fields.function);
+  const clarification=initialChoice&&plan?[plan.todo[0]]:[...issues,...(plan?.todo??[])];
+  const questions=blocked?[]:[...new Set([...clarification,...(initialChoice?[]:questionsFor(fields))])];
   const state:State=blocked?prior:{...prior,revision:proposed,fields,locks:[...locks],sources};
   return {state,brief:{
     project:state.project,revision:state.revision,text,engine:model?"codex":"local",
     fields:state.fields,locks:state.locks,changes,status:blocked?"blocked":questions.length?"needs_input":"ready_for_review",
-    conflicts:[...conflicts],suggestions:[...suggestions],questions,addresses,
+    conflicts:[...conflicts],suggestions:[...suggestions],questions,addresses,...(plan&&!blocked?{plan}:{}),
   }};
 }

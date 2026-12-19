@@ -42,4 +42,13 @@ if (img) {
   for(let i=0;i<bytes.length;i+=16384) s+=String.fromCharCode(...bytes.subarray(i,i+16384));
   png = btoa(s);
 }
-return {schPass,pcbPass,schProblems,pcbProblems,parts,traces,png};
+let gerber;
+if(__CLI__.args.exportGerber && schPass===true && pcbPass===true) {
+  const zip=await eda.pcb_ManufactureData.getGerberFile("WishBoard-M1");
+  if(!zip)throw Error("未生成制版文件");
+  const data=new Uint8Array(await zip.arrayBuffer());
+  let s="";
+  for(let i=0;i<data.length;i+=16384)s+=String.fromCharCode(...data.subarray(i,i+16384));
+  gerber=btoa(s);
+}
+return {schPass,pcbPass,schProblems,pcbProblems,parts,traces,png,gerber};

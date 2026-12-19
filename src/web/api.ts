@@ -5,6 +5,14 @@ import {copyProject, latest, readRevision, submit} from "../wish/store.ts";
 import {isField, type Field} from "../wish/types.ts";
 import {example, runParts} from "../parts/command.ts";
 import {bill} from "../parts/csv.ts";
+import {modelList,agentArgs,type AgentOptions} from "../wish/codex.ts";
+import {startsProduct,detectProduct} from "../wish/ideas.ts";
+import {queryLcsc} from "../parts/lcsc-client.ts";
+import {lcscQuote} from "../parts/lcsc.ts";
+import {costLine} from "../parts/cost.ts";
+import type {Catalog} from "../parts/catalog.ts";
+import snapshot from "../parts/snapshot.json" with {type:"json"};
+import modules from "../parts/module-parts.json" with {type:"json"};
 
 type Input = Record<string,unknown>;
 
@@ -54,6 +62,7 @@ function projects() {
 }
 
 export function readApi({pathname,searchParams}:URL) {
+  if(pathname==="/api/setup") return {models:modelList()};
   if(pathname==="/api/projects") return {projects:projects()};
   const raw=searchParams.get("revision");
   if(raw!==null && !/^\d{1,6}$/.test(raw)) throw Error("无效的需求版本");
@@ -74,10 +83,10 @@ export function fork(input:Input) {
 }
 
 // CLI 的 Codex 调用是同步的，隔离到工作线程，等待时仍可浏览项目和下载报告。
-function codexWish(project:string,text:string,unlock:Field[],version:number) {
+function codexWish(project:string,text:string,unlock:Field[],version:number,options:AgentOptions) {
   return new Promise<ReturnType<typeof submit>>((resolve,reject)=>{
     const worker=new Worker(new URL("./codex.ts",import.meta.url),{
-      workerData:{project,text,unlock,version},
+      workerData:{project,text,unlock,version,options},
     });
     worker.once("message",result=>{
       if(result.conflict) reject(new RequestError(409,result.conflict));
@@ -96,9 +105,25 @@ export async function wish(input:Input) {
   if(engine!=="local" && engine!=="codex") throw Error("分析模式应为 local 或 codex");
   if(!Array.isArray(unlock) || !unlock.every(isField) || new Set(unlock).size!==unlock.length)
     throw Error("请检查要解锁的字段");
-  const {run,dir}=engine==="codex"?await codexWish(project,text,unlock,version):
+  const options={model:input.model,effort:input.effort} as AgentOptions;
+  if(engine==="codex")agentArgs(options);
+  const {run,dir}=engine==="codex"?await codexWish(project,text,unlock,version,options):
     submit(project,text,engine,unlock,version);
   return {run,saved:dir!==null};
+}
+
+// 客户端只传项目名与版本。服务端根据真实存档判断从零开始还是在原方案上改版。
+export function route(input:Input) {
+  const text=required(input.text,"硬件需求");
+  const version=revision(input.revision,true);
+  const prior=version?(input.demo?example(required(input.demo,"示例名"),version):
+    projectRun(required(input.project,"项目名"),version)):undefined;
+  if(prior&&!startsProduct(prior.state,text))return {fresh:false};
+  const base=(detectProduct(text)||"我的设计").replace(/[^\p{L}\p{N}]/gu,"").slice(0,30)||"新设计";
+  const taken=new Set(projects().map(p=>p.project.toLowerCase()));
+  let name=base;
+  for(let i=2;taken.has(name.toLowerCase())||/^(con|prn|aux|nul|com\d|lpt\d)$/i.test(name);i++)name=base+"-"+i;
+  return {fresh:true,project:name};
 }
 
 export async function parts(input:Input) {
@@ -118,4 +143,27 @@ export async function parts(input:Input) {
     demo,live:source==="public",agent:source==="lcsc",review,quote,
   });
   return {dir,report,bills:report.options.map(bill)};
+}
+
+export async function inquire(input:Input) {
+  const run=projectRun(required(input.project,"项目名"),revision(input.revision));
+  const plan=run.brief.plan;
+  const batch=run.state.fields.batch;
+  if(!plan)throw Error("请先生成候选模块");
+  if(typeof batch!=="number")throw Error("请在设计对话中先说明首批数量，例如首批 100 块。");
+  const codes=[...new Set(plan.modules.flatMap(m=>m.code?[m.code]:[]))];
+  const catalog:Catalog={...snapshot};
+  for(const [code,part] of Object.entries(modules))catalog[code]={code,...part,url:"",datasheet:null,
+    specs:{},moq:1,stock:null,reference:null,fetchedAt:"",pageAt:null};
+  if(!codes.length||codes.some(code=>!Object.hasOwn(catalog,code)))throw Error("请先核对候选料号");
+  const {quote}=lcscQuote(codes,await queryLcsc(codes),catalog);
+  const items:Record<string,ReturnType<typeof costLine>>={};
+  let subtotal=0,priced=0;
+  for(const [code,item] of Object.entries(quote.items)){
+    const row=costLine({...item,reference:null},1,batch,0);
+    items[code]=row;
+    if(row.totalMicros!==null){subtotal+=row.totalMicros;priced++;}
+  }
+  if(!Number.isSafeInteger(subtotal))throw Error("采购小计过大，请减少数量后重试");
+  return {items,subtotal,priced,quotedAt:quote.quotedAt};
 }

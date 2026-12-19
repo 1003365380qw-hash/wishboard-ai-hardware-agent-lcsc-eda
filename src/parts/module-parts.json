@@ -1,0 +1,188 @@
+{
+  "C78960": {
+    "id": 80097,
+    "mpn": "BH1750FVI-TR",
+    "brand": "ROHM(罗姆)",
+    "package": "WSOF-6"
+  },
+  "C9753": {
+    "id": 10283,
+    "mpn": "DS18B20+",
+    "brand": "ADI(亚德诺)/MAXIM(美信)",
+    "package": "TO-92"
+  },
+  "C7593": {
+    "id": 8070,
+    "mpn": "NE555DR",
+    "brand": "TI(德州仪器)",
+    "package": "SOIC-8"
+  },
+  "C6705483": {
+    "id": 7662293,
+    "mpn": "HX711",
+    "brand": "AVIA(海芯科技)",
+    "package": "SOP-16"
+  },
+  "C722469": {
+    "id": 766567,
+    "mpn": "DS3231SN#",
+    "brand": "ADI(亚德诺)/MAXIM(美信)",
+    "package": "SOIC-16-300mil"
+  },
+  "C50506": {
+    "id": 51516,
+    "mpn": "DRV8833PWPR",
+    "brand": "TI(德州仪器)",
+    "package": "TSSOP-16-EP"
+  },
+  "C15134": {
+    "id": 15808,
+    "mpn": "LIS3DHTR",
+    "brand": "ST(意法半导体)",
+    "package": "LGA-16(3x3)"
+  },
+  "C111367": {
+    "id": 112593,
+    "mpn": "CH552T",
+    "brand": "WCH(沁恒)",
+    "package": "TSSOP-20"
+  },
+  "C2838502": {
+    "id": 3013227,
+    "mpn": "ESP32-C3-MINI-1-N4",
+    "brand": "ESPRESSIF(乐鑫)",
+    "package": "SMD,16.6x13.2mm"
+  },
+  "C91145": {
+    "id": 92334,
+    "mpn": "TF-01A",
+    "brand": "韩国韩荣",
+    "package": "SMD"
+  },
+  "C347475": {
+    "id": 324135,
+    "mpn": "AO3400A",
+    "brand": "UMW(友台半导体)",
+    "package": "SOT-23"
+  },
+  "C6482": {
+    "id": 6947,
+    "mpn": "AT24C256C-SSHL-T",
+    "brand": "MICROCHIP(美国微芯)",
+    "package": "SOIC-8"
+  },
+  "C18221460": {
+    "id": 19402081,
+    "mpn": "A3144",
+    "brand": "JSMSEMI(杰盛微)",
+    "package": "SOT-23"
+  },
+  "C92489": {
+    "id": 93682,
+    "mpn": "BME280",
+    "brand": "Bosch(博世)",
+    "package": "LGA-8(2.5x2.5)"
+  },
+  "C7377": {
+    "id": 7854,
+    "mpn": "MCP6002T-I/SN",
+    "brand": "MICROCHIP(美国微芯)",
+    "package": "SOIC-8"
+  },
+  "C264290": {
+    "id": 254957,
+    "mpn": "IR333-A",
+    "brand": "EVERLIGHT(亿光)",
+    "package": "插件,D=5mm"
+  },
+  "C264296": {
+    "id": 254963,
+    "mpn": "PT334-6C",
+    "brand": "EVERLIGHT(亿光)",
+    "package": "插件,D=5mm"
+  },
+  "C16581": {
+    "id": 17264,
+    "mpn": "TP4056-42-ESOP8",
+    "brand": "TOPPOWER(南京拓微)",
+    "package": "ESOP-8"
+  },
+  "C3659421": {
+    "id": 4227218,
+    "mpn": "SCD40-D-R2",
+    "brand": "Sensirion(瑞士盛思锐)",
+    "package": "LGA-20(10.1x10.1)"
+  },
+  "C7420339": {
+    "id": 8397161,
+    "mpn": "BSS138",
+    "brand": "R+O(宏嘉诚)",
+    "package": "SOT-23"
+  },
+  "C370970": {
+    "id": 344654,
+    "mpn": "EC11E15244G1",
+    "brand": "ALPSALPINE(阿尔卑斯阿尔派)",
+    "package": "插件"
+  },
+  "C42422127": {
+    "id": 44440380,
+    "mpn": "TTP223-BA6-TD",
+    "brand": "TDSEMIC(拓电半导体)",
+    "package": "SOT-23-6"
+  },
+  "C700177": {
+    "id": 734851,
+    "mpn": "SGM58031XMS10G/TR",
+    "brand": "SGMICRO(圣邦微)",
+    "package": "MSOP-10"
+  },
+  "C910544": {
+    "id": 978950,
+    "mpn": "MAX98357AETE+T",
+    "brand": "ADI(亚德诺)/MAXIM(美信)",
+    "package": "TQFN-16-EP(3x3)"
+  },
+  "C437655": {
+    "id": 436979,
+    "mpn": "BMA400",
+    "brand": "Bosch(博世)",
+    "package": "LGA-12(2x2)"
+  },
+  "C490604": {
+    "id": 501015,
+    "mpn": "MLX90614ESF-BAA-000-TU",
+    "brand": "Melexis(比利时迈来芯)",
+    "package": "TO-39-4"
+  },
+  "C2977777": {
+    "id": 3390257,
+    "mpn": "CH340N",
+    "brand": "WCH(沁恒)",
+    "package": "SOP-8"
+  },
+  "C91199": {
+    "id": 92388,
+    "mpn": "VL53L0CXV0DH/1",
+    "brand": "ST(意法半导体)",
+    "package": "SMD-12P,4.4x2.4mm"
+  },
+  "C11322": {
+    "id": 11875,
+    "mpn": "MFRC52202HN1,151",
+    "brand": "NXP(恩智浦)",
+    "package": "QFN-32-EP(5x5)"
+  },
+  "C5438445": {
+    "id": 6315022,
+    "mpn": "INMP441",
+    "brand": "TDK InvenSense(应美盛)",
+    "package": "SMD-9"
+  },
+  "C2678753": {
+    "id": 2770670,
+    "mpn": "PCA9685PW,118",
+    "brand": "NXP(恩智浦)",
+    "package": "TSSOP-28"
+  }
+}

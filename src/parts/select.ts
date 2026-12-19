@@ -1,6 +1,7 @@
 import {labels} from "../wish/types.ts";
 import type {Run} from "../wish/store.ts";
 import {simplify} from "../wish/local.ts";
+import {scopeIssue} from "../wish/ideas.ts";
 import {costLine, toMicros, yuan} from "./cost.ts";
 import {pricing, type Quote} from "./quote.ts";
 import type {Catalog} from "./catalog.ts";
@@ -24,6 +25,8 @@ const flash=(c:Choice)=>controllers.find(p=>p.code===c.mcu)!.flash;
 export function blockers(run:Run) {
   const f=run.state.fields;
   const errors:string[]=[];
+  const unsupported=scopeIssue(f,run.brief.text);
+  if(unsupported)errors.push(unsupported);
   if(run.brief.status!=="ready_for_review") errors.push(...run.brief.questions,...run.brief.conflicts);
   if(!/温湿度|温度|湿度|测温|测湿/.test(simplify(String(f.function))))
     errors.push("本版选型仅覆盖温湿度采集板，请确认核心功能。");
@@ -40,8 +43,6 @@ export function blockers(run:Run) {
   if(run.state.locks.includes("sensor") && !f.sensor) errors.push("已锁定传感器，请补充原传感器型号。");
   if(run.state.locks.includes("mcu") && (!f.mcu || !controllers.some(m=>m.name===String(f.mcu).toUpperCase())))
     errors.push("已锁定主控，请补充原主控的完整型号。");
-  if(f.features && /蜂鸣|电池|充电|电机|继电器|水泵|加热|风扇/.test(simplify(String(f.features))))
-    errors.push("附加要求超出已核对的器件范围，请先复核附加功能。");
   if(!errors.length && run.brief.status!=="ready_for_review") errors.push("请先补齐需求。");
   return [...new Set(errors)];
 }

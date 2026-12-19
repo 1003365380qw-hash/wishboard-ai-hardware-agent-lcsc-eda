@@ -61,7 +61,14 @@ function addressesFor(f:Fields) {
 
 function collect(text:string, prior:State, model?:Extraction) {
   const local=extractLocal(text,prior);
-  local.facts.push(...extraFacts(text,prior,local.facts));
+  if(!model?.advice) local.facts.push(...extraFacts(text,prior,local.facts));
+  else {
+    // 型号、数量、锁定及电气条件继续复核，语义和本轮设计决策交给模型。
+    local.facts=local.facts.filter(f=>!["product","function","features"].includes(f.key));
+    if(!prior.revision&&!model.facts.some(f=>f.key==="product")){
+      local.facts.push(...extraFacts(text,prior,local.facts).filter(f=>f.key==="product"));
+    }
+  }
   // 多功能需求优先保留原用途，附加功能随本轮 features 一并记录。
   const functions=local.facts.filter(v=>v.key==="function");
   if(functions.length>1 && functions.some(f=>f.value==="温湿度监测"||f.value==="土壤水分监测"))
@@ -211,7 +218,7 @@ export function analyze(prior:State, text:string, model?:Extraction, unlock:Fiel
     conflicts.add(addresses.message);
     addresses.suggestions.forEach(s=>suggestions.add(s));
   }
-  if(!facts.length && !unlock.length && !issues.size && prior.revision)
+  if(!model?.advice&&!facts.length && !unlock.length && !issues.size && prior.revision)
     issues.add("还没确定这次要改哪项功能。可以描述具体动作，或切换到 Codex 分析。");
   const changed=keys.filter(k=>fields[k]!==prior.fields[k]);
   for (const key of unlock) {
@@ -221,12 +228,13 @@ export function analyze(prior:State, text:string, model?:Extraction, unlock:Fiel
   const changes=changed.map(key=>({key,before:prior.fields[key]??null,after:fields[key]??null}));
   const blocked=conflicts.size>0;
   const plan=scopeIssue(fields,text)?concept(fields,model?.advice):undefined;
-  const initialChoice=!!(plan?.needsPurpose&&!fields.function);
+  const initialChoice=!!(plan?.needsPurpose&&!fields.function&&!model?.advice);
   const clarification=initialChoice&&plan?[plan.todo[0]]:[...issues,...(plan?.todo??[])];
-  const questions=blocked?[]:[...new Set([...clarification,...(initialChoice?[]:questionsFor(fields))])];
+  const questions=blocked?[]:[...new Set([...clarification,...(initialChoice||plan&&model?.advice?[]:questionsFor(fields))])];
   const state:State=blocked?prior:{...prior,revision:proposed,fields,locks:[...locks],sources};
   return {state,brief:{
     project:state.project,revision:state.revision,text,engine:model?"codex":"local",
+    ...(model?.advice&&!blocked?{advice:model.advice}:{}),
     fields:state.fields,locks:state.locks,changes,status:blocked?"blocked":questions.length?"needs_input":"ready_for_review",
     conflicts:[...conflicts],suggestions:[...suggestions],questions,addresses,...(plan&&!blocked?{plan}:{}),
   }};

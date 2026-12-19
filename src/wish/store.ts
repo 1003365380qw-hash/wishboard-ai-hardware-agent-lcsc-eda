@@ -2,7 +2,7 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { dirname, join } from "node:path";
 import { analyze, emptyState, validValue } from "./analyze.ts";
 import { renderBrief } from "./brief.ts";
-import { withCodex, type AgentOptions } from "./codex.ts";
+import { withCodex, type AgentOptions, type Turn } from "./codex.ts";
 import { startsProduct, concept, scopeIssue, detectProduct } from "./ideas.ts";
 import { isField, type Brief, type Field, type State } from "./types.ts";
 
@@ -54,7 +54,7 @@ export function readRevision(project:string, revision:number):{run:Run,dir:strin
   // 旧版会把全新产品套在示例上。读取时隔离错配字段，保留磁盘中的原始历史。
   const text=run.brief.text;
   const changed=state.sources.product?.revision===revision && (state.sources.function?.revision??revision)<revision;
-  if(revision>1&&state.fields.function&&(
+  if(!run.brief.advice&&revision>1&&state.fields.function&&(
      startsProduct(state,text) || (changed&&scopeIssue(state.fields,text)&&detectProduct(text)))){
     const fresh=analyze({...emptyState(project),revision:revision-1},text);
     if(fresh.state.fields.product&&fresh.brief.status!=="blocked"){
@@ -63,8 +63,23 @@ export function readRevision(project:string, revision:number):{run:Run,dir:strin
     }
   }
   if(!run.brief.plan&&scopeIssue(state.fields,text)&&run.brief.status!=="blocked")
-    run.brief.plan=concept(state.fields);
+    run.brief.plan=concept(state.fields,run.brief.advice);
   return {run,dir};
+}
+
+// 从当前版本向前找，只带本项目最近的问答。旧项目中误套用的示例在 restored 处截断。
+export function conversation(prior:State):Turn[]{
+  const turns:Turn[]=[];
+  for(let v=prior.revision;v>0&&turns.length<16;v--){
+    const brief=readRevision(prior.project,v)?.run.brief;
+    if(!brief)break;
+    const reply=brief.advice?.summary??brief.plan?.summary;
+    const questions=brief.advice?(brief.advice.question?[brief.advice.question]:[]):
+      (brief.plan?.todo.length?brief.plan.todo:brief.questions).slice(0,2);
+    turns.unshift({user:brief.text,reply,questions,...(v===prior.revision?{decisions:brief.advice?.decisions}:{} )});
+    if(brief.restored)break;
+  }
+  return turns;
 }
 
 function writeRun(dir:string, run:Run) {
@@ -120,7 +135,7 @@ export function submit(project:string,text:string,engine:Brief["engine"],unlock:
   if(!text.trim() || text.length>2000) throw Error("请提供 1 至 2000 个字符的硬件需求");
   let run:Run;
   if(engine==="codex") {
-    const {extraction,...metrics}=withCodex(text,prior,options);
+    const {extraction,...metrics}=withCodex(text,prior,options,conversation(prior));
     run={...analyze(prior,text,extraction,unlock),metrics,unlocked:unlock};
   } else {
     run={...analyze(prior,text,undefined,unlock),unlocked:unlock};

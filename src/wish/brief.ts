@@ -37,6 +37,10 @@ export function renderBrief(b: Brief, markdown = false): string {
     for (const item of new Set(items)) lines.push("- " + item);
   }
 
+  if(b.advice){
+    section("本轮方案",[show(b.advice.summary)]);
+    section("已确认的要求",(b.advice.decisions??[]).map(show));
+  }
   const addr = b.addresses;
   const conflicts = [...b.conflicts];
   const suggestions = [...b.suggestions];

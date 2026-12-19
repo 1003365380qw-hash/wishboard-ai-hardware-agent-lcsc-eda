@@ -13,9 +13,10 @@ export const labels = {
 export type Field = keyof typeof labels;
 export type Fields = Partial<Record<Field, string | number>>;
 export type Fact = { key: Field | "delta" | "lock", value: number | string, evidence: string };
-export type Advice={summary:string,question:string,blocks:string[],shape:string};
+export type Advice={summary:string,question:string,blocks:string[],shape:string,decisions?:string[]};
 export type Extraction = { facts:Fact[], issues:string[], advice?:Advice };
 export type Brief = {
+  advice?:Advice;
   plan?:ReturnType<typeof import("./ideas.ts").concept>;
   restored?:boolean;
   project: string;

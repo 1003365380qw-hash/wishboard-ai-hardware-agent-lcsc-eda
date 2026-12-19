@@ -9,10 +9,11 @@
   "properties": {
     "advice": {
       "type":"object","additionalProperties":false,
-      "required":["summary","question","blocks","shape"],
+      "required":["summary","question","blocks","shape","decisions"],
       "properties":{
         "summary":{"type":"string"},
         "question":{"type":"string"},
+        "decisions":{"type":"array","items":{"type":"string"}},
         "blocks":{"type":"array","items":{"type":"string"}},
         "shape":{"type":"string","enum":["disc","square","wide","long"]}
       }

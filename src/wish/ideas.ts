@@ -215,15 +215,31 @@ export function scopeIssue(f:Fields,text="") {
  return "";
 }
 
+function selectedModules(ids:Set<string>,undecided:boolean) {
+ return Array.from(ids).map(key=>{
+   const [label,note,candidate]=units[key];
+   const code=undecided?undefined:candidate;
+   const part=code?(matches as Record<string,{mpn:string,package:string,brand:string}>)[code]??
+     (stock as Record<string,{mpn:string,package:string,brand:string}>)[code]:undefined;
+   return {key,label,note,...(part?{code,mpn:part.mpn,package:part.package,brand:part.brand}:{})};
+ });
+}
 export function concept(f:Fields,advice?:import("./types.ts").Advice) {
  const p=String(f.product||""), purpose=String(f.function||"");
+ if(advice){
+   // 模型已根据整段对话取舍模块，不再把历史关键词映射的模块拼回去。
+   const ids=new Set(advice.blocks.filter(key=>Object.hasOwn(units,key)));
+   const needsPurpose=!purpose&&!f.features;
+   if(!ids.size){ids.add("mcu");ids.add("power");}
+   return {title:p||purpose||"新产品",shape:advice.shape,modules:selectedModules(ids,needsPurpose),
+     todo:advice.question?[advice.question]:[],needsPurpose,summary:advice.summary};
+ }
  const intent=positive([p,purpose,f.features,f.outputs,f.power].filter(Boolean).join("。"));
  const profile=find(p)??find(intent);
  const cup=profile===profiles[0];
  const todo:string[]=[];
  let needsPurpose=false;
  const ids=new Set<string>(profile?.[4].split(" ").filter(Boolean));
- if(advice&&(!cup||purpose))for(const key of advice.blocks)if(Object.hasOwn(units,key))ids.add(key);
  for(const [re,id] of signals)if(re.test(intent))ids.add(id);
  if(ids.has("slot"))ids.delete("memory");
  if(ids.has("hid")){ids.delete("usb");ids.delete("mic");}
@@ -259,20 +275,13 @@ export function concept(f:Fields,advice?:import("./types.ts").Advice) {
      if(!done(/Windows|macOS|Linux|安卓/i))todo.push("电脑用的是什么系统和软件？我需要核对它实际接收的快捷键。");
    }else todo.push(profile[5]);
  }
- if(advice?.question)todo.splice(0,todo.length,advice.question);
  if(!todo.length&&ids.has("wireless")&&!f.batch)todo.push("希望用手机直接读取，还是通过网关远程查看？");
  if(!profile&&!purpose)todo.push("这个产品要为谁解决什么问题？描述一次使用过程就可以。");
- const modules=Array.from(ids).map(key=>{
-   const [label,note,candidate]=units[key];
-   const code=cup&&!purpose?undefined:candidate;
-   const part=code?(matches as Record<string,{mpn:string,package:string,brand:string}>)[code]??
-     (stock as Record<string,{mpn:string,package:string,brand:string}>)[code]:undefined;
-   return {key,label,note,...(part?{code,mpn:part.mpn,package:part.package,brand:part.brand}:{})};
- });
+ const modules=selectedModules(ids,cup&&!purpose);
  const shape=profile?.[3]??"wide", title=p||profile?.[1]||purpose||"新产品";
  const summary=cup&&!purpose?"我先把杯盖里的可用空间按圆形估计。确认你想用它做什么后，再安排传感器和供电。":
    ids.has("hid")?"可以让电脑把它识别成 USB 键盘。按下实体键时发送一组快捷键，由电脑上的软件执行操作。需要显示实际状态时，还要让软件把结果传回按键板。":
    cup&&ids.has("probe")&&ids.has("display")?"可以把显示屏和控制板放在杯盖里，感温探头单独引出。这样能把电子元件和水隔开，杯盖的密封与清洗方式也需要一起考虑。":
    (purpose?"目标是"+purpose+"。":"")+"建议先确认"+modules.slice(0,3).map(x=>x.label).join("、")+"，再核对供电和结构。";
- return {title,shape:advice?.shape||shape,modules,todo,needsPurpose,summary:advice?.summary||summary};
+ return {title,shape,modules,todo,needsPurpose,summary};
 }

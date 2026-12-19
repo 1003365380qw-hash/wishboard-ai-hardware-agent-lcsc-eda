@@ -144,8 +144,8 @@ export function extractLocal(raw:string, prior:State):Extraction {
     }
     if(!/OLED|LCD/i.test(s) && /显示屏|屏幕|数码管/.test(s))
       add(wanted(/显示屏|屏幕|数码管/)?"outputs":"excludeOutputs","本地显示");
-    if(!freeze && /小灯|指示灯|(?<!O)LED/i.test(s) && /闪|亮|提示|提醒|报警|告警|指示/.test(s))
-      add(wanted(/小灯|指示灯|(?<!O)LED/i)?"outputs":"excludeOutputs","灯光提示");
+    if(!freeze && /小灯|指示灯|灯光|(?<!O)LED/i.test(s) && /闪|亮|提示|提醒|报警|告警|指示/.test(s))
+      add(wanted(/小灯|指示灯|灯光|(?<!O)LED/i)?"outputs":"excludeOutputs","灯光提示");
     if(wanted(/不需要输出|无需输出|不需要显示也不通信/)) add("outputs","无需输出");
     if(wanted(/蜂鸣|报警|告警|提醒|闪烁|慢慢闪/) || (!freeze && wanted(/指示灯|(?<!O)LED/i))) add("features",evidence);
     if(/(?:不|别).{0,6}(?:吵|扰|手机|花盆)/.test(s)) add("features",evidence);

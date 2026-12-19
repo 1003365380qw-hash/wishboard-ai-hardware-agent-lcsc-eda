@@ -10,6 +10,8 @@ import {inspectSchematic} from "../eda.ts";
 import {compareNative,regions} from "./check.ts";
 import {checkDrawing} from "../inspection.ts";
 import {randomBytes} from "node:crypto";
+import {legend,placement,type BoardSpec} from "../engineering/layout.ts";
+import {generate,verify,readCopper} from "../engineering/generate.ts";
 
 const scripts=fileURLToPath(new URL("../../.agents/skills/easyeda-eprj3/scripts/",import.meta.url));
 export const available=()=>existsSync(join(scripts,"build.js"));
@@ -23,7 +25,7 @@ function run(script:string,...args:string[]){
 }
 
 // 仅适用于新建工程，修整 2.2.13 模板的空图框和兼容字段。
-export function normalize(file:string,io?:string,leftPorts=new Set<string>()){
+export function normalize(file:string,io?:string,leftPorts=new Set<string>(),labels?:ReturnType<typeof legend>){
  const rows=readFileSync(file,"utf8").trimEnd().split(/\r?\n/),out:string[]=[];
  const wires=new Set<string>();
  const wireNets=new Map<string,string>();
@@ -57,6 +59,8 @@ export function normalize(file:string,io?:string,leftPorts=new Set<string>()){
    }
    if(head.type==="OBJ"&&data?.content==="blob:56eab000776c877d1322f55b5cf782d47e0f458623dfd2bbcc2fb4c34ddd8233")continue;
    if(head.type==="PREFERENCE")data.preferenceConfig??="";
+   if(labels&&head.type==="ATTR"&&data?.key==="Designator"&&data.layerId===3&&Object.hasOwn(labels,data.value))
+     Object.assign(data,labels[data.value]);
    if(head.type==="ATTR"&&data?.key==="NO_CONNECT")
      Object.assign(data,{keyVisible:false,valueVisible:false,rotation:null,color:null,fillColor:null,
        fontFamily:null,fontSize:null,strikeout:null,underline:null,italic:null,fontWeight:null,align:null,...data});
@@ -99,7 +103,8 @@ function archive(dir:string,names:string[]){
  footer.writeUInt32LE(table.length,12);footer.writeUInt32LE(offset,16);
  return Buffer.concat([...bodies,table,footer]);
 }
-export function buildSchematic(choice:Choice,official=false) {
+export function buildSchematic(choice:Choice,official=false,spec?:BoardSpec) {
+ if(spec&&!official)throw Error("工程布线需要嘉立创专业版系统库");
  if(!available())throw Error("未发现 easyeda-eprj3 工程技能，请按工作台指南安装。");
  for(const path of ["runs",join("runs","schematics")]){
   if(!existsSync(path))mkdirSync(path);
@@ -107,20 +112,40 @@ export function buildSchematic(choice:Choice,official=false) {
  }
  const dir=mkdtempSync(join("runs","schematics","design-")), project=join(dir,"WishBoard-M4");
  const source=join(dir,"design.json"),report=join(dir,"build.json"),audit=join(dir,"audit.json");
- const args=["--design",source,"--dir",project,"--schematic-only"];
+ const args=["--design",source,"--dir",project,...(spec?[]:["--schematic-only"])];
  const design=defineSchematic(choice,official);
+ const layout=spec?placement(design,spec):null;
  const sheet="sch/Schematic1/"+design.sheetNames[0]+".esch2";
  const ids=design.parts.map(p=>p.id);
- const save=()=>writeFileSync(source,JSON.stringify(design,null,2)+"\n");
+ const save=()=>writeFileSync(source,JSON.stringify({...design,...layout},null,2)+"\n");
  save();
  const geo=JSON.parse(run("build",...args,"--geometry"));
  const nets=wireSheet(design,geo);
+ const outputs=spec&&layout?generate(dir,design,spec,layout,geo.footprints):null;
  save();
  run("build",...args,"--plan");
- run("build",...args,"--report",report);
+ try{run("build",...args,"--report",report)}
+ catch(error){
+   if(layout&&existsSync(report)){
+     const result=json(report);
+     if(result.drc?.errors)throw Error("工程布线未通过检查，共 "+result.drc.errors+" 个错误。请查看 "+report+"，未导出制造文件。");
+     if(result.netcheck?.match===false)throw Error("工程原理图和 PCB 网表不一致，已停止导出。");
+   }
+   throw error;
+ }
  const io=[ids.includes("J2")?"UART":"",ids.includes("D1")?"LED":""].filter(Boolean).join("   /   ");
  const left=new Set(design.sch.ports.filter(t=>t.dir?.x===-1).map(t=>t.at.join(",")));
  normalize(join(project,sheet),official?io:undefined,left);
+ const pcbFile=join(project,"pcb","PCB1.epcb2");
+ let copper;
+ if(layout){
+   normalize(pcbFile);
+   const script=fileURLToPath(new URL("../engineering/pour.js",import.meta.url));
+   const pour=JSON.parse(run("eda","run","--dir",project,"--pcb","--file",script,"--args",JSON.stringify(layout.board)));
+   if(!pour.ok||!pour.value?.id)throw Error("工程未能完成底层铺铜");
+   normalize(pcbFile,undefined,new Set(),legend(layout));
+   copper=readCopper(pcbFile,pour.value.id);
+ }
  const drawing=official?checkDrawing(join(project,sheet),dir):null;
  run("netlist","--dir",project,"--design",source,"--audit",audit);
  const result=json(report),check=json(audit).mechanical;
@@ -133,16 +158,27 @@ export function buildSchematic(choice:Choice,official=false) {
  const readback=native?compareNative(readFileSync(join(dir,"native.net"),"utf8"),native.refs,nets,ids):null;
  if(native&&(!native.passed||result.schDrc?.total!==0))
    throw Error("客户端电气检查未通过，已停止导出。请查看本机 runs/schematics 下的检查报告。");
+ if(layout){
+   const drc=run("drc","--dir",project,"--routed","--design",source,"--json");
+   writeFileSync(join(dir,"routed-drc.json"),drc);
+   result.drc=JSON.parse(drc);
+   outputs!.files.push("routed-drc.json");
+ }
+ const engineering=layout&&outputs&&copper?{...verify(dir,project,layout,outputs,result,run("padcheck","--dir",project,"--json")),copper}:null;
  const info={parts:design.parts.length,nets:Object.keys(nets).length,wires:design.sch.wires.length,
    ercErrors:result.erc.errors.length,ercWarnings:result.erc.warnings.length,layoutScore:result.lint.score,netMatch:check.ok,
    nativeVerified:!!native?.passed,readback,drawing,
-   pending:["电路仿真","PCB 布局布线与连通性","PCB DRC","Gerber 与钻孔比对","外壳配合","实物测试"],
-   manufacturingReady:false,scope:official?"已通过本机原理图检查。未生成 PCB 或制造文件，未做实物验证。":
+   engineering,
+   pending:engineering?[...(engineering.gerber?.verified?[]:["Gerber 与钻孔比对"]),"完整器件模型与实测波形","外壳实物试装","回流与可制造性复审"]:
+     ["电路仿真","PCB 布局布线与连通性","PCB DRC","Gerber 与钻孔比对","外壳配合","实物测试"],
+   manufacturingReady:false,scope:engineering?"所有测点均在板上，底层已铺地。走线图隐藏铜面。坐标表按顶层封装原点生成，需复核贴装旋转。"+engineering.enclosure.scope:
+     official?"已通过本机原理图检查。未生成 PCB 或制造文件，未做实物验证。":
      "离线原理图草稿，芯片和接口为逻辑符号，未绑定完整封装。无 PCB 或制造文件。"};
  writeFileSync(join(dir,"summary.json"),JSON.stringify({info,nets},null,2)+"\n");
  writeFileSync(join(dir,"BOM.csv"),bill(choice));
  const names=[entry,sheet,"sch/Schematic1/Schematic1.ecfg","sch/Schematic1/Schematic1.evar"].map(n=>"WishBoard-M4/"+n);
+ if(outputs)names.push("WishBoard-M4/pcb/PCB1.epcb2",...outputs.files);
  writeFileSync(join(dir,"WishBoard-M4.zip"),archive(dir,[...names,"design.json","summary.json","BOM.csv",...(drawing?["drawing.txt"]:[]),
-   ...(native?["native.json","native.net",...(existsSync(join(dir,"native.png"))?["native.png"]:[])]:[])]));
+   ...(native?["native.json","native.net","native.png",...(existsSync(join(dir,"native.pdf"))?["native.pdf"]:[])]:[])]));
  return {dir,project,info,nets};
 }

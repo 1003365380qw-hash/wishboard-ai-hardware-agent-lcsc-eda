@@ -36,6 +36,7 @@ export function checkDrawing(sheet:string,dir:string){
 }
 
 const read=(file:string)=>JSON.parse(readFileSync(file,"utf8"));
+export const layoutToolsAvailable=()=>Object.keys(fingerprints).every(name=>existsSync(join(root,name)));
 export function checkLayout(project:string,gerber?:string){
  mkdirSync("runs/inspection",{recursive:true});
  const dir=mkdtempSync("runs/inspection/check-"),board=join(dir,"board.json"),audit=join(dir,"audit.json");

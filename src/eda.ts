@@ -23,7 +23,8 @@ function call(...args: string[]) {
 
 export function doctor() {
   const status = call("doctor");
-  return { ok: status.connected === true && status.versionMatch === true && status.resultChannel === true,
+  // 客户端空闲时 resultChannel 可为 null。实际响应由每次独立会话的 invoke 校验。
+  return { ok: status.connected === true && status.versionMatch === true && status.resultChannel !== false,
     version: status.bridgeVersion, mode: call("mode", "query").mode, connected: status.connected,
     versionMatch: status.versionMatch, resultChannel: status.resultChannel };
 }
@@ -42,11 +43,13 @@ export function inspectSchematic(root:string,sheet="sch/Schematic1/P1.esch2") {
   const id=String(session.sessionId);
   try{
     const script=fileURLToPath(new URL("./schematic/inspect.js",import.meta.url));
-    const {png,passed,problems,refs,netlist}=call("invoke","--session",id,"--code-file",clean(script),
+    const {png,pdf,passed,problems,refs,netlist}=call("invoke","--session",id,"--code-file",clean(script),
       "--timeout","85000","--args",JSON.stringify({path}));
     const result={version:status.bridgeVersion,format:format.summary,passed,problems,refs};
     writeFileSync(join(root,"..","native.net"),netlist);
-    if(png)writeFileSync(join(root,"..","native.png"),Buffer.from(png,"base64"));
+    if(!png?.startsWith("iVBORw0KGgo"))throw Error("客户端未导出单页原理图 PNG。");
+    writeFileSync(join(root,"..","native.png"),Buffer.from(png,"base64"));
+    if(pdf?.startsWith("JVBERi0"))writeFileSync(join(root,"..","native.pdf"),Buffer.from(pdf,"base64"));
     writeFileSync(join(root,"..","native.json"),JSON.stringify(result,null,2));
     return result;
   }finally{
@@ -55,16 +58,17 @@ export function inspectSchematic(root:string,sheet="sch/Schematic1/P1.esch2") {
   }
 }
 
-// 只操作本程序新建的 M1 隔离副本。先验证嵌套的 value.ok，再开会话。
-export function inspectBoard(root: string, reportDir: string,exportGerber=false) {
+// 只操作本程序新建的隔离工程。先验证嵌套的 value.ok，再开会话。
+export function inspectBoard(root: string, reportDir: string,exportGerber=false,engineering=false) {
   const eda = doctor();
   if (!eda.ok) throw new Error("EDA 桥接服务不可用或版本不一致");
-  const format = ["sch/Schematic1/P1.esch2", "pcb/PCB1.epcb2"].map(file => {
+  const format = [engineering?"sch/Schematic1/01_ENVIRONMENT.esch2":"sch/Schematic1/P1.esch2", "pcb/PCB1.epcb2"].map(file => {
     const result = call("format", "validate", "--file", clean(join(root, file)));
     if (!result.ok) throw new Error(file + ": " + JSON.stringify(result.problems.slice(0, 5)));
     return {file, ...result.summary};
   });
-  const path = clean(join(root, "WishBoard-M1.eprj3"));
+  const name=engineering?"WishBoard-M4":"WishBoard-M1";
+  const path = clean(join(root, name+".eprj3"));
   const session = call("open", "--path", path, "--headless", "true");
   if (!session?.headless || !session.sessionId || session.path?.replaceAll("\\","/") !== path)
     throw new Error("未获得目标工程的独立隐藏会话");
@@ -73,7 +77,7 @@ export function inspectBoard(root: string, reportDir: string,exportGerber=false)
   try {
     const code = fileURLToPath(new URL("./read-board.js", import.meta.url));
     result = call("invoke", "--session", id, "--code-file", clean(code),
-      "--timeout", "85000", "--args", JSON.stringify({path,exportGerber}));
+      "--timeout", "85000", "--args", JSON.stringify({path,exportGerber,name}));
   } finally {
     const closed = call("session", "close", "--session", id, "--destroy", "true");
     if (closed.status !== "closed") throw new Error("测试会话未关闭: " + id);

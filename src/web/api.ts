@@ -142,7 +142,7 @@ export async function parts(input:Input) {
   const {dir,report}=await runParts(run,{strategy,sparePct,strict},{
     demo,live:source==="public",agent:source==="lcsc",review,quote,
   });
-  return {dir,report,bills:report.options.map(bill)};
+  return {dir,report,bills:report.options.map(bill),spec:{fields:run.state.fields,locks:run.state.locks}};
 }
 
 export async function inquire(input:Input) {

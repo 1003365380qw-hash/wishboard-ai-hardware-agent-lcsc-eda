@@ -10,7 +10,7 @@ for (let n = 0; n < 15; n++) {
   }
   await sleep(700);
 }
-if (boards?.length !== 1 || pages?.length !== 1) throw Error("M1 工程树未就绪或文档数量不符合预期");
+if (boards?.length !== 1 || pages?.length !== 1) throw Error("工程树未就绪或文档数量不符合预期");
 async function activate(doc) {
   const tab = await editor.openDocument(doc.uuid);
   if (!tab || !await editor.waitForDocumentReady(tab, 10000)) throw Error(doc.name + " 未就绪");
@@ -44,7 +44,7 @@ if (img) {
 }
 let gerber;
 if(__CLI__.args.exportGerber && schPass===true && pcbPass===true) {
-  const zip=await eda.pcb_ManufactureData.getGerberFile("WishBoard-M1");
+  const zip=await eda.pcb_ManufactureData.getGerberFile(__CLI__.args.name);
   if(!zip)throw Error("未生成制版文件");
   const data=new Uint8Array(await zip.arrayBuffer());
   let s="";

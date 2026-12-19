@@ -5,7 +5,7 @@ import {conceptSvg} from "./concept.js"
 export const labels={product:"应用场景",function:"核心功能",mcu:"主控",sensor:"传感器",points:"测点数量",bus:"传感器总线",outputs:"数据输出",excludeOutputs:"排除的输出",features:"附加要求",power:"供电方式",voltageV:"输入电压",boardMm:"板框尺寸",layers:"PCB 层数",holes:"安装孔",mounting:"孔位与安装",batch:"首批数量",budgetCny:"单板预算",enclosure:"外壳",connector:"接口位置",indicator:"指示灯位置",traces:"指定走线",rhErrorPct:"湿度误差上限",minFlashKB:"最低 Flash",requireParts:"指定料号",excludeParts:"排除的料件"}
 export const strategies={cost:"成本优先",accuracy:"精度优先",memory:"存储优先"}
 export const sources={snapshot:"本地快照",lcsc:"商城授权查询",public:"公开商品页",review:"采购复核表",quote:"导入报价"}
-export const demos={dual:"干燥盒温湿度监测板",single:"单测点温湿度采集板",auto:"温湿度传感器选型"}
+export const demos={atelier:"刺绣工坊丝线柜",archive:"文物运输箱",dual:"干燥盒温湿度监测板",single:"单测点温湿度采集板",auto:"温湿度传感器选型"}
 export const tabs=[["preview","cube","方案预览"],["spec","file","需求清单"],["bom","list","物料清单"],["cost","bars","成本分析"]]
 const units={points:" 个",voltageV:" V",boardMm:" mm",layers:" 层",holes:" 个",batch:" 块",budgetCny:" 元 / 板",rhErrorPct:" %RH",minFlashKB:" KB"}
 export const h=x=>String(x??"").replace(/[&<>"']/g,t=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[t]))
@@ -57,7 +57,7 @@ export function feed(s) {
   content+=button("compare","compare","对比方案 "+i("right",14),"plain-link")
  }else if(b.plan){
   const p=b.plan
-  const first=p.todo.length?p.todo.slice(0,2):b.questions.slice(0,1)
+  const first=b.advice?p.todo:p.todo.length?p.todo.slice(0,2):b.questions.slice(0,1)
   content=`<p class="plan-title">${h(p.title)} · 初步构想</p><p>${h(p.summary)}</p>
     ${first.length?'<p class="next-q">'+h(first[0])+'</p>':""}
     ${(first[1]?'<p>'+h(first[1])+'</p>':"")+button("spec","file","查看需求与待确认项","plain-link")}
@@ -67,7 +67,11 @@ export function feed(s) {
   content+=list(b.suggestions)
   if(s.problem)content+=hint(h(s.problem))
  }
- const updated=!demo&&!b.restored&&b.revision>1?'<p class="edits">'+b.changes.map(t=>h(labels[t.key])+"　"+(t.before!=null?fmt(t.key,t.before)+" → ":"")+fmt(t.key,t.after)).join("<br>")+'</p>':""
+ if(b.advice&&!b.plan){
+   const question=b.advice.question&&!c?'<p class="next-q">'+h(b.advice.question)+'</p>':""
+   content='<p>'+h(b.advice.summary)+'</p>'+question+(c?content:button("spec","file","查看需求与待确认项","plain-link")+list(b.suggestions)+(s.problem?hint(h(s.problem)):""))
+ }
+ const updated=!demo&&!b.restored&&!b.advice&&b.revision>1?'<p class="edits">'+b.changes.map(t=>h(labels[t.key])+"　"+(t.before!=null?fmt(t.key,t.before)+" → ":"")+fmt(t.key,t.after)).join("<br>")+'</p>':""
  const prev=!demo&&b.revision>1?button("history","history","查看之前的 "+(b.revision-1)+" 个版本","earlier bare"):""
  return prev+user(text)+assistant(updated+content)+(blocked?user(blocked.text)+assistant('<p><b>本次修改未保存</b></p>'+list(blocked.conflicts)+list(blocked.suggestions)+button("retry","edit","修改后重试","plain-link")):"")
 }
@@ -105,7 +109,8 @@ export function spec(s) {
  const form=!b.plan&&b.questions.length&&(s.demo||s.head===b.revision)?suggestions(fields):""
  return `<div class="scrollpage"><div class="row"><h2>需求清单 ${tag(version(b.revision))}</h2>${locks.length?button("locks","lock","管理约束","",s.demo||s.head===b.revision?"":"disabled"):""}</div>
  ${form||(b.questions.length?hint("还需要补充"+list(b.questions)):"")}${s.problem?hint(h(s.problem)):""}
- ${sections}
+   ${b.advice?.decisions?.length?"<h3>已确认的设计要求</h3>"+list(b.advice.decisions):""}
+   ${sections}
  ${b.addresses?.ok?'<h3>静态地址规划</h3>'+b.addresses.assignments.map(a=>'<p><code>'+h(a.id)+'　'+h(a.bus)+'　0x'+a.address.toString(16)+'　ADDR '+h(a.addrPin)+'</code></p>').join("")+'<p class="muted">'+h(b.addresses.message)+'</p>':""}
  <h3>本次输入</h3><p>${h(b.text)}</p></div>`
 }
@@ -120,19 +125,22 @@ const stats=(c,r)=>`<div class="metrics">
  ${metric("单板预算余量",money(c.marginMicros,r.batch),c.marginMicros<0?"warn":"")}
 </div>`
 export function preview(s) {
- const {view,option}=s, c=opt(s),r=s.result?.report,f=s.run.state.fields,p=s.run.brief.plan
+ const {option}=s, c=opt(s),r=s.result?.report,f=s.run.state.fields,p=s.run.brief.plan
+ const files=s.result?.views?.[option],names={layer1:"顶层",layer2:"底层",assembly:"外壳",wave:"仿真",schematic:"原理图"}
+ const artifact=files&&Object.hasOwn(names,s.view)?files[s.view]:null
+ const view=artifact||s.view==="top"?s.view:"iso"
  const [width,height]=String(f.boardMm).split("x").map(Number)
- const board=p?conceptSvg(f,p,view,s.labels):boardSvg({choice:c,points:f.points,width,height,holes:f.holes,view})
+ const board=artifact?`<img class="artifact" src="${h(artifact)}" alt="${names[view]}">`:p?conceptSvg(f,p,view,s.labels):boardSvg({choice:c,points:f.points,width,height,holes:f.holes,view})
  return `<div class="canvas ${view==="top"?"top-view":""}" id="canvas">
    <div class="boardwrap" id="boardwrap">${board}</div>
    <div class="modes well">
-    ${button("iso","cube","立体","bare",'aria-pressed="'+(view==="iso")+'"')}
-    ${button("top","layers","俯视","bare",'aria-pressed="'+(view==="top")+'"')}
+     ${button("iso","cube",files?"概念":"立体","bare",'aria-pressed="'+(view==="iso")+'"')}
+     ${files?Object.entries(names).map(([key,name])=>button("artifact","",name,"bare",'data-value="'+key+'" aria-pressed="'+(view===key)+'"')).join(""):button("top","layers","俯视","bare",'aria-pressed="'+(view==="top")+'"')}
    </div>
-   <div class="corner well">${square("labels","tags","显示或隐藏器件标注")}${square("expand","expand","展开或收起画布")}</div>
+    <div class="corner well">${artifact?`<a class="bare artifact-download" href="${h(files.url)}" download title="下载工程">${i("export",17)}</a>`:square("labels","tags","显示或隐藏器件标注")}${square("expand","expand","展开或收起画布")}</div>
    <div class="callouts" id="callouts"></div>
    <div class="canvas-note"><svg width="41" height="38" viewBox="0 0 44 40" aria-hidden="true"><path d="M16 26V5" stroke="#4783ca" stroke-width="1.6"/><path d="M16 26 3 34" stroke="#bc594d" stroke-width="1.6"/><path d="M16 26 38 31" stroke="#159776" stroke-width="1.6"/><circle cx="16" cy="26" r="2.5" fill="#627773"/><circle cx="16" cy="5" r="2.5" fill="#4783ca"/><circle cx="3" cy="34" r="2.5" fill="#bc594d"/><circle cx="38" cy="31" r="2.5" fill="#159776"/></svg>
-     <span>${f.boardMm?fmt("boardMm",f.boardMm):"尺寸待定"}${f.layers?" · "+h(f.layers)+" 层板":""}<small>${p?"功能示意 · 器件待验证":"布局示意，非实际 PCB"}</small></span>
+      <span>${f.boardMm?fmt("boardMm",f.boardMm):"尺寸待定"}${f.layers?" · "+h(f.layers)+" 层板":""}<small>${artifact?({layer1:"顶层走线",layer2:"底层走线 · 隐藏地铜",assembly:"样壳分解示意",wave:"RC 等效模型",schematic:"嘉立创原理图"})[view]:p?"功能示意 · 器件待验证":"布局示意，非实际 PCB"}</small></span>
    </div>
    <div class="zoom well">${square("minus","minus","缩小")}<button class="bare zoom-value" title="重置缩放" data-act="fit">${s.zoom}%</button>${square("plus","plus","放大")}<em></em>${square("rotate","rotate","旋转 90°")}${square("fit","fit","适应画布")}</div>
   </div>

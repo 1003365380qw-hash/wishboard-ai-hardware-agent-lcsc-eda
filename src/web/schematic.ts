@@ -6,10 +6,10 @@ try{
   const file=new URL("../../.local/eda.json",import.meta.url);
   if(!process.env.LCEDA_PRO_CLI&&existsSync(file))
     process.env.LCEDA_PRO_CLI=JSON.parse(readFileSync(file,"utf8")).executable;
-  const {dir,info}=buildSchematic(workerData.choice,workerData.official);
+  const {dir,info}=buildSchematic(workerData.choice,workerData.official,workerData.spec);
   parentPort!.postMessage({dir,info});
 }catch(e){
   const msg=e instanceof Error?e.message:"";
-  const known=["此母座","请启动嘉立创","未发现 easyeda","原理图未通过","客户端电气检查","客户端读回","图面检查"];
+  const known=["工程","仿真","此母座","请启动嘉立创","未发现 easyeda","原理图未通过","客户端电气检查","客户端读回","图面检查"];
   parentPort!.postMessage({error:known.some(x=>msg.startsWith(x))?msg:"工程生成未通过。请检查嘉立创专业版运行状态、系统库连接及本地工程技能。已保留选型结果。"});
 }

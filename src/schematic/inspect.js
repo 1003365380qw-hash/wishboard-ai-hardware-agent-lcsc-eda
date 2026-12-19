@@ -20,14 +20,17 @@ const netlist=await file?.text()
 if(!netlist)throw Error("无法从客户端导出原理图网表")
 const passed=await eda.sch_Drc.check(true,false,false)
 const problems=passed?[]:await eda.sch_Drc.check(true,false,true)
-await eda.dmt_EditorControl.zoomToAllPrimitives(tab)
-await pause(800)
-const capture=await eda.dmt_EditorControl.getCurrentRenderedAreaImage(tab)
-let png
-if(capture){
- const bytes=new Uint8Array(await capture.arrayBuffer())
+// 无头窗口的画布截图可能只包含空网格。直接由工程导出整页。
+async function encode(file){
+ if(!file)return
+ const bytes=new Uint8Array(await file.arrayBuffer())
  let str=""
  for(let i=0;i<bytes.length;i+=16384)str+=String.fromCharCode(...bytes.subarray(i,i+16384))
- png=btoa(str)
+ return btoa(str)
 }
-return {passed,problems,png,refs,netlist}
+const png=await encode(await eda.sch_ManufactureData.getPngFile("WishBoard",{width:3200}))
+let pdf
+try{
+ pdf=await encode(await eda.sch_ManufactureData.getExportDocumentFile("WishBoard","PDF",undefined,"Current Schematic Page"))
+}catch{ /* 旧版客户端可能只有 PNG 导出。 */ }
+return {passed,problems,png,pdf,refs,netlist}

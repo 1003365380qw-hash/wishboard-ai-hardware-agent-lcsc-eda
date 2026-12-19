@@ -1,0 +1,257 @@
+{
+  "state": {
+    "schema": "wishboard-intake/v1",
+    "project": "刺绣工坊丝线柜",
+    "revision": 1,
+    "fields": {
+      "points": 2,
+      "voltageV": 5,
+      "layers": 2,
+      "boardMm": "64x35",
+      "holes": 0,
+      "batch": 15,
+      "budgetCny": 80,
+      "mcu": "STM32F030F4P6",
+      "sensor": "SHT31-DIS",
+      "bus": "I2C1",
+      "outputs": "串口、灯光提示",
+      "power": "Type-C",
+      "product": "刺绣工坊丝线柜监测板",
+      "function": "采集空气温湿度",
+      "features": "仅采集空气温湿度、灯光提示、无安装孔"
+    },
+    "locks": [],
+    "sources": {
+      "points": {
+        "engine": "local",
+        "revision": 1,
+        "evidence": "2个测点"
+      },
+      "voltageV": {
+        "engine": "local",
+        "revision": 1,
+        "evidence": "5V"
+      },
+      "layers": {
+        "engine": "local",
+        "revision": 1,
+        "evidence": "双层"
+      },
+      "boardMm": {
+        "engine": "local",
+        "revision": 1,
+        "evidence": "64x35 mm"
+      },
+      "holes": {
+        "engine": "local",
+        "revision": 1,
+        "evidence": "无安装孔"
+      },
+      "batch": {
+        "engine": "local",
+        "revision": 1,
+        "evidence": "首批15块"
+      },
+      "budgetCny": {
+        "engine": "local",
+        "revision": 1,
+        "evidence": "80元"
+      },
+      "mcu": {
+        "engine": "local",
+        "revision": 1,
+        "evidence": "STM32F030F4P6"
+      },
+      "sensor": {
+        "engine": "local",
+        "revision": 1,
+        "evidence": "SHT31-DIS"
+      },
+      "bus": {
+        "engine": "local",
+        "revision": 1,
+        "evidence": "I2C1"
+      },
+      "outputs": {
+        "engine": "local",
+        "revision": 1,
+        "evidence": "给刺绣工坊丝线柜做一个只采集空气温湿度的监测板，2个测点，STM32F030F4P6，SHT31-DIS，I2C1，串口输出和灯光提示，Type-C 5V 供电，双层，64x35 mm，无安装孔，首批15块，每板元件预算80元。"
+      },
+      "power": {
+        "engine": "local",
+        "revision": 1,
+        "evidence": "Type-C 5V 供电"
+      },
+      "product": {
+        "engine": "codex",
+        "revision": 1,
+        "evidence": "给刺绣工坊丝线柜做一个只采集空气温湿度的监测板"
+      },
+      "function": {
+        "engine": "codex",
+        "revision": 1,
+        "evidence": "只采集空气温湿度"
+      },
+      "features": {
+        "engine": "codex",
+        "revision": 1,
+        "evidence": "给刺绣工坊丝线柜做一个只采集空气温湿度的监测板，2个测点，STM32F030F4P6，SHT31-DIS，I2C1，串口输出和灯光提示，Type-C 5V 供电，双层，64x35 mm，无安装孔，首批15块，每板元件预算80元。"
+      }
+    }
+  },
+  "brief": {
+    "project": "刺绣工坊丝线柜",
+    "revision": 1,
+    "text": "给刺绣工坊丝线柜做一个只采集空气温湿度的监测板，2个测点，STM32F030F4P6，SHT31-DIS，I2C1，串口输出和灯光提示，Type-C 5V 供电，双层，64x35 mm，无安装孔，首批15块，每板元件预算80元。",
+    "engine": "codex",
+    "advice": {
+      "summary": "丝线柜监测板采用双测点温湿度采集，两颗 SHT31-DIS 可通过不同地址共用 I2C1，串口输出并用灯光提示。若测点分布在柜体不同位置，外接线缆会增加布线难度。",
+      "question": "两个测点是都放在主板上，还是分别布置在丝线柜的不同位置？",
+      "shape": "wide",
+      "blocks": [
+        "env",
+        "mcu",
+        "uart",
+        "led",
+        "usb",
+        "power"
+      ],
+      "decisions": [
+        "只采集空气温湿度",
+        "2个测点",
+        "STM32F030F4P6",
+        "SHT31-DIS",
+        "I2C1",
+        "串口输出和灯光提示",
+        "Type-C 5V 供电",
+        "双层",
+        "64x35 mm",
+        "无安装孔",
+        "首批15块",
+        "每板元件预算80元"
+      ]
+    },
+    "fields": {
+      "points": 2,
+      "voltageV": 5,
+      "layers": 2,
+      "boardMm": "64x35",
+      "holes": 0,
+      "batch": 15,
+      "budgetCny": 80,
+      "mcu": "STM32F030F4P6",
+      "sensor": "SHT31-DIS",
+      "bus": "I2C1",
+      "outputs": "串口、灯光提示",
+      "power": "Type-C",
+      "product": "刺绣工坊丝线柜监测板",
+      "function": "采集空气温湿度",
+      "features": "仅采集空气温湿度、灯光提示、无安装孔"
+    },
+    "locks": [],
+    "changes": [
+      {
+        "key": "product",
+        "before": null,
+        "after": "刺绣工坊丝线柜监测板"
+      },
+      {
+        "key": "function",
+        "before": null,
+        "after": "采集空气温湿度"
+      },
+      {
+        "key": "mcu",
+        "before": null,
+        "after": "STM32F030F4P6"
+      },
+      {
+        "key": "sensor",
+        "before": null,
+        "after": "SHT31-DIS"
+      },
+      {
+        "key": "points",
+        "before": null,
+        "after": 2
+      },
+      {
+        "key": "bus",
+        "before": null,
+        "after": "I2C1"
+      },
+      {
+        "key": "outputs",
+        "before": null,
+        "after": "串口、灯光提示"
+      },
+      {
+        "key": "features",
+        "before": null,
+        "after": "仅采集空气温湿度、灯光提示、无安装孔"
+      },
+      {
+        "key": "power",
+        "before": null,
+        "after": "Type-C"
+      },
+      {
+        "key": "voltageV",
+        "before": null,
+        "after": 5
+      },
+      {
+        "key": "boardMm",
+        "before": null,
+        "after": "64x35"
+      },
+      {
+        "key": "layers",
+        "before": null,
+        "after": 2
+      },
+      {
+        "key": "holes",
+        "before": null,
+        "after": 0
+      },
+      {
+        "key": "batch",
+        "before": null,
+        "after": 15
+      },
+      {
+        "key": "budgetCny",
+        "before": null,
+        "after": 80
+      }
+    ],
+    "status": "ready_for_review",
+    "conflicts": [],
+    "suggestions": [],
+    "questions": [],
+    "addresses": {
+      "ok": true,
+      "code": "OK",
+      "assignments": [
+        {
+          "id": "U1",
+          "bus": "I2C1",
+          "model": "SHT31-DIS",
+          "address": 68,
+          "addrPin": "LOW"
+        },
+        {
+          "id": "U2",
+          "bus": "I2C1",
+          "model": "SHT31-DIS",
+          "address": 69,
+          "addrPin": "HIGH"
+        }
+      ],
+      "suggestions": [],
+      "message": "已为 2 个器件规划静态地址。请核对实际 ADDR 引脚连接。"
+    }
+  },
+  "unlocked": []
+}

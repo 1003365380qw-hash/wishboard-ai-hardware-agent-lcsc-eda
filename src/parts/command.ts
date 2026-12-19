@@ -15,7 +15,7 @@ import cached from "./snapshot.json" with {type:"json"};
 const usage=[
   "愿板 · 选型和成本核算",
   "  node src/cli.ts parts --project drybox",
-  "  node src/cli.ts parts --example single|dual|auto",
+  "  node src/cli.ts parts --example single|dual|auto|archive|atelier",
   "  --strategy cost|accuracy|memory  成本、湿度精度或程序存储优先，默认成本",
   "  --spare 2  额外备料百分比，默认 0，取 0 至 100 整数",
   "  --refresh  只请求本次候选所用的立创商品页，未取到的价格和库存留空",
@@ -26,8 +26,12 @@ const usage=[
 ].join("\n");
 
 export function example(name:string,revision?:number):Run {
+  if(name==="archive"||name==="atelier"){
+    if(revision!==undefined&&revision!==1)throw Error("无效的示例版本");
+    return JSON.parse(readFileSync(new URL("../../examples/engineering/"+name+".json",import.meta.url),"utf8"));
+  }
   const last=name==="dual"?3:name==="single"?2:name==="auto"?1:0;
-  if(!last) throw Error("示例名称须为 single、dual 或 auto");
+  if(!last) throw Error("示例名称须为 single、dual、auto、archive 或 atelier");
   const version=revision??last;
   if(!Number.isInteger(version) || version<1 || version>last) throw Error("无效的示例版本");
   if(name==="auto") {

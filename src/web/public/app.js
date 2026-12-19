@@ -5,14 +5,11 @@ const $=id=>document.getElementById(id)
 const depth={none:"无",minimal:"最小",low:"低",medium:"中",high:"高",xhigh:"很高",max:"最大",ultra:"超高",persistent:"持续"}
 function agentSettings(){
  const option=(val,label)=>'<option value="'+h(val)+'">'+h(label)+'</option>'
- show("分析方式与模型",`<form id="agentForm">
-   <div class="engine-cards">${[["local","monitor","本地分析","离线规则与案例库"],["codex","spark","Codex","使用已登录的本机 CLI"]].map(([key,icon,name,desc])=>
-     `<label><input name="agent" type="radio" value="${key}" ${s.engine===key?"checked":""}>${i(icon)} <b>${name}</b><small>${desc}</small></label>`).join("")}</div>
+ show("Codex 模型与思考深度",`<form id="agentForm">
    <div id="agentOptions">
    <label>模型${s.models.length?'<select id="model">'+option("","跟随 Codex 默认模型")+s.models.map(m=>option(m.id,m.id)).join("")+'</select>':'<input id="model" placeholder="填写本机可用的模型 ID，留空使用默认模型">'}</label>
    <label>思考深度<select id="effort"></select></label>
-   <p class="muted">从本机模型目录读取可选项。实际权限由账号决定，较深的推理通常需要更多时间。提交时会发送本轮输入、已有需求和锁定项，可能消耗账号额度。</p></div>
-   <p class="muted" id="offlineNote">使用本地案例和关键词匹配，需求留在电脑上。需要理解更复杂的描述时可切换到 Codex。</p>
+   <p class="muted">发送时，Codex 会读取本次输入、本项目最近 16 轮对话和已保存的需求与约束。可用模型与额度取决于你的账号。</p></div>
    <div class="end">${button("close","","取消")}<button class="primary">应用设置</button></div></form>`)
  const form=$("agentForm"),model=$("model"),effort=$("effort")
  model.value=s.model||""
@@ -24,22 +21,17 @@ function agentSettings(){
    effort.disabled=!model.value.trim()||!items.length
    if(model.value===s.model&&items.includes(s.effort))effort.value=s.effort
  }
- function refresh(){
-  const local=form.elements.agent.value==="local"
-  $("agentOptions").hidden=local;$("offlineNote").hidden=!local
-  if(!local&&!model.value&&s.engine!=="codex"&&s.models.length){model.value=s.models[0].id;listDepth()}
- }
- Array.from(form.elements.agent).forEach(r=>r.onchange=refresh);model.oninput=listDepth
- listDepth();refresh()
+ model.oninput=listDepth
+ listDepth()
  form.onsubmit=e=>{
   e.preventDefault()
-  const pref={engine:form.elements.agent.value,model:model.value.trim(),effort:effort.disabled?"":effort.value}
+  const pref={engine:"codex",model:model.value.trim(),effort:effort.disabled?"":effort.value}
   localStorage.setItem("wb.agent",JSON.stringify(pref))
   Object.assign(s,pref);modal.close();renderChat();toast("已应用，将用于下一条需求")
  }
 }
 const modal=$("modal"), input=$("text"), scene=$("scene")
-const s={demo:"dual",project:"",run:null,result:null,option:0,tab:"preview",view:"iso",engine:"local",
+const s={demo:"dual",project:"",run:null,result:null,option:0,tab:"preview",view:"iso",engine:"codex",
   source:"snapshot",strategy:"cost",sparePct:0,strict:false,head:0,unlock:[],zoom:100,rotation:0,x:0,y:0,labels:true}
 let working=false,toastTimer,upload=null,pendingWish=false
 const rev=()=>s.run?.state.revision||0
@@ -163,8 +155,8 @@ function renderStage() {
  }
 }
 function renderChat() {
- const engine=s.engine==="codex"?(s.model||"Codex 自动")+(s.effort?" · "+depth[s.effort]:""):"本地分析"
- $("engine").innerHTML=i(s.engine==="codex"?"spark":"monitor",16)+"<span>"+h(engine)+"</span>"+i("down",13)
+ const engine=(s.model||"Codex 自动")+(s.effort?" · "+depth[s.effort]:"")
+ $("engine").innerHTML=i("spark",16)+"<span>"+h(engine)+"</span>"+i("down",13)
  $("engine").title=engine+" · 切换模型和思考深度"
  $("history").innerHTML=i("history",16)+(rev()?"版本 "+rev():"版本记录")
  $("history").disabled=!rev()
@@ -173,6 +165,7 @@ function renderChat() {
  $("feed").innerHTML=feed(s)
  $("feed").scrollTop=s.blocked?$("feed").scrollHeight:0
  $("quick").innerHTML=!last()&&!s.demo?button("latest","history","返回最新版本","bare"):
+   !s.demo&&s.run?.brief.engine==="local"&&s.run.brief.plan?button("reanalyze","spark","用 Codex 重新分析"):
    s.run?.brief.plan||!s.run?"":
    s.run?.brief.status==="ready_for_review"?
    button("quick","edit","调整预算","",attr("单板元件预算改为 45 元"))+button("quick","layers","修改批量","",attr("首批改为 50 块")):
@@ -188,7 +181,7 @@ function render() {
  $("projectName").innerHTML='<span>'+h(name())+'</span>'+i("down",15)
  document.title=name()+" · WishBoard 愿板"
  $("kind").textContent=s.demo?"示例项目":!last()?"历史版本":rev()?"V"+rev():"新项目"
- $("status").innerHTML="<i></i>"+(s.demo||!rev()?"本地运行":last()?"已保存到本地":"本地存档")
+ $("status").innerHTML="<i></i>"+(s.demo||!rev()?"Codex 设计对话":last()?"已保存到本地":"本地存档")
  renderChat()
  renderStage()
 }
@@ -228,8 +221,8 @@ function projectDialog(copy=false,send=false) {
  }
 }
 async function submitText(text,unlock,fresh) {
- const mode=s.engine==="codex"?{model:s.model||undefined,effort:s.effort||undefined}:{}
- const data=await api("wish",{project:fresh||s.project,revision:fresh?0:rev(),text,engine:s.engine,unlock:fresh?[]:unlock,...mode})
+ const data=await api("wish",{project:fresh||s.project,revision:fresh?0:rev(),text,engine:"codex",unlock:fresh?[]:unlock,
+   model:s.model||undefined,effort:s.effort||undefined})
  if(fresh&&data.saved){
    resetProject()
    Object.assign(s,{project:fresh,demo:"",head:0})
@@ -256,7 +249,8 @@ async function showProjects() {
  show("项目库",`<div class="row">${button("new","plus","新建项目","primary")}${s.demo?button("fork","branch","复制当前示例"):""}</div>
    <h3>我的项目</h3>${projects.length?projects.map(p=>menu("project","folder",p.project,"V"+p.revision+" · "+(p.title||"需求待补充")+" · "+new Date(p.updatedAt).toLocaleDateString("zh-CN"),p.project)).join(""):'<p>还没有保存的项目。用一句话描述你的硬件想法，或从下方示例开始。</p>'}
    <h3>示例项目</h3>${Object.entries(demos).map(([key,title])=>menu("demo","board",title,
-    key==="dual"?"双测点 · 100 块 · 保留指示灯":key==="single"?"单测点 · 100 块":"自由选型 · 10 块",key)).join("")}`)
+    ({atelier:"双测点 · 串口和指示灯 · 可生成完整工程",archive:"单测点 · 串口 · 可生成完整工程",
+      dual:"双测点 · 100 块 · 保留指示灯位置",single:"单测点 · 100 块",auto:"自由选型 · 10 块"})[key],key)).join("")}`)
 }
 async function history() {
  const end=s.head, start=Math.max(1,end-29)
@@ -350,7 +344,8 @@ function exportsDialog() {
  const links=[["report.html","完整选型报告"],["review.csv","采购复核表"],["comparison.csv","全部方案对比"],["changes.csv","改版价差"],["quote-used.json","本次核价数据"],["quote-template.json","空白报价模板"],["selection.json","全部选型数据"]]
  show("导出文件",(s.run?menu("requirements","file","当前版本需求单","requirements.json"):"")+
    (s.result?menu("bill","list","当前方案 BOM","方案 "+(s.option+1)+" · CSV")+
-    menu("schematic","board","生成嘉立创原理图","使用系统库和桌面客户端复验 · 需要联网","official")+
+    menu("schematic","board","生成完整工程","嘉立创原理图、双层布线、仿真波形和外壳 STL · 需要联网","engineering")+
+    menu("schematic","file","生成嘉立创原理图","使用系统库和桌面客户端复验 · 需要联网","official")+
     menu("schematic","file","导出离线原理图草稿","逻辑符号 · 芯片与接口未绑定完整封装","draft")+
     links.filter(([file])=>files[file]).map(([file,title])=>`<a class="menu-item" href="${files[file]}" ${file==="report.html"?'target="_blank" rel="noreferrer"':"download"}>${i("file",18)}<span>${title}<small>${file}</small></span>${i(file==="report.html"?"link":"export",15)}</a>`).join("")+
     '<p class="muted">完整报告按原排序打开，含所有候选方案。账户报价仅供本地使用。</p>':
@@ -365,7 +360,7 @@ function transform() {
  document.querySelector(".zoom-value").textContent=s.zoom+"%"
  const exp=$("workspace").classList.contains("expanded")
  document.querySelector('[data-act="expand"]').innerHTML=i(exp?"shrink":"expand")
- document.querySelector('[data-act="labels"]').setAttribute("aria-pressed",String(s.labels))
+ document.querySelector('[data-act="labels"]')?.setAttribute("aria-pressed",String(s.labels))
  requestAnimationFrame(callouts)
 }
 function callouts() {
@@ -443,7 +438,7 @@ $("resize").onpointerdown=e=>drag(e,dx=>resize(e.clientX+dx-20))
 $("resize").onkeydown=e=>{if(["ArrowLeft","ArrowRight"].includes(e.key))resize($("feed").clientWidth+(e.key==="ArrowLeft"?-18:18))}
 $("resize").ondblclick=()=>{$("workspace").style.removeProperty("--chat");localStorage.removeItem("wb.width")}
 new ResizeObserver(callouts).observe(scene)
-const submit=()=>task(s.engine==="codex"?"Codex 正在分析需求…":"正在分析需求…",async()=>{
+const submit=()=>task("Codex 正在结合对话更新设计…",async()=>{
  const text=input.value.trim()
  if(s.run||!s.project) {
   const result=await api("route",{demo:s.demo,project:s.project,revision:rev(),text})
@@ -463,6 +458,10 @@ const actions={
  new:()=>{modal.close();resetProject();Object.assign(s,{project:"",demo:"",head:0,run:null});localStorage.removeItem("wb.last");render();input.focus()},fork:()=>projectDialog(true),
  locks:showLocks,
  engine:agentSettings,
+ reanalyze:()=>task("Codex 正在重新核对已回答的问题…",async()=>{
+   const draft=input.value
+   try{await submitText("重新分析已保存的回答，按最新要求更新设计。",[])}finally{input.value=draft}
+ }),
  module:value=>{
   const m=s.run.brief.plan.modules[value]
   show(m.label,'<h3>'+h(m.mpn||"器件待选")+'</h3><p>'+h(m.note)+'</p><p class="muted">'+[m.code,m.brand,m.package].filter(Boolean).map(h).join(" · ")+'</p><div class="end">'+button("tab","list","查看候选器件","primary",'data-value="bom"')+'</div>')
@@ -472,10 +471,11 @@ const actions={
    renderStage()
  }),
  help:()=>show("愿板使用指南",`
-   <h3>从一句想法开始</h3><p>用自己的话描述产品，按 Enter 发送，Shift + Enter 换行。愿板会自动保存。继续输入可以改版，需要改变锁定项时先在「约束」里解锁。点击「本地分析」可切换到 Codex，选择模型与思考深度。</p>
+   <h3>从一句想法开始</h3><p>用自己的话描述产品，按 Enter 发送，Shift + Enter 换行。点击输入框下方的模型名可以选择模型与思考深度。项目保存在本机，发送后将由 Codex 结合近期对话分析。</p>
    <h3>查看元件和报价</h3><p>使用滚轮缩放电路板，拖动画布平移。点击元件可查看型号、封装和规格书。在“选型设置”中切换偏好和备料比例，或通过“更新报价”查询商城、读取复核表。</p>
-   <h3>工作范围</h3><p>一句话开始新设计。预览为功能示意，其他品类可核对模块和候选器件。已支持 5 V Type-C 单、双测点空气温湿度板的整板元件估算和原理图草稿，可在导出菜单生成工程。估算不含 PCB、贴片、运费。默认离线，只有选择联网功能才会请求外部服务。</p>
-   <p class="muted">项目保存在 WishBoard 的 runs/wishes 目录，报告保存在 runs/parts 目录。</p>`),
+   <h3>生成可编辑工程</h3><p>从项目库打开「刺绣工坊丝线柜」或「文物运输箱」，点「导出 → 生成完整工程」。完成后可在画布查看顶底层、外壳、仿真和原理图。</p>
+   <h3>工作范围</h3><p>当前完整工程适用于 STM32F030F4P6、SHT3x-DIS、Type-C 5 V 的无安装孔双层空气温湿度板。其他品类可核对模块和候选器件。估算不含 PCB、贴片和运费。默认用本地价格快照。</p>
+   <p class="muted">需求在 runs/wishes，报价在 runs/parts，工程在 runs/schematics。刷新前请先下载要保留的工程。</p>`),
  tab:key=>{modal.close();changeTab(key)},spec:()=>changeTab("spec"),cost:()=>changeTab("cost"),
  compare,choose:value=>{
   s.option=Number(value);modal.close();render();toast("已切换至方案 "+(s.option+1))
@@ -486,6 +486,7 @@ const actions={
  },
  settings:()=>settings(false),prices:()=>settings(true),
  iso:()=>{s.view="iso";resetView();renderStage()},top:()=>{s.view="top";resetView();renderStage()},
+ artifact:value=>{s.view=value;resetView();renderStage()},
  fit:()=>{resetView();transform()},
  plus:()=>changeZoom(10),minus:()=>changeZoom(-10),
  labels:()=>{s.labels=!s.labels;document.querySelector(".design-svg")?.classList.toggle("quiet",!s.labels);transform()},
@@ -494,15 +495,32 @@ const actions={
  quick:value=>{input.value=value;input.focus();const m=value.match(/\d+/);if(m)input.setSelectionRange(m.index,m.index+m[0].length)},
  retry:()=>{input.value=s.blocked.text;input.focus()},
  exports:exportsDialog,
- schematic:value=>task(value==="official"?"正在查询系统库、生成原理图并复验，约需一至三分钟…":"正在生成离线草稿并校验网表…",async()=>{
-   const {info,url}=await api("schematic",{selection:s.result.files["selection.json"],index:s.option,official:value==="official"})
-   show("原理图已生成",`<p>方案 ${s.option+1} · ${info.parts} 个元件 · ${info.nets} 个网络 · ${info.wires} 段引线</p>
+ schematic:value=>task(value==="engineering"?"正在生成双层板、仿真和样壳，随后将用嘉立创客户端复验…":value==="official"?"正在查询系统库、生成原理图并复验，约需一至三分钟…":"正在生成离线草稿并校验网表…",async()=>{
+   const {info,url,png,pdf,top,bottom,assembly,wave}=await api("schematic",{selection:s.result.files["selection.json"],index:s.option,official:value!=="draft",engineering:value==="engineering"})
+   const eng=info.engineering
+   if(eng){
+     s.result.views??={}
+     s.result.views[s.option]={layer1:top,layer2:bottom,assembly,wave,schematic:png,url}
+     s.view="layer1"
+     resetView()
+     changeTab("preview")
+   }
+   const view=(link,label)=>`<a href="${h(link)}" target="_blank" rel="noopener"><img src="${h(link)}" alt="${label}"><span>${label} ↗</span></a>`
+   show(eng?"工程已生成":"原理图已生成",`<p>方案 ${s.option+1} · ${info.parts} 个元件 · ${info.nets} 个网络 · ${info.wires} 段引线</p>
+    ${eng?`<div class="eng-gallery">${view(top,"顶层走线")}${view(bottom,"底层走线 · 顶视")}${view(assembly,"外壳分解示意")}${view(wave,"等效仿真波形")}</div>
+    <p class="green">PCB 原生 DRC 通过 · ${eng.traces} 段走线 · ${eng.vias} 个过孔 · ${eng.rats} 条飞线</p>
+    <p>布线检查 ${eng.warnings} 个警告，焊盘检查 ${eng.padWarnings} 个警告。制板文件${eng.gerber?.verified?"已逐段核对走线和线宽，并核对过孔、位号和飞针网络":"未完成比对，未收入下载包"}。</p>
+    <p>底层地铜已回读。USB-C 长圆槽按实际方向复算的最小环宽为 ${eng.copper.slotMinMil} mil，保留圆孔算法的警告供复核。</p>
+    <p>100 kHz 上升时间 · ${eng.simulation.lines.map(l=>l.net+" "+l.worstNs.toFixed(1)+" ns").join(" / ")} · 估算最低电压 ${eng.simulation.worstV.toFixed(3)} V</p>
+    <p class="muted">${h(eng.simulation.scope)}</p>
+    <p>试装样壳 ${eng.enclosure.sizeMm.join(" × ")} mm · 底座和上盖网格已闭合</p>`:""}
     <p class="green">离线网表比对通过，ERC 有 ${info.ercErrors} 个错误，${info.ercWarnings} 个警告。</p>
     ${info.nativeVerified?'<p>嘉立创复验通过，已比对 '+info.readback.pins+' 个引脚连接。</p>':""}
+    ${png?'<a href="'+h(png)+'" target="_blank" rel="noopener"><img class="sheet-export" src="'+h(png)+'" alt="点击查看高清原理图"></a>':""}
     <p>${info.drawing?"图面规范检查　"+info.drawing.errors+" 个错误，"+info.drawing.warnings+" 个警告":"图面规范检查未运行"}</p>
     <p class="muted">未验证　${info.pending.map(h).join("、")}</p>
-    <p>请完整解压，保留 sch 文件夹，再打开 WishBoard-M4.eprj3。</p><p class="muted">${h(info.scope)}</p>
-    <div class="end"><a href="${h(url)}" download>${i("export")} 下载工程与检查摘要</a></div>`)
+    <p>请完整解压，保留工程目录结构，再打开 WishBoard-M4.eprj3。</p><p class="muted">${h(info.scope)}</p>
+    <div class="end">${pdf?'<a href="'+h(pdf)+'" target="_blank" rel="noopener">打开原理图 PDF</a>':""}<a href="${h(url)}" download>${i("export")} 下载工程与检查摘要</a></div>`,!!png)
  }),
  bill:()=>download("WishBoard-V"+rev()+"-"+(s.option+1)+"-BOM.csv",s.result.bills[s.option]),
  requirements:()=>download("requirements.json",JSON.stringify(s.run,null,2))
@@ -553,10 +571,13 @@ document.querySelectorAll("[data-ico]").forEach(el=>el.outerHTML=i(el.dataset.ic
 if(Number(localStorage.getItem("wb.width")))resize(Number(localStorage.getItem("wb.width")))
 task("正在打开工作台…",async()=>{
  Object.assign(s,await api("setup"))
+ const first=s.models[0]
+ if(first)Object.assign(s,{model:first.id,effort:first.efforts.includes("medium")?"medium":first.preferred})
  try {
    const pref=JSON.parse(localStorage.getItem("wb.agent"))
-   if(pref?.engine==="codex"&&(!pref.model||!s.models.length||s.models.some(m=>m.id===pref.model)))
-     Object.assign(s,{engine:"codex",model:pref.model,effort:pref.effort})
+   const chosen=s.models.find(m=>m.id===pref?.model)
+   if(pref?.engine==="codex"&&(!pref.model||!s.models.length||chosen))
+     Object.assign(s,{model:pref.model,effort:pref.model&&(!chosen||chosen.efforts.includes(pref.effort))?pref.effort:""})
  }catch{}
  const lastProject=localStorage.getItem("wb.last")
  if(lastProject)try {await openProject(JSON.parse(lastProject));return}catch{toast("最近的项目不可用，已打开新设计。")}

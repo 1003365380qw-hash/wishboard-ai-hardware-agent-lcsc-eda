@@ -90,7 +90,7 @@ export async function partsCommand(args:string[]) {
 // CLI 和工作台都传入已选择的需求版本，复核表和报价只传内容。
 type Inputs={
   demo?:string, live?:boolean, agent?:boolean, log?:(message:string)=>void,
-  quote?:unknown, review?:string,
+  quote?:unknown, review?:string,baseline?:Run,
 };
 export async function runParts(run:Run,settings:Settings,inputs:Inputs) {
   const {demo,live,agent,log}=inputs;
@@ -101,7 +101,7 @@ export async function runParts(run:Run,settings:Settings,inputs:Inputs) {
   let catalog:Catalog=cached;
   let report=select(run,catalog,cfg);
   const {project,revision}=run.state;
-  const prior=revision<=1?undefined:demo?example(demo,revision-1):readRevision(project,revision-1)?.run;
+  const prior=revision<=1?undefined:demo?example(demo,revision-1):inputs.baseline??readRevision(project,revision-1)?.run;
   let baseline;
   if(prior && prior.brief.status==="ready_for_review" && prior.state.fields.batch===report.batch) {
     try { baseline=select(prior,catalog,cfg); }

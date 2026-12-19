@@ -48,7 +48,8 @@ export function generate(dir:string,design:Diagram,spec:BoardSpec,layout:Layout,
  progress?.("按铜线长度和过孔复算",{kind:"simulation",report:sim.report,wave:sim.wave});
  const shell=enclosure(layout,spec);
  const assembly=exploded(layout,shell);
- progress?.("生成底座与上盖",{kind:"shell",assembly,metrics:shell.metrics});
+ progress?.("生成底座与上盖",{kind:"shell",assembly,metrics:shell.metrics,
+   tray:shell.tray.faces.map(f=>f.points.flat()),lid:shell.cover.faces.map(f=>f.points.flat())});
  const files:Record<string,string|Buffer>={
    "top.svg":copper(layout,footprints,1),"bottom.svg":copper(layout,footprints,2),"assembly.svg":assembly,
    "waveforms.svg":sim.svg,"waveforms.csv":sim.csv,"bus.cir":sim.spice,"simulation.json":JSON.stringify(sim.report,null,2),

@@ -50,6 +50,16 @@ test("从示例直接许愿自动新建，后续修改沿用水杯且不会偷�
  assert.equal(startsProduct(second.state,"给直播间做个一键切场景的 USB 快捷键"),true);
  assert.equal(startsProduct(origin.state,"增加一个测点"),false);
 });
+test("多项回答中的称重功能和试做数量不能将鱼缸对话切换到电子秤",()=>{
+ const prior={...emptyState("鱼缸"),revision:1,fields:{product:"鱼缸自动喂食器"}};
+ const message="定時餵食，機身按鍵控制，每餐稱重出料。淡水魚缸，缸邊固定，插電。屏幕顯示水溫和溶氧，過低暫停投餌並報警，先做一台。";
+ for(const answer of [message,"淡水魚缸，用稱重出料","我想用稱重，每餐獨立設置，先做一台。","1.淡水 2.屏幕 3.按键 4.称重 5.先做1个"])
+   assert.equal(startsProduct(prior,answer,true),false);
+ assert.equal(startsProduct(prior,"另外做一个厨房电子秤",true),true);
+ const {state,brief}=analyze(prior,message,{facts:[],issues:[],advice:{summary:"保留投喂功能",question:"",blocks:["motor","scale"],shape:"wide"}});
+ assert.equal(state.fields.product,prior.fields.product);
+ assert.notEqual(brief.status,"blocked");
+});
 test("模型输入有边界，建议与确定的需求分开记录",()=>{
  assert.throws(()=>agentArgs({model:"-c invalid"}));
  assert.throws(()=>agentArgs({effort:"high"}));

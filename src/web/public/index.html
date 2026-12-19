@@ -7,6 +7,8 @@
   <link rel="icon" href="/mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/studio.css">
+  <link rel="stylesheet" href="/conversation.css">
+  <link rel="stylesheet" href="/product.css">
   <script type="module" src="/app.js"></script>
 </head>
 <body class="welcome">
@@ -17,6 +19,7 @@
   <span id="kind" class="badge">示例</span>
   <div class="grow"></div>
   <span class="local" id="status"><i></i>Codex 设计对话</span>
+  <button id="quota" class="bare" data-act="quota" title="Codex 剩余额度">额度读取中</button>
   <button id="mode" class="bare" data-act="mode" title="工作模式与任务记录"></button>
   <button id="files" class="bare" data-act="files" title="打开本机项目文件夹（Ctrl + Shift + O）" hidden><i data-ico="layers"></i><span>项目文件</span></button>
   <button data-act="projects" class="bare" title="项目库" aria-label="项目库"><i data-ico="folder"></i><span>项目库</span></button>
@@ -31,7 +34,15 @@
       <h2><i data-ico="chat" data-size="20"></i>设计对话</h2>
       <button id="history" class="bare muted" data-act="history"></button>
     </div>
-    <div id="feed" tabindex="0" aria-label="设计对话记录"></div>
+    <div id="feed" tabindex="0" aria-label="设计对话记录">
+      <div id="messages"></div>
+      <div id="pending" class="request" hidden></div>
+      <section id="taskPanel" hidden aria-label="Agent 任务进度">
+        <header><i class="spin"></i><strong id="taskTitle">WishBoard</strong><time id="elapsed"></time></header>
+        <span id="steps" aria-live="polite"></span>
+      </section>
+      <div id="chatError" role="alert" hidden></div>
+    </div>
     <div class="welcome-title">
       <img src="/mark.svg" alt="" width="64" height="54">
       <h2>你想做一件什么产品？</h2>
@@ -61,10 +72,6 @@
 <dialog id="modal" aria-labelledby="modalTitle"></dialog>
 <div id="toast" hidden role="status"></div>
 <div id="busy" hidden role="status"></div>
-<section id="taskPanel" hidden aria-label="Agent 任务进度">
-  <header><i data-ico="spark"></i><strong id="taskTitle">工程 Agent</strong><time id="elapsed"></time></header>
-  <ol id="steps" aria-live="polite"></ol>
-</section>
 <noscript>请启用 JavaScript 以使用愿板工作台。</noscript>
 </body>
 </html>

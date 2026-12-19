@@ -1,6 +1,7 @@
 import {icon as i} from "./icons.js"
 import {h,button,square,preview} from "./views.js"
 import {sheet,plots,pcb} from "./drawings.js"
+import {productPage} from "./product.js"
 
 const stages=[["concept","概念"],["schematic","原理图"],["sim","仿真"],["pcb","PCB 布线"],["shell","外壳"],["check","复验"]]
 export const flowAt=s=>s.result?.flows?.[s.option]
@@ -101,12 +102,14 @@ export function sequence(kind,refresh){
  return f
 }
 
-export function stageBar(flow){
- const active=viewOf(flow),short=flow&&flow.kind!=="engineering"
- return '<nav class="process-rail" aria-label="工程阶段">'+stages.filter(([key])=>!short||["concept","schematic","check"].includes(key)).map(([key,label],j)=>{
-   const current=key===active,enabled=key==="concept"||flow?.seen.has(key)
-   const visited=enabled&&!current&&!flow?.failure
-   return (j?'<em></em>':"")+'<button data-act="phase" data-value="'+key+'" class="bare" aria-pressed="'+current+'" '+(enabled?"":'disabled title="完成对应工程步骤后可查看"')+'><b>'+(visited?i("check",14):String(j+1))+'</b>'+label+'</button>'
+export function stageBar(flow,product=false){
+ const active=product?"product":viewOf(flow),short=flow&&flow.kind!=="engineering"
+ const order=stages.filter(([key])=>!short||["concept","schematic","check"].includes(key))
+ order.push(["product","3D 成品"])
+ return '<nav class="process-rail" aria-label="工程阶段">'+order.map(([key,label],j)=>{
+   const current=key===active,enabled=key==="product"?!flow?.live:key==="concept"||flow?.seen.has(key)
+   const visited=enabled&&!current&&!flow?.failure&&(!product||!!flow)
+   return (j?'<em></em>':"")+'<button data-act="phase" data-value="'+key+'" class="bare" aria-pressed="'+current+'" '+(enabled?"":'disabled title="完成对应工程步骤后可查看"')+'><b>'+(key==="product"?i("cube",14):visited?i("check",14):String(j+1))+'</b>'+label+'</button>'
  }).join("")+"</nav>"
 }
 function verification(f){
@@ -187,6 +190,7 @@ function inspector(f){
 }
 export function studio(s){
  const f=flowAt(s)
+ if(s.product)return stageBar(f,true)+productPage(s,f)
  if(!f||viewOf(f)==="concept")return stageBar(f)+preview(s)+(f?.live&&f.pin?'<div class="resume-live">'+button("follow","arrow","跟随工程进度","primary")+'</div>':"")
  return stageBar(f)+player(f)+inspector(f)
 }

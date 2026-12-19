@@ -78,6 +78,8 @@ internal sealed partial class Workstation
             await view.ExecuteScriptAsync("document.querySelector('[data-act=demo][data-value=atelier]').click()");
             await Expect("document.querySelector('#nextAction [data-value=engineering]') && document.getElementById('boardwrap') && !document.getElementById('workspace').inert","project and engineering action",16000);
             await Screenshot("workspace");
+            await CheckProduct("product");
+            await view.ExecuteScriptAsync("document.querySelector('[data-act=phase][data-value=concept]').click()");
             await Expect("document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight","window fit");
             if (Environment.GetCommandLineArgs().Contains("--engineering")) {
                 await view.ExecuteScriptAsync("document.querySelector('#nextAction [data-value=engineering]').click()");
@@ -97,6 +99,8 @@ internal sealed partial class Workstation
                 await Screenshot("checking");
                 await Expect("document.querySelector('.work-state a[download]') && !document.getElementById('workspace').classList.contains('building')","engineering result",420000);
                 await Screenshot("verified");
+                await CheckProduct("engineering-product");
+                await Expect("document.querySelector('.product-info').innerText.includes('STL')","actual lid and tray");
                 foreach (var stage in new string[]{"schematic","sim","pcb","shell","concept","check"}) {
                     await view.ExecuteScriptAsync("document.querySelector('[data-act=phase][data-value="+stage+"]').click()");
                     await Expect("document.querySelector('[data-act=phase][aria-pressed=true][data-value="+stage+"]')","review "+stage);
@@ -135,16 +139,31 @@ internal sealed partial class Workstation
         } catch (Exception ex) { FinishSmoke(ex.Message,false); }
     }
 
+    async Task CheckProduct(string name)
+    {
+        await view.ExecuteScriptAsync("document.querySelector('[data-act=phase][data-value=product]').click()");
+        await Expect("document.querySelector('#productStage[data-ready=true] canvas')",name,20000);
+        await Screenshot(name);
+        await view.ExecuteScriptAsync("document.querySelector('[data-act=orbit][data-value=explode]').click()");
+        await Expect("document.querySelector('[data-value=explode][aria-pressed=true]')","exploded view");
+        await Task.Delay(750);
+        await Screenshot(name+"-parts");
+    }
+
     async Task FinishTest()
     {
         await view.ExecuteScriptAsync("document.getElementById('modal').close();document.querySelector('[data-act=new]').click()");
         await Expect("document.body.classList.contains('welcome') && !document.getElementById('modal').open","new project");
         if (Environment.GetCommandLineArgs().Contains("--live-agent")) {
             await view.ExecuteScriptAsync("document.getElementById('text').value='帮我给摄影棚做个倒计时提醒器。USB-C 5V 供电，用三色灯提示剩余时间，不要蜂鸣器，首批 20 块。';document.getElementById('wish').requestSubmit()");
-            await Expect("!document.getElementById('taskPanel').hidden","agent started");
-            await Expect("!document.getElementById('workspace').inert","agent responded",250000);
-            await Expect("document.getElementById('kind').textContent==='V1' && !document.getElementById('modal').open && document.getElementById('feed').textContent.includes('摄影棚')","agent project");
+            await Expect("document.querySelector('#feed #taskPanel:not([hidden])') && !document.getElementById('workspace').inert","inline progress");
+            await Screenshot("in-chat");
+            await Expect("document.getElementById('taskPanel').hidden","agent responded",200000);
+            await Expect("document.getElementById('kind').textContent==='需求草稿' && !document.getElementById('modal').open && document.getElementById('messages').textContent.includes('摄影棚') && document.querySelector('#history:disabled')","unversioned draft");
             await Screenshot("agent");
+            await view.ExecuteScriptAsync("document.querySelector('[data-act=confirm]').click()");
+            await Expect("document.getElementById('kind').textContent==='V1' && document.querySelector('.design-mark')","confirmed proposal");
+            await Screenshot("proposal");
             await view.ExecuteScriptAsync("document.querySelector('[data-act=new]').click()");
         }
         FinishSmoke("PASS",true);

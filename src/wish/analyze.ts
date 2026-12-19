@@ -124,7 +124,7 @@ export function analyze(prior:State, text:string, model?:Extraction, unlock:Fiel
   const inputs=new Map<Field, (Fact & {engine:Brief["engine"]})[]>();
   const proposed=prior.revision+1;
   const simplified=simplify(text);
-  if(startsProduct(prior,text)){
+  if(startsProduct(prior,text,!!model?.advice)){
     conflicts.add("识别到不同产品，已保留当前项目。请新建项目后发送这条需求。");
   }
   for (const key of unlock) {

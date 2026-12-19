@@ -9,6 +9,31 @@ const dir=new URL("../src/web/public/",import.meta.url);
 const {boardSvg}=await import(new URL("board.js",dir).href);
 const view=await import(new URL("views.js",dir).href);
 
+test("历史对话逐条显示，转义用户及模型文本，保留完整问题和版本分界",()=>{
+ const chat=Array.from({length:22},(_,j)=>({user:"问题"+j,reply:"答复 <script>",questions:["供电？","安装？","批量？"]}));
+ const markup=view.transcript([...chat,{version:1,reply:"计时器"}]);
+ assert.equal(markup.match(/class="request"/g)?.length,22);
+ assert.equal(markup.match(/class="design-mark"/g)?.length,1);
+ assert.match(markup,/问题0.*问题21.*批量？.*V1/);
+ assert.doesNotMatch(markup,/<script>|查看之前/);
+});
+
+test("3D 成品根据当前产品、功能与工程网格选择不同结构",async()=>{
+ const {productSpec}=await import(new URL("product.js",dir).href);
+ const product=(product:string,keys:string[])=>({state:{fields:{product}},brief:{plan:{modules:keys.map(key=>({key}))}}});
+ const feeder=productSpec(product("鱼缸喂食器",["probe","motor","display","button","scale"]));
+ assert.equal(feeder.kind,"feeder");
+ assert.ok(feeder.parts.includes("水温探头")&&feeder.parts.includes("称重出料机构"));
+ assert.equal(productSpec(product("溶氧投餌機",["motor"])).oxygen,true);
+ assert.equal(productSpec(product("智能水杯",["display"])).kind,"cup");
+ assert.equal(productSpec(product("植物浇水器",["drive"])).kind,"plant");
+ assert.equal(productSpec(product("闹钟",["clock"])).kind,"clock");
+ const shell={tray:[[]],lid:[[]],metrics:{sizeMm:[69,40,16.5]}};
+ const result=productSpec(example("atelier"),{shell});
+ assert.equal(result.kind,"engineering");
+ assert.deepEqual(result.dimensions,[69,40,16.5]);
+});
+
 test("更换模型后仅保留该模型支持的思考深度，默认模型不发深度",async()=>{
  const {choosePreference}=await import(new URL("model-menu.js",dir).href);
  const s={models:[{id:"X",efforts:["low","medium","high"],preferred:"medium"},

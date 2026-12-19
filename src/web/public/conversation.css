@@ -1,0 +1,40 @@
+/* Keep all turn feedback and recoverable errors in the same scroll context. */
+#taskPanel {padding:3px 0 5px;color:var(--muted);font-size:13px}
+#taskPanel header {display:flex;align-items:center;gap:9px;color:#245147;font-size:14px}
+#taskPanel time {font-size:12px;color:var(--muted);margin-left:4px}
+#steps {display:block;padding:4px 0 0 23px}
+#messages:not(:empty)+#pending {margin-top:22px}
+#chatError {font-size:13px;color:#984a24;line-height:1.65;padding:10px 0}
+.welcome #feed:has(#taskPanel:not([hidden]),#chatError:not([hidden])) {display:block;width:100%;flex:none;max-height:40vh;padding:15px 6px 20px}
+.welcome #feed:has(#taskPanel:not([hidden]),#chatError:not([hidden]))+.welcome-title {display:none}
+#feed:has(#taskPanel:not([hidden]))~.compose #nextAction {display:none}
+#feed:has(#taskPanel:not([hidden]))~.compose #quick {display:none}
+.welcome #workspace:has(#taskPanel:not([hidden])) #recent {display:none}
+#messages .answer p {white-space:pre-line}
+#messages .answer h3 {font-size:15px;margin-bottom:8px}
+#messages .answer+.request {margin-top:26px}
+#messages .next-q {font-weight:500}
+#messages .questions {padding-left:1.55em;margin:.7em 0 .4em}
+#messages .questions li+li {margin-top:6px}
+#messages .questions li::marker {color:var(--accent);font-weight:600}
+#messages .design-mark {border-top:1px solid var(--line);display:flex;align-items:center;gap:8px;color:#52635f;font-size:13px;padding-top:17px;margin:22px 0 14px}
+#messages .design-mark b {color:var(--accent)}
+.design-mark+.request,#messages p+.request {margin-top:16px}
+.conversation-links {display:flex;gap:20px;margin-top:9px}
+#quota {font-size:12px;padding:0 8px;color:#46625a;font-weight:500}
+#projectName {min-width:0}
+#projectName span {min-width:0;white-space:nowrap}
+#projectName svg,#kind,#quota {flex-shrink:0}
+#quotaDetails section {padding:14px 0;border-bottom:1px solid var(--line);margin-bottom:13px}
+#quotaDetails meter {display:block;width:100%;height:15px;margin:7px 0}
+#quotaDetails meter::-webkit-meter-optimum-value {background:#007c65}
+#quotaDetails small {color:var(--muted);font-size:13px}
+#locks:disabled {display:none}
+#send {flex-shrink:0}
+#send:disabled {cursor:default;opacity:.52}
+#engine {min-width:0}
+#engine>span {text-overflow:ellipsis;overflow:hidden}
+#nextAction button[data-act=confirm] {color:white;background:var(--accent);padding:6px 10px;border-radius:7px}
+#nextAction button[data-act=confirm]:hover {background:#075847}
+@media(max-width:1550px){.topbar #status {display:none}}
+@media(max-width:1280px){.topbar {gap:6px;padding:0 13px}.topbar #quota {font-size:11px;padding:0 4px}.topbar #files span {display:none}}

@@ -27,6 +27,15 @@ export const square=(act,ico,title)=>`<button type="button" data-act="${act}" cl
 const tag=label=>'<span class="badge">'+h(label)+'</span>'
 const assistant=content=>`<div class="answer"><h3><img src="/mark.svg" width="24" alt="">WishBoard</h3>${content}</div>`
 const user=text=>'<div class="request">'+h(text)+'</div>'
+export function transcript(chat){
+ return chat.map(t=>{
+   if(t.version)return '<div class="design-mark">'+i("branch",15)+'<b>V'+h(t.version)+'</b> 已生成方案 · '+h(t.reply)+'</div>'
+   const q=t.questions||[]
+   const questions=q.length>1?'<ol class="questions">'+q.slice(0,5).map(t=>'<li>'+h(t)+'</li>').join("")+'</ol>':
+     q.length?'<p class="next-q">'+h(q[0])+'</p>':""
+   return user(t.user)+assistant('<p>'+h(t.reply)+'</p>'+questions)
+ }).join("")
+}
 const hint=(t,icon="alert")=>'<div class="hint">'+i(icon,16)+'<div>'+t+'</div></div>'
 const inStock=r=>r.offer.stock==null?({sufficient:"充足 · 数量待核",in_stock:"有货 · 数量待核"}[r.offer.stockStatus]||"数量待核"):r.stock==="short"?"缺 "+qty(r.buy-r.offer.stock)+" 件":qty(r.offer.stock)+" 件"
 const field=(k,value,icon,lock)=>`<div class="fact">${i(icon,16)}<span>${k}</span><strong>${value}</strong>${lock?i("lock",13):""}</div>`
@@ -67,13 +76,20 @@ export function feed(s) {
   content+=list(b.suggestions)
   if(s.problem)content+=hint(h(s.problem))
  }
- if(b.advice&&!b.plan){
+ if(b.advice&&!b.plan&&!s.chat?.length){
    const question=b.advice.question&&!c?'<p class="next-q">'+h(b.advice.question)+'</p>':""
    content='<p>'+h(b.advice.summary)+'</p>'+question+(c?content:button("spec","file","查看需求与待确认项","plain-link")+list(b.suggestions)+(s.problem?hint(h(s.problem)):""))
  }
  const updated=!demo&&!b.restored&&!b.advice&&b.revision>1?'<p class="edits">'+b.changes.map(t=>h(labels[t.key])+"　"+(t.before!=null?fmt(t.key,t.before)+" → ":"")+fmt(t.key,t.after)).join("<br>")+'</p>':""
- const prev=!demo&&b.revision>1?button("history","history","查看之前的 "+(b.revision-1)+" 个版本","earlier bare"):""
- return prev+user(text)+assistant(updated+content)+(blocked?user(blocked.text)+assistant('<p><b>本次修改未保存</b></p>'+list(blocked.conflicts)+list(blocked.suggestions)+button("retry","edit","修改后重试","plain-link")):"")
+ let result=user(text)+assistant(updated+content)
+ if(s.chat?.length){
+   result=transcript(s.chat)
+   if(c&&!s.draft&&s.chat.at(-1).version) result+=assistant(content)
+   else if(b.plan&&!s.draft&&s.chat.at(-1).version)result+='<p>已整理 '+b.plan.modules.length+' 个候选模块。可在右侧查看结构和成品外观。</p>'
+   if(s.draft)result+='<div class="conversation-links">'+button("spec","file","查看需求","plain-link")+
+     (s.chat.at(-1)?.questions?.length>1?button("batch","edit","一起回答","plain-link"):"")+'</div>'
+ }
+ return result+(blocked?user(blocked.text)+assistant('<p><b>本次修改未保存</b></p>'+list(blocked.conflicts)+list(blocked.suggestions)+button("retry","edit","修改后重试","plain-link")):"")
 }
 
 function suggestions(f){
@@ -107,7 +123,7 @@ export function spec(s) {
   return rows?`<h3>${title}</h3><table class="fields"><tbody>${rows}</tbody></table>`:""
  }).join("")
  const form=!b.plan&&b.questions.length&&(s.demo||s.head===b.revision)?suggestions(fields):""
- return `<div class="scrollpage"><div class="row"><h2>需求清单 ${tag(version(b.revision))}</h2>${locks.length?button("locks","lock","管理约束","",s.demo||s.head===b.revision?"":"disabled"):""}</div>
+ return `<div class="scrollpage"><div class="row"><h2>需求清单 ${tag(s.draft?"草稿":version(b.revision))}</h2>${locks.length?button("locks","lock","管理约束","",s.readOnly?"disabled":""):""}</div>
  ${form||(b.questions.length?hint("还需要补充"+list(b.questions)):"")}${s.problem?hint(h(s.problem)):""}
    ${b.advice?.decisions?.length?"<h3>已确认的设计要求</h3>"+list(b.advice.decisions):""}
    ${sections}

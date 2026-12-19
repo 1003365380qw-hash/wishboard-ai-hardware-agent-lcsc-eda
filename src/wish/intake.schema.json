@@ -9,10 +9,10 @@
   "properties": {
     "advice": {
       "type":"object","additionalProperties":false,
-      "required":["summary","question","blocks","shape","decisions"],
+      "required":["summary","questions","blocks","shape","decisions"],
       "properties":{
         "summary":{"type":"string"},
-        "question":{"type":"string"},
+        "questions":{"type":"array","items":{"type":"string"}},
         "decisions":{"type":"array","items":{"type":"string"}},
         "blocks":{"type":"array","items":{"type":"string"}},
         "shape":{"type":"string","enum":["disc","square","wide","long"]}

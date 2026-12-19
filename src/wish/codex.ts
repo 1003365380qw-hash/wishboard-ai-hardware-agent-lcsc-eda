@@ -46,9 +46,10 @@ export function modelPrompt(text:string, prior:State, history:Turn[]=[]) {
     "history 是同一项目按顺序保存的对话，user 是用户原话，reply 和 questions 是当时的建议和提问，不代表用户同意。existing 可能漏记旧答案。结合上下文理解 request 里的短回答、指代、补充或否定。先用一句话回应这次修改并说明它对方案的影响。不要重复用户已回答的问题。非锁定项如有冲突以最新用户回答为准。",
     "拒绝一种实现方式并不代表放弃功能。保留功能目标，移除拒绝的器件和依赖它的设计，说明替代方案的局限。blocks 是当前完整方案的功能块列表，必须排除用户已经否决的模块，不能把设想中的替代方案当成用户已确认的要求。明确排除或确认的选择即使是一句简短回答也要存入 features。",
     "advice.decisions 是至今仍有效的设计决策，最多 12 条，每条必须是 request、history.user 或上轮 decisions 内连续的原文短句，照抄原文简繁及标点，不含建议和提问。优先保留具体选择、排除项及限制，去掉相互重复或已被修改的旧回答。不把复核请求当成新功能。不要把已保存的数量调整再做一遍。",
-    "分开写已确认的 facts 与讨论建议 advice。advice.summary 用对话直接回答用户，针对实际场景给出一个具体的可行构想和一个权衡点，120字内。避免问候和空话，不要编造价格、料号或声称已完成验证。advice.question 只追问一个当前最关键的未定问题，必要时给出例子，不重复已答信息，若无需提问用空串。不能用建议填充 facts。",
+    "分开写已确认的 facts 与讨论建议 advice。advice.summary 先直接回答用户本轮的问题。仅询问建议时不要修改需求，不把询问当作确认。不重复介绍产品。简短回答就简短确认，120字内，不要编造价格、料号或声称已验证。不能用建议填充 facts。",
+    "advice.questions 要让用户一次答完。首轮把影响方案的未定项合并为 3 至 5 个简短问题，每项可以给一两个备选。围绕实际使用方式、核心功能、结构安装与供电、预算和批量提问，已确定的直接跳过。需求充分就用空数组。后续不要再逐项追问参数，不要每回合衍生新的边界情况，只有真正影响方案的遗漏才追问。用户只是咨询时直接解答，问题数组留空。次要细节可标为待定。用户会在界面主动确认版本，勿要求回复‘确认’。",
     "根据本轮和之前已定的功能选择概念板外形 shape 与建议的功能块 blocks，最多 8 个，只填下列英文键。不要给只有名称的产品擅自确定具体功能。"+JSON.stringify(blockLabels),
-    "只提取本轮明确表达的需求，不推测、不补默认值、不重复旧值。产品可为任何硬件。数值缺失交给规则引擎处理，不要自行生成例行提问。不要把示例或之前另一件产品的功能套进来。只有产品名称时，不要猜它的功能。若用途不明确，只在 advice.question 用一句话问清使用场景。保留所有控制动作、执行机构、测量对象与使用环境。",
+    "只提取本轮明确表达的需求，不推测、不补默认值、不重复旧值。产品可为任何硬件。不要套用别的产品或示例。只有名称时，不要猜功能，先在 questions 中问清用途。保留所有控制动作、执行机构、测量对象与使用环境。",
     "每个事实标出 key、规范化 value（字符串）、evidence（本次用户原文中包含依据的连续短句，原样复制）。",
     JSON.stringify(labels),
     "product 是产品或用途，function 是要解决的事，features 包括特殊条件、否定或排除。三者用简洁中文。未指定芯片、型号、电压、总线或成本时绝不补全。outputs 为串口、OLED 等，多个用顿号。power 为 Type-C、锂电池等。bus 如共用一条 I2C 写 I2C，明确编号则写 I2C1。保留 SHT31-DIS 型号。",
@@ -58,6 +59,7 @@ export function modelPrompt(text:string, prior:State, history:Turn[]=[]) {
     "保留型号的完整订货后缀，指定的立创编号放到 requireParts，排除的型号或立创编号放到 excludeParts。每项单独一个事实。不要自行替换器件型号。",
     "保留原设计或锁定时，用多个 key=lock 的事实，每项 value 是一个需保留的字段英文名，例如 boardMm、connector、holes、mounting、indicator、traces、enclosure。不要输出解锁动作。沿用外壳不代表尺寸已知。",
     "仅遇到冲突、歧义、预算口径不清、无法表达的重要要求时在 issues 中写具体中文问题。不要给采购、制造或电气验证结论。",
+    history.length?"现在是后续对话。以整理本轮答案为主。不要再发问卷，questions 默认为空，只有缺失会阻断方案的条件才追问一项。不要自行决定未确认的细节。":"这是首轮沟通。请把最重要的几项一次问完。",
     JSON.stringify({existing:prior.fields,locks:prior.locks,history,request:text}),
   ].join("\n");
 }
@@ -87,14 +89,18 @@ export function decodeModel(raw:unknown, text:string):Extraction {
   const advice=(raw as {advice?:unknown}).advice;
   if(advice===undefined)return {facts:parsed,issues};
   if(!advice||typeof advice!=="object")throw Error("模型建议格式异常");
-  const {summary,question,shape,blocks,decisions}=advice as Record<string,unknown>;
+  const {summary,questions,shape,blocks,decisions}=advice as Record<string,unknown>;
+  if(questions!==undefined&&(!Array.isArray(questions)||questions.length>10||questions.some(q=>!clean(q,220))))
+    throw Error("模型问题格式异常，请重试");
+  const batch=Array.isArray(questions)?[...new Set<string>(questions)].slice(0,5):undefined;
+  const question=batch?batch[0]??"":(advice as Record<string,unknown>).question;
   if(decisions!==undefined&&(!Array.isArray(decisions)||decisions.length>20||decisions.some(d=>!clean(d,300))))
     throw Error("模型决策格式异常，请重试");
   if(!clean(summary,480)||(question!==""&&!clean(question,220))||
       typeof shape!=="string"||!["disc","square","wide","long"].includes(shape)||
       !Array.isArray(blocks)||blocks.length>16||blocks.some(k=>typeof k!=="string"))
     throw Error("模型方案格式异常，请重试");
-  return {facts:parsed,issues,advice:{summary,question,shape,blocks:blocks.filter(k=>Object.hasOwn(blockLabels,k)),
+  return {facts:parsed,issues,advice:{summary,question,...(batch?{questions:batch}:{}),shape,blocks:blocks.filter(k=>Object.hasOwn(blockLabels,k)),
     ...(Array.isArray(decisions)?{decisions}:{} )}};
 }
 

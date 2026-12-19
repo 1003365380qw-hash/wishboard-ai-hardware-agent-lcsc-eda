@@ -11,7 +11,8 @@ import type {Choice} from "../parts/types.ts";
 import type {BoardSpec} from "../engineering/layout.ts";
 import {placement} from "../engineering/layout.ts";
 import {defineSchematic} from "../schematic/design.ts";
-import {fork, parts, readApi, RequestError, wish,route,inquire} from "./api.ts";
+import {fork, parts, readApi, RequestError, wish,route,inquire,approve,answer} from "./api.ts";
+import {readQuota} from "./codex-client.ts";
 
 const host="127.0.0.1";
 const publicDir=fileURLToPath(new URL("./public/",import.meta.url));
@@ -98,6 +99,7 @@ function connection() {
 
 export function createServer() {
   let generating=false;
+  let quota:ReturnType<typeof readQuota>|undefined,checked=0;
   let job:{id:string,steps:string[]}|undefined;
   // 只记录本次启动后实际生成的报告。请求永远不能提供磁盘路径。
   const reports=new Map<string,{dir:string,name:string}>();
@@ -117,6 +119,12 @@ export function createServer() {
         if(assets.test(path)) return file(res,publicDir,path.slice(1));
         if(path==="/api/connection" && process.env.WISHBOARD_DESKTOP==="1")
           return sendJson(res,{codex:await connection()});
+        if(path==="/api/quota"){
+          if(!quota||Date.now()-checked>30000||url.searchParams.has("refresh")&&Date.now()-checked>2000){
+            checked=Date.now();quota=readQuota();
+          }
+          return sendJson(res,await quota);
+        }
         if(path==="/api/progress")
           return sendJson(res,{steps:job && job.id===url.searchParams.get("id") ? job.steps : []});
         if(path.startsWith("/api/files/")) {
@@ -134,6 +142,13 @@ export function createServer() {
       if(path==="/api/route") return sendJson(res,route(data));
       if(path==="/api/modules") return sendJson(res,await inquire(data));
       if(path==="/api/wish") return sendJson(res,await wish(data));
+      if(path==="/api/confirm")return sendJson(res,approve(data));
+      if(path==="/api/chat"){
+        if(!req.headers.accept?.includes("application/x-ndjson"))return sendJson(res,await answer(data));
+        res.writeHead(200,{"Content-Type":"application/x-ndjson; charset=utf-8"});
+        const result=await answer(data,stage=>res.write(JSON.stringify({stage})+"\n"));
+        return res.end(JSON.stringify({result})+"\n");
+      }
       if(path==="/api/fork") return sendJson(res,fork(data));
       if(path==="/api/schematic") {
         const selection=typeof data.selection==="string"?choices.get(data.selection):undefined;

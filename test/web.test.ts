@@ -11,6 +11,9 @@ import test, {type TestContext} from "node:test";
 import {createServer} from "../src/web/server.ts";
 import {available} from "../src/schematic/build.ts";
 import {bill} from "../src/parts/csv.ts";
+import {dialog,context,saveAnswer} from "../src/wish/dialog.ts";
+import {decodeModel} from "../src/wish/codex.ts";
+import {quotaSnapshot} from "../src/web/codex-client.ts";
 import quote from "../examples/parts/tiers-demo.json" with {type:"json"};
 
 async function workbench(t:TestContext) {
@@ -166,6 +169,84 @@ test("从空白项目开始，拦截冲突和过期提交，显式解锁后可�
   assert.deepEqual(readdirSync(join("runs","wishes",project)),["000001","000002"]);
 });
 
+test("多轮问答保存在草稿，确认才有 V1。仅咨询、并发确认和重复提交都不增加方案版本",async t=>{
+  const {json}=await workbench(t);
+  const project="喂鱼装置",path="/api/dialog?project="+encodeURIComponent(project);
+  const reply=(text:string,values:Record<string,string>,questions:string[]=[])=>{
+    const d=dialog(project);
+    const extraction=decodeModel({facts:Object.entries(values).map(([key,value])=>({key,value,evidence:text})),issues:[],
+      advice:{blocks:["motor","display","probe"],shape:"wide",summary:"记录本次要求。",questions,decisions:[text]}},text);
+    return saveAnswer(d,context(d,project).prior,text,[],extraction);
+  };
+  const qs=["如何投喂？","是否要显示？","如何供电？","如何固定？"];
+  reply("自动喂鱼并显示水温",{product:"鱼缸自动喂食器",function:"自动喂鱼并显示水温"},qs);
+  const a=await json(path);
+  assert.deepEqual(a.chat[0].questions,qs);
+  assert.equal(a.run.state.revision,0);
+  assert.equal(a.draft,true);
+  reply("固定时间，机身按键，夹在鱼缸上",{features:"定时投喂、机身按键、夹紧固定"});
+  const b=await json(path);
+  assert.equal(b.versions.length,0);
+  assert.equal(b.chat.length,2);
+  assert.notEqual(a.anchor,b.anchor);
+  await json("/api/confirm",{project,anchor:a.anchor},409);
+  const v1=await json("/api/confirm",{project,anchor:b.anchor});
+  assert.equal(v1.draft,false);
+  assert.equal(v1.run.state.revision,1);
+  assert.equal(v1.chat.at(-1).version,1);
+  await json("/api/confirm",{project,anchor:b.anchor},409);
+  await json("/api/confirm",{project,anchor:v1.anchor},400);
+  reply("能解释一下吗",{},[]);
+  const q=await json(path);
+  assert.equal(q.draft,false);
+  assert.equal(q.run.state.revision,1);
+  assert.equal(q.chat.at(-1).user,"能解释一下吗");
+  reply("再加蜂鸣器",{features:"蜂鸣器"});
+  const c=await json(path);
+  assert.equal(c.draft,true);
+  assert.equal(c.versions.length,1);
+  const v2=await json("/api/confirm",{project,anchor:c.anchor});
+  assert.equal(v2.run.state.revision,2);
+  assert.equal(v2.chat.filter((t:{user:string})=>t.user).length,4);
+  assert.equal(context(dialog(project),project).history.length,4);
+  assert.deepEqual((await json(path+"&revision=1")).run,v1.run);
+  assert.deepEqual((await json(path)).versions,v2.versions);
+  await json(path+"&revision=3",undefined,404);
+});
+
+test("旧版需求文件原样保留，确认过的物料按设计版本而非消息序号对比",async t=>{
+  const {json}=await workbench(t);
+  const project="旧工程";
+  await json("/api/fork",{demo:"dual",project});
+  const path=join("runs","wishes",project,"000003","requirements.json");
+  const original=readFileSync(path,"utf8");
+  const d=dialog(project);
+  assert.equal(d.versions.length,2);
+  assert.equal(d.chat.filter(t=>!t.version).length,3);
+  const first=await json("/api/parts",{project,revision:2,anchor:d.anchor});
+  assert.equal(first.report.options[0].delta.revision,1);
+  const text="单板元件预算改为 65 元";
+  const answer=saveAnswer(d,context(d,project).prior,text,[],{facts:[],issues:[],advice:{blocks:["mcu"],shape:"wide",summary:"已记录修改。",question:""}});
+  assert.equal(answer.saved,true);
+  const pending=dialog(project);
+  assert.equal(pending.draft,true);
+  const confirmed=await json("/api/confirm",{project,anchor:pending.anchor});
+  assert.equal(confirmed.run.state.revision,3);
+  const v3=await json("/api/parts",{project,revision:3,anchor:confirmed.anchor});
+  assert.equal(v3.report.options[0].delta.revision,2);
+  assert.equal(readFileSync(path,"utf8"),original);
+});
+
+test("额度只显示 Codex 真实用量窗口，缺失时不编造余额，不返回账户资料",()=>{
+ const raw={accountId:"private",rateLimits:{primary:{usedPercent:99}},rateLimitsByLimitId:{codex:{
+   primary:{usedPercent:16,windowDurationMins:300,resetsAt:1797488205},secondary:{usedPercent:100,windowDurationMins:10080}}}};
+ const q=quotaSnapshot(raw);
+ assert.deepEqual(q.windows,[{remaining:84,minutes:300,reset:1797488205},{remaining:0,minutes:10080,reset:null}]);
+ assert.ok(!JSON.stringify(q).includes("private"));
+ assert.deepEqual(quotaSnapshot().windows,[]);
+ assert.deepEqual(quotaSnapshot({rateLimits:{primary:{usedPercent:NaN}}}).windows,[]);
+});
+
 test("本机未安装 Codex 时，外部查询失败不保存需求或替换成快照",async t=>{
   const {json}=await workbench(t);
   // 限定到测试目录内不存在的可执行文件，确保不接触真实账户。
@@ -176,6 +257,9 @@ test("本机未安装 Codex 时，外部查询失败不保存需求或替换成�
     else process.env.WISHBOARD_CODEX_BIN=previous;
   });
   const request={project:"未保存",engine:"codex",text:"首批 100 片",revision:0};
+  assert.deepEqual((await json("/api/quota")).windows,[]);
+  await json("/api/chat",{...request,anchor:""},400);
+  assert.deepEqual((await json("/api/projects")).projects,[]);
   await json("/api/wish",{...request,revision:1},409);
   assert.match((await json("/api/wish",request,400)).error,/Codex/);
   assert.match((await json("/api/parts",{demo:"dual",source:"lcsc"},400)).error,/Codex|立创/);

@@ -153,12 +153,19 @@ export function detectProduct(text:string) {
    return match.replace(/^(一个|一台|一只|一块)/,"").slice(0,22);
  if(thermal.test(s))return "温湿度采集板";
 }
-export function startsProduct(prior:State,text:string) {
+export function startsProduct(prior:State,text:string,dialog=false) {
  const s=simplify(text), current=simplify(String(prior.fields.product||prior.fields.function||""));
  if(!current||!prior.revision)return false;
  if(/^(?:把|再加|增加|新增|加个|改成|改用|改为|去掉|取消|保留|沿用|还是|只要|调整|改一下|换成|更换|锁定|给这)/.test(s)&&!/换个产品|重新设计/.test(s))return false;
  const name=detectProduct(text);
  if(!name||current.includes(name)||find(current)?.[1]===name)return false;
+ // 回答一组问题时，称重、喂食等词也可能命中其他产品。
+ // “先做一台”是数量，只有明示新任务或单独的产品名才切换对话。
+ if(dialog){
+   const request=s.replace(/(?:先|首批|暂时|只)?做\s*[零一二两三四五六七八九十百千万\d]+\s*(?:台|个|块|套|片|只)(?=[\s,。!?]|$)/g,"");
+   return s.trim()===name||/^(?:换个产品|新产品|换一个产品|另一个项目|换成另)/.test(request)||
+     (/^(?:我(?:们)?(?:想|要|需要)?|你|请|帮我|请你|给|再|另外|重新|新建|设计|做|制作|开发|造)/.test(request)&&create.test(request));
+ }
  if(/水杯|杯盖|保温杯|随行杯/.test(current)&&/水温|饮水|喝水|重量|称重/.test(s)&&!/新建|另外做/.test(s))return false;
  const explicit=create.test(s)||/^(?:换个产品|我想要|我要一|新产品|换一个|换成另)/.test(s);
  if(!explicit&&/^(?:用|通过|希望|需要|每|加|给它|让它|不要|现在|这款|支持|供电|首批|锁定|采用|保留|把|能否|在|选择)/.test(s))return false;
@@ -232,7 +239,7 @@ export function concept(f:Fields,advice?:import("./types.ts").Advice) {
    const needsPurpose=!purpose&&!f.features;
    if(!ids.size){ids.add("mcu");ids.add("power");}
    return {title:p||purpose||"新产品",shape:advice.shape,modules:selectedModules(ids,needsPurpose),
-     todo:advice.question?[advice.question]:[],needsPurpose,summary:advice.summary};
+     todo:advice.questions??(advice.question?[advice.question]:[]),needsPurpose,summary:advice.summary};
  }
  const intent=positive([p,purpose,f.features,f.outputs,f.power].filter(Boolean).join("。"));
  const profile=find(p)??find(intent);

@@ -343,13 +343,10 @@ input[type="checkbox"]{width:16px;height:16px;accent-color:var(--accent);margin:
 #nextAction span{min-width:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #nextAction .bare,#nextAction a{font-size:13px;min-height:24px;color:#00745b;font-weight:600;gap:4px}
 #nextAction:not(:empty)+#quick{display:none}
-#taskPanel{position:fixed;bottom:32px;right:36px;z-index:12;min-width:316px;max-width:420px;background:white;border:1px solid #ccddd7;border-radius:16px;box-shadow:0 10px 40px #0c433226;padding:17px 21px}
-#taskPanel header{display:flex;align-items:center;gap:8px;color:var(--accent);font-size:15px}
-#taskPanel time{margin-left:auto;color:var(--muted);font:12px "IBM Plex Mono",monospace}
-#steps,.trail{list-style:none;margin:12px 0 0;padding:9px 0 0;border-top:1px solid var(--line)}
-:is(#steps,.trail) li{display:flex;align-items:center;gap:11px;color:#5e706b;font-size:13px;line-height:1.65}
-:is(#steps,.trail) svg{color:var(--accent)}
-:is(#steps,.trail) .now{color:#183c34;font-weight:550}
+.trail{list-style:none;margin:12px 0 0;padding:9px 0 0;border-top:1px solid var(--line)}
+.trail li{display:flex;align-items:center;gap:11px;color:#5e706b;font-size:13px;line-height:1.65}
+.trail svg{color:var(--accent)}
+.trail .now{color:#183c34;font-weight:550}
 .spin{flex-shrink:0;width:14px;height:14px;border:2px solid #bcded3;border-top-color:#00785f;border-radius:50%;animation:turn 1s linear infinite}
 @media(max-width:1410px){body:not(.welcome) #status{display:none}#projectName{max-width:20vw}}
 @media(max-width:1220px){body:not(.welcome) #files span{display:none}#projectName{max-width:16vw}.topbar{gap:6px}.topbar button:not(.bare){padding:0 9px}}

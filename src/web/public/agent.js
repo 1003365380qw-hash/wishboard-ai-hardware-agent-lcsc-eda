@@ -29,6 +29,7 @@ export async function recentProjects(api) {
 export function nextStep(s) {
  if(s.blocked)return "还有冲突，请先确认锁定的要求"
  if(s.problem)return "选型未完成，请核对需求"
+ if(s.draft)return s.reason||"核对需求后即可生成方案"
  if(s.run?.brief.plan)return "目前可做概念设计与候选器件核对"
  const c=opt(s)
  if(!c)return s.result?"暂无匹配方案，请调整选型条件":"等待补充需求"
@@ -43,11 +44,18 @@ export function renderAgent(s) {
  $("mode").innerHTML=i(s.mode==="agent"?"bolt":"chat",16)+label(s.mode)+i("down",14)
  $("mode").classList.toggle("on",s.mode==="agent")
  if(!s.run&&desktop)$("status").innerHTML="<i></i>"+connectionText[connection]
- $("intro").textContent=s.mode==="agent"?"描述你的想法，Agent 会整理需求、筛选器件，并为支持的电路生成工程。":
+ $("intro").textContent=s.mode==="agent"?"一起梳理产品需求。确认后再生成首版方案，支持的板型可继续生成工程。":
    "和 Codex 一起明确功能、预算和尺寸，再决定何时生成工程。"
  const next=$("nextAction")
  next.innerHTML=""
- if(!s.run||s.mode!=="agent"||(!s.demo&&s.head!==s.run.state.revision))return
+ if(!s.run||s.readOnly)return
+ if(s.draft&&!s.blocked){
+   const ver=s.versions.length
+   next.innerHTML=s.reason?i("edit",16)+'<span title="'+h(s.reason)+'">'+h(s.reason)+'</span>'+button("spec","","查看需求","bare"):
+     '<span>'+(s.run.brief.questions.length?"未答项保留待定":"需求草稿已保存")+'</span>'+button("confirm","check",ver?"确认修改，生成 V"+(ver+1):"确认需求，生成首版","bare")
+   return
+ }
+ if(s.mode!=="agent")return
  const flow=flowAt(s),generated=flow?.result
  const reason=nextStep(s)
  if(flow?.live)next.innerHTML='<i class="spin"></i><span>'+h(flow.status)+'</span>'
@@ -72,7 +80,9 @@ export function step(message) {
  }
  if(current.steps.at(-1)===message)return
  current.steps.push(message)
- $("steps").innerHTML=rows(current.steps,true)
+ $("steps").textContent=message
+ const feed=$("feed")
+ if(current.steps.length===1||feed.scrollHeight-feed.scrollTop-feed.clientHeight<80)feed.scrollTop=feed.scrollHeight
 }
 export function finish(s,failed) {
  if(!current)return
@@ -85,9 +95,12 @@ export function finish(s,failed) {
 export async function buildWithProgress(options,notify) {
  step(options.engineering?"准备完整工程":"准备原理图")
  $("taskPanel").hidden=true
- const response=await fetch("/api/schematic",{method:"POST",
+ return events("schematic",{...options,job:crypto.randomUUID()},notify)
+}
+export async function events(endpoint,options,notify=()=>{}) {
+ const response=await fetch("/api/"+endpoint,{method:"POST",
    headers:{"Content-Type":"application/json","Accept":"application/x-ndjson"},
-   body:JSON.stringify({...options,job:crypto.randomUUID()})})
+   body:JSON.stringify(options)})
  if(!response.ok)throw Error((await response.json()).error||"生成请求未被接受")
  if(!response.headers.get("content-type")?.startsWith("application/x-ndjson"))return response.json()
  const reader=response.body.pipeThrough(new TextDecoderStream()).getReader()
@@ -108,14 +121,14 @@ export async function buildWithProgress(options,notify) {
    }
   }
  }finally{reader.releaseLock()}
- if(!result)throw Error("工程数据流中断。已保留需求和选型，请检查本机服务。")
+ if(!result)throw Error(endpoint==="chat"?"对话连接中断，请重新打开项目确认保存状态。":"工程数据流中断。已保留需求和选型，请检查本机服务。")
  return result
 }
 
 export function modeDialog(s,menu) {
  const choose=(id,icon,detail)=>menu("switchMode",icon,label(id),detail,id,s.mode===id?"ok":"right")
  const next=s.run?(flowAt(s)?.result&&!s.blocked?flowAt(s).status:nextStep(s)||"当前方案可运行工程。"):""
- return choose("agent","bolt","发送需求后自动选型，符合条件时调用嘉立创生成工程并复验。需要联网，不会下单。")+
+ return choose("agent","bolt","确认方案后自动选型，符合条件时调用嘉立创生成工程并复验。需要联网，不会下单。")+
    choose("chat","chat","整理需求、跟进修改与选型，工程由你手动生成。")+
    (next?"<h3>当前项目</h3><p>"+h(next)+"</p>":"")+
    '<p class="muted">完整工程支持 STM32F030F4P6、SHT3x-DIS 和 Type-C 供电的双层空气温湿度板。</p>'+

@@ -1,0 +1,68 @@
+import {button,h,square} from "./views.js"
+import {icon as i} from "./icons.js"
+
+export function productSpec(run,flow){
+ const f=run.state.fields,p=run.brief.plan
+ const name=String(f.product||p?.title||f.function||"硬件样机")
+ const text=name+" "+(f.function||"")
+ const has=key=>!!p?.modules?.some(m=>m.key===key)
+ const shell=flow?.shell?.tray&&flow?.shell?.lid?flow.shell:null
+ const dimensions=shell?.metrics?.sizeMm
+ const kind=shell?"engineering":/喂食|餵食|投饵|投餌|投喂|投餵/.test(text)?"feeder":
+   /水杯|保温杯|保溫杯|杯盖|杯蓋|饮水杯/.test(text)?"cup":
+   /闹钟|鬧鐘|閙钟|闹铃|時鐘|时钟|鬧鍾|计时器|計時器|倒计时|倒計時/.test(text)?"clock":
+   /浇水|澆水|灌溉|花盆|土壤|植物/.test(text)?"plant":
+   /电子秤|電子秤|厨房秤|廚房秤|磅秤|稱重器/.test(text)?"scale":
+   /尾灯|尾燈|车灯|車燈/.test(text)?"light":has("hid")?"pad":p?.shape==="disc"?"disc":"case"
+ const size=String(f.boardMm||"").split("x").map(Number)
+ const aspect=size[0]&&size[1]?Math.min(3.8,Math.max(.65,size[0]/size[1])):({square:1,long:2.5,wide:1.7}[p?.shape]||1.74)
+ const oxygen=/溶[解]?氧|溶解[态態]氧/.test(text+f.features)
+ const screen=has("display")||/OLED|屏幕|显示|顯示/i.test(String(f.outputs||""))||kind==="feeder"&&/顯示|显示/.test(text)
+ const probe=has("probe")||/水温|水溫/.test(text)
+ const keys=has("button")||/按键|按鍵/.test(f.features)
+ const parts={
+  feeder:["储料仓",has("scale")?"称重出料机构":"定量出料口",...(screen?["显示面板"]:[]),...(keys?["机身按键"]:[]),...(probe?["水温探头"]:[]),...(oxygen?["溶氧探头"]:[])],
+  engineering:["盖板","电路板","底座"],cup:["保温杯身",screen?"数显杯盖":"密封盖"],
+  plant:["控制器","水泵接口","土壤探针"],clock:[screen?"显示面板":"状态光带","控制旋钮","底座"],
+  scale:["秤盘","读数面板","称重底座"],light:["导光罩","固定支架"],pad:["控制按键","外壳"],
+  disc:["圆形外壳","指示环"],case:["上下盖",screen?"显示面板":"指示灯",...(has("button")?["控制键"]:[]),"接口"]
+ }[kind]
+ return {name,kind,aspect,parts,shell,layout:flow?.layout,dimensions,screen,probe,oxygen,keys,
+   shape:p?.shape,air:!p||has("humidity"),rgb:has("led")||/三色/.test(text+f.outputs),
+   width:size[0],height:size[1],points:Number(f.points||1)}
+}
+
+export function productPage(s,flow){
+ const spec=productSpec(s.run,flow)
+ const act=(value,icon,label,content="",state="")=>button("orbit",icon,content,"bare",
+   'data-value="'+value+'" aria-label="'+label+'" title="'+label+'" '+state)
+ const note=spec.shell?"外壳取自本次 STL 网格 · 元件为示意":"根据功能绘制 · 外形与装配待验证"+(spec.screen?" · 屏显为示例":"")
+ return `<div id="productStage" class="product-stage">
+   <canvas id="productCanvas" tabindex="0" aria-label="${h(spec.name)} 3D 预览，可拖动或使用方向键旋转"></canvas>
+   <span class="product-loader" role="status">正在装配模型…</span>
+   <div class="well product-modes">${act("full","cube","整机","整机",'aria-pressed="true"')}${act("explode","layers","分解","分解",'aria-pressed="false"')}</div>
+   <div class="well product-corner">${act("spin","rotate","自动旋转","自动旋转",'aria-pressed="false"')}${square("expand",document.getElementById("workspace").classList.contains("expanded")?"shrink":"expand","展开或收起画布")}</div>
+   <div class="product-tip">${i("rotate",15)} 拖动旋转　滚轮缩放</div>
+   <div class="well product-zoom">${act("front","","正面","正面")}${act("side","","侧面","侧面")}<em></em>${act("minus","minus","缩小")}${act("reset","","重置视角","100%")}${act("plus","plus","放大")}${act("home","fit","适应画布")}</div>
+ </div>
+ <section class="overview product-info"><div class="row"><h2>${h(spec.name)} <span class="badge">${spec.shell?"试装样壳":"外观概念"}</span></h2>
+ ${button("spec","file","需求清单","plain-link")}</div>
+ <p>${spec.parts.map(h).join("<em></em>")}</p>
+ <div class="summary-foot"><span>${h(note)}</span><b>${spec.shell?h(spec.dimensions.join(" × "))+" mm":spec.width&&spec.height?"板框 "+h(spec.width)+" × "+h(spec.height)+" mm":"比例示意"}</b></div></section>`
+}
+
+export function mountProduct(root,s,flow){
+ let view,closed=false
+ const spec=productSpec(s.run,flow)
+ import("./product-scene.js").then(({buildScene})=>{
+   if(closed||!root.isConnected)return
+   view=buildScene(root,spec)
+   root.querySelector(".product-loader").hidden=true
+   root.dataset.ready="true"
+ }).catch(e=>{
+   if(closed)return
+   console.error(e)
+   root.querySelector(".product-loader").textContent="未能启动 3D 视图。请检查 WebView2 的硬件加速或重试。"
+ })
+ return {control:key=>view?.control(key),dispose(){closed=true;view?.dispose()}}
+}

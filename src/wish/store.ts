@@ -16,7 +16,7 @@ export class RevisionConflict extends Error {}
 
 function version(n:number) {return String(n).padStart(6,"0");}
 
-function directory(project:string) {
+export function directory(project:string) {
   if (!/^[\p{L}\p{N}][\p{L}\p{N}_-]{0,47}$/u.test(project) ||
       /^(?:con|prn|aux|nul|com\d|lpt\d)$/i.test(project))
     throw Error("项目名限 1–48 个中英文字、数字、短横线或下划线，以文字或数字开头");
@@ -74,7 +74,7 @@ export function conversation(prior:State):Turn[]{
     const brief=readRevision(prior.project,v)?.run.brief;
     if(!brief)break;
     const reply=brief.advice?.summary??brief.plan?.summary;
-    const questions=brief.advice?(brief.advice.question?[brief.advice.question]:[]):
+    const questions=brief.advice?(brief.advice.questions??(brief.advice.question?[brief.advice.question]:[])):
       (brief.plan?.todo.length?brief.plan.todo:brief.questions).slice(0,2);
     turns.unshift({user:brief.text,reply,questions,...(v===prior.revision?{decisions:brief.advice?.decisions}:{} )});
     if(brief.restored)break;
@@ -82,12 +82,12 @@ export function conversation(prior:State):Turn[]{
   return turns;
 }
 
-function writeRun(dir:string, run:Run) {
+export function writeRun(dir:string, run:Run) {
   writeFileSync(join(dir,"requirements.json"),JSON.stringify(run,null,2)+"\n");
   writeFileSync(join(dir,"brief.md"),renderBrief(run.brief,true)+"\n");
 }
 
-function publish(stage:string, dir:string) {
+export function publish(stage:string, dir:string) {
   try { renameSync(stage,dir); }
   catch(error) {
     if(existsSync(dir)) throw new RevisionConflict("已有更新版本，请重新读取需求后再试");
@@ -116,6 +116,7 @@ export function copyProject(project:string, history:Run[]) {
 export function save(run:Run) {
   const {state,brief}=run;
   const root=directory(state.project);
+  if(existsSync(join(root,"dialog")))throw new RevisionConflict("这个项目已有工作站对话，请在工作站中继续修改，以保留草稿和方案记录。");
   if (brief.status==="blocked" || state.revision<1 || state.revision>999999)
     throw Error("本次分析不可写入");
   mkdirSync(root,{recursive:true});

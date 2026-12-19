@@ -6,6 +6,8 @@ import {isField, type Field} from "../wish/types.ts";
 import {example, runParts} from "../parts/command.ts";
 import {bill} from "../parts/csv.ts";
 import {modelList,agentArgs,type AgentOptions} from "../wish/codex.ts";
+import {dialog,viewDialog,checkDialog,confirmDesign,context,saveAnswer} from "../wish/dialog.ts";
+import {discuss,type Progress} from "./codex-client.ts";
 import {startsProduct,detectProduct} from "../wish/ideas.ts";
 import {queryLcsc} from "../parts/lcsc-client.ts";
 import {lcscQuote} from "../parts/lcsc.ts";
@@ -51,11 +53,12 @@ function projects() {
   for(const entry of readdirSync(root,{withFileTypes:true})) {
     if(!entry.isDirectory() || entry.name.startsWith(".")) continue;
     try {
-      const saved=latest(entry.name);
-      if(!saved) continue;
-      const {project,revision,fields}=saved.run.state;
-      records.push({project,revision,status:saved.run.brief.status,title:fields.product??fields.function,
-        updatedAt:lstatSync(join(saved.dir,"requirements.json")).mtime.toISOString()});
+      const d=dialog(entry.name);
+      if(!d.run) continue;
+      const {project,revision,fields}=d.run.state;
+      // Keep the old /api/project revision addressable for command-line projects.
+      records.push({project,revision:d.seq?revision:Number(d.anchor.split(".")[0]),designVersion:revision,
+        draft:d.draft,status:d.run.brief.status,title:fields.product??fields.function,updatedAt:d.updatedAt});
     } catch { /* 单个无效存档不影响其他项目。直接读取该项目时返回具体错误。 */ }
   }
   return records.sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
@@ -67,6 +70,11 @@ export function readApi({pathname,searchParams}:URL) {
   const raw=searchParams.get("revision");
   if(raw!==null && !/^\d{1,6}$/.test(raw)) throw Error("无效的需求版本");
   const version=raw===null?undefined:revision(Number(raw));
+  if(pathname==="/api/dialog"){
+    const d=dialog(required(searchParams.get("project"),"项目名"),version);
+    if(!d.run||version&&(d.draft||d.versions.length!==version))throw new RequestError(404,"找不到对话或方案");
+    return viewDialog(d);
+  }
   if(pathname==="/api/project") return {run:projectRun(required(searchParams.get("project"),"项目名"),version)};
   if(pathname==="/api/demo") return {run:example(required(searchParams.get("name"),"示例名"),version)};
   throw new RequestError(404,"没有该接口");
@@ -112,13 +120,36 @@ export async function wish(input:Input) {
   return {run,saved:dir!==null};
 }
 
+export async function answer(input:Input,notify?:Progress){
+  const project=required(input.project,"项目名");
+  const text=required(input.text,"需求");
+  if(text.length>2000)throw Error("单次输入请控制在 2000 字以内。");
+  const unlock=input.unlock??[];
+  if(!Array.isArray(unlock)||!unlock.every(isField)||new Set(unlock).size!==unlock.length)throw Error("无效的解锁字段");
+  const d=checkDialog(project,input.anchor);
+  const {prior,history}=context(d,project);
+  const {extraction,...metrics}=await discuss(text,prior,{model:input.model,effort:input.effort} as AgentOptions,history,notify);
+  notify?.("正在保存对话");
+  return saveAnswer(d,prior,text,unlock,extraction,metrics);
+}
+export function approve(input:Input) {
+  return confirmDesign(required(input.project,"项目名"),input.anchor);
+}
+function selected(input:Input,project:string,version:number) {
+  if(input.anchor===undefined)return projectRun(project,version);
+  const head=dialog(project);
+  const d=head.anchor===input.anchor?head:dialog(project,version||undefined);
+  if(!d.run||d.anchor!==input.anchor||d.run.state.revision!==version)throw new RequestError(409,"请重新打开项目后再操作");
+  return d.run;
+}
+
 // 客户端只传项目名与版本。服务端根据真实存档判断从零开始还是在原方案上改版。
 export function route(input:Input) {
   const text=required(input.text,"硬件需求");
   const version=revision(input.revision,true);
-  const prior=version?(input.demo?example(required(input.demo,"示例名"),version):
-    projectRun(required(input.project,"项目名"),version)):undefined;
-  if(prior&&!startsProduct(prior.state,text))return {fresh:false};
+  const prior=input.anchor?checkDialog(required(input.project,"项目名"),input.anchor).run:
+    version?(input.demo?example(required(input.demo,"示例名"),version):projectRun(required(input.project,"项目名"),version)):undefined;
+  if(prior&&!startsProduct({...prior.state,revision:prior.state.revision||1},text,!!input.anchor))return {fresh:false};
   const base=(detectProduct(text)||"我的设计").replace(/[^\p{L}\p{N}]/gu,"").slice(0,30)||"新设计";
   const taken=new Set(projects().map(p=>p.project.toLowerCase()));
   let name=base;
@@ -138,15 +169,19 @@ export async function parts(input:Input) {
   if((input.demo===undefined)===(input.project===undefined)) throw Error("请选择一个项目或示例");
   const version=input.revision===undefined?undefined:revision(input.revision);
   const demo=input.demo===undefined?undefined:required(input.demo,"示例名");
-  const run=demo?example(demo,version):projectRun(required(input.project,"项目名"),version);
+  const project=demo?"":required(input.project,"项目名");
+  const run=demo?example(demo,version):input.anchor!==undefined?selected(input,project,revision(version)):projectRun(project,version);
+  const baseline=!demo&&input.anchor!==undefined&&version&&version>1?dialog(project,version-1).lastDesign:undefined;
   const {dir,report}=await runParts(run,{strategy,sparePct,strict},{
-    demo,live:source==="public",agent:source==="lcsc",review,quote,
+    demo,live:source==="public",agent:source==="lcsc",review,quote,baseline,
   });
   return {dir,report,bills:report.options.map(bill),spec:{fields:run.state.fields,locks:run.state.locks}};
 }
 
 export async function inquire(input:Input) {
-  const run=projectRun(required(input.project,"项目名"),revision(input.revision));
+  const project=required(input.project,"项目名");
+  const d=input.anchor!==undefined?dialog(project):undefined;
+  const run=d?.anchor===input.anchor&&d?.run?d.run:selected(input,project,revision(input.revision));
   const plan=run.brief.plan;
   const batch=run.state.fields.batch;
   if(!plan)throw Error("请先生成候选模块");

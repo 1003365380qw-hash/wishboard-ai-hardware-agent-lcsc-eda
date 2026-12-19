@@ -1,10 +1,12 @@
 import {icon as i} from "./icons.js"
 import {conceptParts} from "./views.js"
-import {desktop,native,initialMode,checkConnection,recentProjects,renderAgent,modeDialog,nextStep,step,finish,buildWithProgress} from "./agent.js"
+import {desktop,native,initialMode,checkConnection,recentProjects,renderAgent,modeDialog,nextStep,step,finish,buildWithProgress,events} from "./agent.js"
+import {quotaControl} from "./quota.js"
 import {h,button,square,labels,strategies,sources,demos,tabs,feed,spec,bom,cost,empty,opt,codeName,partInfo,money,list,fmt,version} from "./views.js"
 const $=id=>document.getElementById(id)
 import {modelMenu,modelLabel,depth} from "./model-menu.js"
 import {studio,sequence,flowAt,animate,report} from "./studio.js"
+import {mountProduct} from "./product.js"
 function agentSettings(){
  if(modal.open)modal.close()
  picker.toggle()
@@ -16,7 +18,8 @@ let working=false,toastTimer,upload=null,pendingWish=false
 const picker=modelMenu(s,$("engine"),renderChat)
 const rev=()=>s.run?.state.revision||0
 const name=()=>s.demo?demos[s.demo]:s.project||"新设计"
-const last=()=>rev()===s.head
+const last=()=>!s.readOnly
+const quota=quotaControl($("quota"),api,show)
 const remember=()=>localStorage.setItem("wb.last",JSON.stringify({project:s.project,demo:s.demo}))
 const attr=v=>'data-value="'+h(v)+'"'
 function toast(t) {
@@ -47,22 +50,33 @@ function reportError(e) {
   $("dialogError").scrollIntoView({block:"nearest"})
  } else show("未能完成",'<p>'+h(error)+'</p>'+button("close","","返回工作台","primary"))
 }
-async function task(title,fn) {
+async function task(title,fn,chat=false) {
  if(working)return
  picker.close(false)
  working=true
  native("busy")
  let failed=false
- $("taskTitle").textContent=s.mode==="agent"?"工程 Agent":"设计对话"
- $("busy").hidden=false
+ $("taskTitle").textContent="WishBoard"
+ $("busy").hidden=chat
+ $("chatError").hidden=true
  $("busy").textContent=title
- $("workspace").inert=true
+ $("workspace").inert=!chat
+ $("send").disabled=true
+ if(chat)step(title)
  document.querySelector(".topbar").inert=true
  if(modal.open)modal.close()
  try {await fn()}
- catch(e){failed=true;reportError(e)}
+ catch(e){
+  failed=true
+  if(chat&&!s.building){
+    $("chatError").textContent=e.message||"对话中断，请重试。"
+    $("chatError").hidden=false
+    if($("pending").textContent&&!input.value)input.value=$("pending").textContent
+  }else reportError(e)
+ }
  finally {
   working=false
+  fitText()
   native("idle")
   $("workspace").inert=false
   document.querySelector("#workspace aside").inert=false
@@ -70,23 +84,33 @@ async function task(title,fn) {
   $("workspace").classList.remove("building")
   document.querySelector(".topbar").inert=false
   $("busy").hidden=true
+  $("send").disabled=!last()
+  $("pending").hidden=true
+  $("pending").textContent=""
+  s.building=false
   finish(s,failed)
+  if(chat){
+    const box=$("feed")
+    if(failed||box.scrollHeight-box.scrollTop-box.clientHeight<90)box.scrollTop=box.scrollHeight
+    if(!modal.open)input.focus({preventScroll:true})
+  }
  }
 }
 function resetView() {
  Object.assign(s,{zoom:100,x:0,y:0,rotation:0})
 }
 function resetProject() {
+ $("chatError").hidden=true
  $("workspace").classList.remove("expanded")
  Object.assign(s,{result:null,option:0,unlock:[],view:"iso",blocked:null,source:"snapshot",problem:"",
-   strategy:"cost",strict:false,sparePct:0,tab:"preview"})
+   strategy:"cost",strict:false,sparePct:0,tab:"preview",chat:[],versions:[],anchor:"",draft:false,readOnly:false,reason:"",product:false})
  upload=null
  input.value=""
  resetView()
 }
 async function calculate(settings={},fileData=null) {
  const cfg={source:s.source,strategy:s.strategy,sparePct:s.sparePct,strict:s.strict,...settings}
- const target=s.demo?{demo:s.demo}:{project:s.project}
+ const target=s.demo?{demo:s.demo}:{project:s.project,anchor:s.anchor}
  const result=await api("parts",{...target,revision:rev(),...cfg,...fileData})
  if(result.report.revision!==rev())throw Error("当前版本已变化，请重新打开项目。")
  Object.assign(s,cfg,{result,option:0,problem:""})
@@ -95,6 +119,7 @@ async function calculate(settings={},fileData=null) {
 async function activate(run) {
  $("workspace").classList.remove("expanded")
  s.run=run
+ s.product=false
  s.moduleQuote=null
  s.tab="preview"
  s.result=null
@@ -106,7 +131,7 @@ async function activate(run) {
  s.source="snapshot"
  resetView()
  if(run.brief.plan)s.tab="preview"
- else if(run.brief.status==="ready_for_review") {
+ else if(!s.draft&&run.brief.status==="ready_for_review") {
   step("筛选器件并核算批量成本")
   try {await calculate()}
   catch(e){s.problem=e.message;s.tab="spec"}
@@ -114,7 +139,7 @@ async function activate(run) {
  render()
 }
 async function openProject({demo="",project=""},revision) {
- const uri=demo?"demo?name="+demo:"project?project="+encodeURIComponent(project)
+ const uri=demo?"demo?name="+demo:"dialog?project="+encodeURIComponent(project)
  const data=await api(uri+(revision?"&revision="+revision:""))
  if(!revision) {
   resetProject()
@@ -122,6 +147,10 @@ async function openProject({demo="",project=""},revision) {
   s.project=project
   s.head=data.run.state.revision
  }
+ if(!demo){
+   const versions=revision?s.versions:data.versions
+   Object.assign(s,data,{versions,readOnly:!!revision})
+ }else s.readOnly=!!revision&&revision!==s.head
  await activate(data.run)
  remember()
 }
@@ -130,15 +159,19 @@ function changeTab(tab) {
  $("workspace").classList.remove("expanded")
  renderStage()
 }
+let productView
 function renderStage() {
+ productView?.dispose()
+ productView=null
  const c=opt(s)
  $("tabs").innerHTML=tabs.map(([key,icon,t])=>button("tab",icon,t+(key==="bom"&&c?' <span class="badge">'+c.rows.length+'</span>':""),
    "bare tab",attr(key)+' aria-pressed="'+(s.tab===key)+'"')).join("")+
-   '<span class="grow"></span>'+(s.run?.brief.plan||!s.run?"":button("settings","sliders","选型设置","bare settings",'title="选型设置" '+(s.run?.brief.status==="ready_for_review"?"":"disabled")))
+   '<span class="grow"></span>'+(s.run?.brief.plan||!s.run||s.draft?"":button("settings","sliders","选型设置","bare settings",'title="选型设置" '+(s.run?.brief.status==="ready_for_review"?"":"disabled")))
  scene.className="scene "+s.tab
  scene.innerHTML=!s.run?"":s.tab==="spec"?spec(s):s.run.brief.plan?(s.tab==="preview"?studio(s):conceptParts(s)):!c?empty("尚未生成器件方案",s.problem||"请先补充完整的硬件需求。","spec","查看需求清单"):
    s.tab==="preview"?studio(s):s.tab==="bom"?bom(s):cost(s)
  scene.scrollTop=0
+ if($("productStage"))productView=mountProduct($("productStage"),s,flowAt(s))
  if($("boardwrap")) {
   $("boardwrap").querySelectorAll("[data-code]").forEach(node=>node.dataset.act="part")
   transform()
@@ -150,31 +183,34 @@ function renderChat() {
  const engine=(s.model||"Codex 自动")+(s.effort?" · "+depth[s.effort]:"")
  $("engine").innerHTML=modelLabel(s)
  $("engine").title=engine+" · 切换模型和思考深度"
- $("history").innerHTML=i("history",16)+(rev()?"版本 "+rev():"版本记录")
- $("history").disabled=!rev()
+ $("history").innerHTML=i("history",16)+(s.head?"方案版本 "+s.head:"方案版本")
+ $("history").disabled=!s.head
  $("locks").innerHTML=i("lock",15)+(s.unlock.length?"解锁 "+s.unlock.length:"约束 "+(s.run?.state.locks.length||0))
  $("locks").disabled=!s.run?.state.locks.length||(!last()&&!s.demo)
- $("feed").innerHTML=feed(s)
- $("feed").scrollTop=s.blocked?$("feed").scrollHeight:0
+ const box=$("feed"),messages=$("messages"),markup=feed(s)
+ if(messages.innerHTML!==markup){
+   messages.innerHTML=markup
+   box.scrollTop=s.demo?0:box.scrollHeight
+ }
  $("quick").innerHTML=!last()&&!s.demo?button("latest","history","返回最新版本","bare"):
    !s.demo&&s.run?.brief.engine==="local"&&s.run.brief.plan?button("reanalyze","spark","用 Codex 重新分析"):
-   s.run?.brief.plan||!s.run?"":
+   s.run?.brief.plan||!s.run||s.draft?"":
    s.run?.brief.status==="ready_for_review"?
    button("quick","edit","调整预算","",attr("单板元件预算改为 45 元"))+button("quick","layers","修改批量","",attr("首批改为 50 块")):
    ""
  const readOnly=!last()&&!s.demo
  input.disabled=readOnly
- $("send").disabled=readOnly
+ $("send").disabled=readOnly||working
  document.querySelector('[data-act="exports"]').disabled=!s.run
- input.placeholder=!s.run?"描述你想做的产品，以及它能帮你做什么…":readOnly?"历史版本仅供查看，返回最新版后继续修改。":"描述你的硬件想法，或继续修改需求…"
+ input.placeholder=!s.run?"描述你想做的产品，以及它能帮你做什么…":readOnly?"历史版本仅供查看，返回最新版后继续修改。":s.draft?"一次回答多项，或继续补充需求…":"继续提问，或描述要修改的需求…"
 }
 function render() {
  document.body.classList.toggle("welcome",!s.run)
  if(!s.run)recentProjects(api)
  $("projectName").innerHTML='<span>'+h(name())+'</span>'+i("down",15)
  document.title=name()+" · WishBoard 愿板"
- $("kind").textContent=s.demo?"示例项目":!last()?"历史版本":rev()?"V"+rev():"新项目"
- $("status").innerHTML="<i></i>"+(s.demo||!rev()?"Codex 设计对话":last()?"已保存到本地":"本地存档")
+ $("kind").textContent=s.demo?"示例项目":s.draft?(rev()?"V"+rev()+" · 修改中":"需求草稿"):rev()?"V"+rev():"新项目"
+ $("status").innerHTML="<i></i>"+(s.demo||!s.run?"Codex 设计对话":last()?"已保存到本地":"本地存档")
  renderChat()
  renderStage()
 }
@@ -203,8 +239,7 @@ function projectDialog(copy=false,send=false) {
     if(!copy)resetProject()
     Object.assign(s,{demo:"",project,run,head:run?.state.revision||0,blocked:null})
     if(run){
-     remember()
-     await activate(run)
+     await openProject({project})
     }else render()
     if(pendingWish)await submitText(text,unlock)
     else input.value=""
@@ -214,46 +249,73 @@ function projectDialog(copy=false,send=false) {
  }
 }
 async function submitText(text,unlock,fresh) {
- step("Codex 分析需求与已锁定的约束")
- const data=await api("wish",{project:fresh||s.project,revision:fresh?0:rev(),text,engine:"codex",unlock:fresh?[]:unlock,
+ if(!text.trim())return
+ $("pending").hidden=false
+ $("pending").textContent=text
+ $("feed").scrollTop=$("feed").scrollHeight
+ input.value=""
+ fitText()
+ const data=await events("chat",{project:fresh||s.project,anchor:fresh?"":s.anchor||"",text,unlock:fresh?[]:unlock,
    model:s.model||undefined,effort:s.effort||undefined})
+ quota.refresh(true)
  if(fresh&&data.saved){
+   const next=input.value
    resetProject()
+   input.value=next
    Object.assign(s,{project:fresh,demo:"",head:0})
  }
  if(!data.saved) {
-  step("暂停改版，等待确认冲突")
-  if(!s.run||fresh){
-   show("请确认这条需求",list(data.run.brief.conflicts)+list(data.run.brief.suggestions)+button("close","edit","返回修改","primary"))
-   return
-  }
-  input.value=""
+  if(!s.run||fresh)throw Error([...data.run.brief.conflicts,...data.run.brief.suggestions].join(" "))
+  $("pending").hidden=true
   s.blocked=data.run.brief
   renderChat()
   return
  }
- input.value=""
- s.head=data.run.state.revision
- step("已保存需求版本 V"+s.head)
- await activate(data.run)
+ $("pending").hidden=true
+ const continuing=!fresh&&!s.draft&&!data.draft&&data.run.state.revision===rev()
+ Object.assign(s,data,{head:data.versions.length})
+ if(continuing){
+   s.blocked=null
+   renderChat()
+ }else await activate(data.run)
  remember()
- if(s.mode==="agent") {
-  const reason=nextStep(s)
-  if(!reason)return produce("engineering")
-  step(reason)
+}
+async function confirm(){
+ if(!s.draft||!last()||s.blocked)return
+ if(input.value.trim()||s.unlock.length){
+  $("chatError").textContent="先把尚未发送的修改发给我，再确认方案。"
+  $("chatError").hidden=false
+  $("feed").scrollTop=$("feed").scrollHeight
+  input.focus()
+  return
  }
- if(s.problem)toast("需求已保存，选型条件需要复核。")
- else toast((fresh?"新项目 · "+s.project+"　":"")+"已保存 "+version(rev())+(s.result?" · 已用本地快照重新选型":""))
+ await task("正在整理已确认的需求",async()=>{
+   const data=await api("confirm",{project:s.project,anchor:s.anchor})
+   Object.assign(s,data,{head:data.versions.length})
+   await activate(data.run)
+   if(data.run.brief.plan){s.product=true;renderStage()}
+   remember()
+   if(s.mode==="agent") {
+     const reason=nextStep(s)
+     if(!reason){s.building=true;return produce("engineering")}
+     step(reason)
+   }
+ },true)
 }
 async function showProjects() {
  const {projects}=await api("projects")
  show("项目库",`<div class="row">${button("new","plus","新建项目","primary")}${s.demo?button("fork","branch","复制当前示例"):""}</div>
-   <h3>我的项目</h3>${projects.length?projects.map(p=>menu("project","folder",p.project,"V"+p.revision+" · "+(p.title||"需求待补充")+" · "+new Date(p.updatedAt).toLocaleDateString("zh-CN"),p.project)).join(""):'<p>还没有保存的项目。用一句话描述你的硬件想法，或从下方示例开始。</p>'}
+   <h3>我的项目</h3>${projects.length?projects.map(p=>menu("project","folder",p.project,(p.designVersion?"V"+p.designVersion+(p.draft?" · 修改中":""):"需求草稿")+" · "+(p.title||"需求待补充")+" · "+new Date(p.updatedAt).toLocaleDateString("zh-CN"),p.project)).join(""):'<p>还没有保存的项目。用一句话描述你的硬件想法，或从下方示例开始。</p>'}
    <h3>示例项目</h3>${Object.entries(demos).map(([key,title])=>menu("demo","board",title,
     ({atelier:"双测点 · 串口和指示灯 · 可生成完整工程",archive:"单测点 · 串口 · 可生成完整工程",
       dual:"双测点 · 100 块 · 保留指示灯位置",single:"单测点 · 100 块",auto:"自由选型 · 10 块"})[key],key)).join("")}`)
 }
 async function history() {
+ if(!s.demo){
+   show("方案版本",'<p>'+h(name())+'</p>'+(!last()?menu("latest","arrow","返回当前对话"):"")+
+     [...s.versions].reverse().map(v=>menu("revision","history","V"+v.version+(v.version===rev()&&!s.draft?" · 当前查看":""),v.title,v.version)).join(""))
+   return
+ }
  const end=s.head, start=Math.max(1,end-29)
  const url=s.demo?"demo?name="+s.demo:"project?project="+encodeURIComponent(s.project)
  const records=await Promise.all(Array.from({length:end-start+1},(_,j)=>api(url+"&revision="+(end-j))))
@@ -439,17 +501,31 @@ $("resize").onpointerdown=e=>drag(e,dx=>resize(e.clientX+dx-20))
 $("resize").onkeydown=e=>{if(["ArrowLeft","ArrowRight"].includes(e.key))resize($("feed").clientWidth+(e.key==="ArrowLeft"?-18:18))}
 $("resize").ondblclick=()=>{$("workspace").style.removeProperty("--chat");localStorage.removeItem("wb.width")}
 new ResizeObserver(callouts).observe(scene)
-const submit=()=>task("Codex 正在结合对话更新设计…",async()=>{
+const submit=()=>task("正在读取本项目对话",async()=>{
  const text=input.value.trim()
+ $("pending").textContent=text
+ $("pending").hidden=false
+ $("feed").scrollTop=$("feed").scrollHeight
  if(s.run||!s.project) {
-  const result=await api("route",{demo:s.demo,project:s.project,revision:rev(),text})
+  const result=await api("route",{demo:s.demo,project:s.project,revision:rev(),anchor:s.anchor,text})
   if(result.fresh)return submitText(text,[],result.project)
   if(s.demo)return projectDialog(true,true)
  }
  return submitText(text,s.unlock)
-})
+},true)
 const actions={
  close:()=>modal.close(),
+ quota:quota.open,
+ refreshQuota:()=>quota.refresh(true),
+ confirm,
+ batch:()=>{
+   if(!input.value.trim()){
+     input.value=s.chat.at(-1).questions.slice(0,5).map((_,j)=>(j+1)+". ").join("\n")
+     input.setSelectionRange(3,3)
+   }
+   input.focus()
+   fitText()
+ },
  files:()=>native("files"),
  mode:()=>show("AI 工作站",modeDialog(s,menu)),
  switchMode:value=>{
@@ -477,11 +553,11 @@ const actions={
   show(m.label,'<h3>'+h(m.mpn||"器件待选")+'</h3><p>'+h(m.note)+'</p><p class="muted">'+[m.code,m.brand,m.package].filter(Boolean).map(h).join(" · ")+'</p><div class="end">'+button("tab","list","查看候选器件","primary",'data-value="bom"')+'</div>')
  },
  inquire:()=>task("正在核对候选料号与数量档…",async()=>{
-   s.moduleQuote=await api("modules",{project:s.project,revision:rev()})
+   s.moduleQuote=await api("modules",{project:s.project,revision:rev(),anchor:s.anchor})
    renderStage()
  }),
  help:()=>show("愿板使用指南",`
-   <h3>工程 Agent</h3><p>从顶栏切换工作模式或查看最近的执行记录。Agent 会按当前选型策略检查首选方案，符合范围且未超预算时继续生成工程。遇到约束冲突、条件缺失或工程限制时暂停。设计对话模式保留手动导出。</p>
+   <h3>工程 Agent</h3><p>聊天会自动保存为草稿。可一次回答多项，确认需求后才生成首版。改版也需要确认。工程 Agent 在选型、预算和约束允许时自动生成工程。设计对话模式保留手动导出。</p>
    <h3>从一句想法开始</h3><p>用自己的话描述产品，按 Enter 发送，Shift + Enter 换行。点击输入框下方的模型名可以选择模型与思考深度。项目保存在本机，发送后将由 Codex 结合近期对话分析。</p>
    <h3>查看元件和报价</h3><p>使用滚轮缩放电路板，拖动画布平移。点击元件可查看型号、封装和规格书。在“选型设置”中切换偏好和备料比例，或通过“更新报价”查询商城、读取复核表。</p>
    <h3>生成可编辑工程</h3><p>从项目库打开「刺绣工坊丝线柜」或「文物运输箱」，点「导出 → 生成完整工程」。完成后可在画布查看顶底层、外壳、仿真和原理图。</p>
@@ -497,7 +573,13 @@ const actions={
  },
  settings:()=>settings(false),prices:()=>settings(true),
  iso:()=>{s.view="iso";resetView();renderStage()},top:()=>{s.view="top";resetView();renderStage()},
- phase:key=>{if(flowAt(s)){resetView();flowAt(s).select(key)}},
+ phase:key=>{
+   resetView()
+   s.product=key==="product"
+   if(s.product||!flowAt(s))renderStage()
+   else flowAt(s).select(key)
+ },
+ orbit:key=>productView?.control(key),
  follow:()=>{const f=flowAt(s);resetView();f.select(f.stage,false)},
  layer:n=>{flowAt(s).layer=Number(n);renderStage()},
  simulation:key=>{const f=flowAt(s);f.after=key==="after";f.start=null;f.paused=null;renderStage()},
@@ -508,7 +590,9 @@ const actions={
  plus:()=>changeZoom(10),minus:()=>changeZoom(-10),
  labels:()=>{s.labels=!s.labels;document.querySelector(".design-svg")?.classList.toggle("quiet",!s.labels);transform()},
  rotate:()=>{s.rotation=(s.rotation+90)%360;s.x=s.y=0;s.zoom=s.rotation%180?Math.max(45,Math.min(100,Math.round(100*$("canvas").clientHeight/$("boardwrap").clientWidth))):100;transform()},
- expand:()=>{$("workspace").classList.toggle("expanded");resetView();transform()},
+ expand:()=>{const full=$("workspace").classList.toggle("expanded");resetView()
+   if(productView)document.querySelector('[data-act="expand"]').innerHTML=i(full?"shrink":"expand")
+   else transform()},
  quick:value=>{input.value=value;input.focus();const m=value.match(/\d+/);if(m)input.setSelectionRange(m.index,m.index+m[0].length)},
  retry:()=>{input.value=s.blocked.text;input.focus()},
  exports:exportsDialog,
@@ -517,6 +601,7 @@ const actions={
  requirements:()=>download("requirements.json",JSON.stringify(s.run,null,2))
 }
 async function produce(value) {
+ s.product=false
  const {result,option}=s
  result.flows??={}
  const previous=result.flows[option]
@@ -590,18 +675,28 @@ modal.addEventListener("click",e=>{
  const r=modal.getBoundingClientRect()
  if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)modal.close()
 })
+function fitText(){
+ input.style.height=""
+ if(input.value.includes("\n")||input.scrollHeight>input.clientHeight+4)input.style.height=Math.min(166,input.scrollHeight+3)+"px"
+}
+input.addEventListener("input",fitText)
 input.addEventListener("keydown",e=>{
  if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();$("wish").requestSubmit()}
 })
 $("wish").onsubmit=e=>{
  e.preventDefault()
- if(!input.value.trim()||working)return
+ if(!input.value.trim()||working||!last())return
+ if(s.draft&&!s.reason&&!s.blocked&&/^(?:(?:确认|確認)(?:需求|修改)?[，, ]*)?(?:生成|开始|開始|做)(?:做|生成)?(?:第[一二两12]|首|新|下一)版(?:方案)?[。！! ]*$/.test(input.value.trim())){
+   input.value="";fitText();confirm();return
+ }
+ if(/^(?:\s*\d+\.\s*)+$/.test(input.value))return
  submit()
 }
 document.querySelectorAll("[data-ico]").forEach(el=>el.outerHTML=i(el.dataset.ico,el.dataset.size))
 if(Number(localStorage.getItem("wb.width")))resize(Number(localStorage.getItem("wb.width")))
 task("正在打开工作台…",async()=>{
  Object.assign(s,await api("setup"))
+ quota.refresh()
  checkConnection(api)
  const first=s.models[0]
  if(first)Object.assign(s,{model:first.id,effort:first.efforts.includes("medium")?"medium":first.preferred})

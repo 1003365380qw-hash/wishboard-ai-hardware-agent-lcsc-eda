@@ -9,6 +9,7 @@ import {tmpdir} from "node:os";
 import {basename, dirname, join} from "node:path";
 import test, {type TestContext} from "node:test";
 import {createServer} from "../src/web/server.ts";
+import {available} from "../src/schematic/build.ts";
 import {bill} from "../src/parts/csv.ts";
 import quote from "../examples/parts/tiers-demo.json" with {type:"json"};
 
@@ -79,6 +80,29 @@ test("工程 Agent 区分当前可生成的方案与锁定位置的设计，进�
   const locked=await json("/api/parts",{demo:"dual"});
   assert.match(locked.engineeringBlocks[0],/保留约束/);
   assert.deepEqual(await json("/api/progress?id=other"),{steps:[]});
+});
+
+test("原理图流按选型输出真实引线，最终报告与事件可核对，失败不提供工程下载", {skip:!available()},async t=>{
+  const {request,json}=await workbench(t);
+  async function stream(demo:string,engineering:boolean) {
+    const selected=await json("/api/parts",{demo});
+    const res=await request("/api/schematic",{method:"POST",
+      headers:{"Content-Type":"application/json",Accept:"application/x-ndjson"},
+      body:JSON.stringify({selection:selected.files["selection.json"],index:0,engineering,official:engineering})
+    });
+    assert.match(res.headers.get("Content-Type")!,/^application\/x-ndjson/);
+    return (await res.text()).trim().split("\n").map(line=>JSON.parse(line));
+  }
+  const output=await stream("atelier",false);
+  const frames=output.filter(e=>e.frame?.kind==="part").map(e=>e.frame);
+  const reply=output.at(-1).result;
+  assert.equal(frames.length,reply.info.parts);
+  assert.equal(frames.flatMap(f=>f.leads).length,reply.info.wires);
+  assert.equal(new Set(frames.flatMap(f=>f.leads).map(l=>l.net)).size,reply.info.nets);
+  assert.ok(output.every(e=>!e.error));
+  const failed=await stream("dual",true);
+  assert.match(failed.at(-1).error,/保留约束/);
+  assert.ok(failed.every(e=>!e.result));
 });
 
 test("工作台仅响应本机同源的合法请求，不公开磁盘路径",async t=>{

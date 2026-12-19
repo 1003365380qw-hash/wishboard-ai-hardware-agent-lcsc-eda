@@ -126,21 +126,19 @@ const stats=(c,r)=>`<div class="metrics">
 </div>`
 export function preview(s) {
  const {option}=s, c=opt(s),r=s.result?.report,f=s.run.state.fields,p=s.run.brief.plan
- const files=s.result?.views?.[option],names={layer1:"顶层",layer2:"底层",assembly:"外壳",wave:"仿真",schematic:"原理图"}
- const artifact=files&&Object.hasOwn(names,s.view)?files[s.view]:null
- const view=artifact||s.view==="top"?s.view:"iso"
+ const view=s.view==="top"?s.view:"iso"
  const [width,height]=String(f.boardMm).split("x").map(Number)
- const board=artifact?`<img class="artifact" src="${h(artifact)}" alt="${names[view]}">`:p?conceptSvg(f,p,view,s.labels):boardSvg({choice:c,points:f.points,width,height,holes:f.holes,view})
+ const board=p?conceptSvg(f,p,view,s.labels):boardSvg({choice:c,points:f.points,width,height,holes:f.holes,view})
  return `<div class="canvas ${view==="top"?"top-view":""}" id="canvas">
    <div class="boardwrap" id="boardwrap">${board}</div>
    <div class="modes well">
-     ${button("iso","cube",files?"概念":"立体","bare",'aria-pressed="'+(view==="iso")+'"')}
-     ${files?Object.entries(names).map(([key,name])=>button("artifact","",name,"bare",'data-value="'+key+'" aria-pressed="'+(view===key)+'"')).join(""):button("top","layers","俯视","bare",'aria-pressed="'+(view==="top")+'"')}
+     ${button("iso","cube","立体","bare",'aria-pressed="'+(view==="iso")+'"')}
+     ${button("top","layers","俯视","bare",'aria-pressed="'+(view==="top")+'"')}
    </div>
-    <div class="corner well">${artifact?`<a class="bare artifact-download" href="${h(files.url)}" download title="下载工程">${i("export",17)}</a>`:square("labels","tags","显示或隐藏器件标注")}${square("expand","expand","展开或收起画布")}</div>
+    <div class="corner well">${square("labels","tags","显示或隐藏器件标注")}${square("expand","expand","展开或收起画布")}</div>
    <div class="callouts" id="callouts"></div>
    <div class="canvas-note"><svg width="41" height="38" viewBox="0 0 44 40" aria-hidden="true"><path d="M16 26V5" stroke="#4783ca" stroke-width="1.6"/><path d="M16 26 3 34" stroke="#bc594d" stroke-width="1.6"/><path d="M16 26 38 31" stroke="#159776" stroke-width="1.6"/><circle cx="16" cy="26" r="2.5" fill="#627773"/><circle cx="16" cy="5" r="2.5" fill="#4783ca"/><circle cx="3" cy="34" r="2.5" fill="#bc594d"/><circle cx="38" cy="31" r="2.5" fill="#159776"/></svg>
-      <span>${f.boardMm?fmt("boardMm",f.boardMm):"尺寸待定"}${f.layers?" · "+h(f.layers)+" 层板":""}<small>${artifact?({layer1:"顶层走线",layer2:"底层走线 · 隐藏地铜",assembly:"样壳分解示意",wave:"RC 等效模型",schematic:"嘉立创原理图"})[view]:p?"功能示意 · 器件待验证":"布局示意，非实际 PCB"}</small></span>
+      <span>${f.boardMm?fmt("boardMm",f.boardMm):"尺寸待定"}${f.layers?" · "+h(f.layers)+" 层板":""}<small>${p?"功能示意 · 器件待验证":"布局示意，非实际 PCB"}</small></span>
    </div>
    <div class="zoom well">${square("minus","minus","缩小")}<button class="bare zoom-value" title="重置缩放" data-act="fit">${s.zoom}%</button>${square("plus","plus","放大")}<em></em>${square("rotate","rotate","旋转 90°")}${square("fit","fit","适应画布")}</div>
   </div>

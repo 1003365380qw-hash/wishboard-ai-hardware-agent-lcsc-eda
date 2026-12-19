@@ -1,40 +1,19 @@
 import {icon as i} from "./icons.js"
 import {conceptParts} from "./views.js"
 import {desktop,native,initialMode,checkConnection,recentProjects,renderAgent,modeDialog,nextStep,step,finish,buildWithProgress} from "./agent.js"
-import {h,button,square,labels,strategies,sources,demos,tabs,feed,spec,bom,cost,preview,empty,opt,codeName,partInfo,money,list,fmt,version} from "./views.js"
+import {h,button,square,labels,strategies,sources,demos,tabs,feed,spec,bom,cost,empty,opt,codeName,partInfo,money,list,fmt,version} from "./views.js"
 const $=id=>document.getElementById(id)
-const depth={none:"无",minimal:"最小",low:"低",medium:"中",high:"高",xhigh:"很高",max:"最大",ultra:"超高",persistent:"持续"}
+import {modelMenu,modelLabel,depth} from "./model-menu.js"
+import {studio,sequence,flowAt,animate,report} from "./studio.js"
 function agentSettings(){
- const option=(val,label)=>'<option value="'+h(val)+'">'+h(label)+'</option>'
- show("Codex 模型与思考深度",`<form id="agentForm">
-   <div id="agentOptions">
-   <label>模型${s.models.length?'<select id="model">'+option("","跟随 Codex 默认模型")+s.models.map(m=>option(m.id,m.id)).join("")+'</select>':'<input id="model" placeholder="填写本机可用的模型 ID，留空使用默认模型">'}</label>
-   <label>思考深度<select id="effort"></select></label>
-   <p class="muted">发送时，Codex 会读取本次输入、本项目最近 16 轮对话和已保存的需求与约束。可用模型与额度取决于你的账号。</p></div>
-   <div class="end">${button("close","","取消")}<button class="primary">应用设置</button></div></form>`)
- const form=$("agentForm"),model=$("model"),effort=$("effort")
- model.value=s.model||""
- function listDepth(){
-   const row=s.models.find(m=>m.id===model.value)
-   const items=row?.efforts||(!s.models.length?["low","medium","high","xhigh"]:[])
-   effort.innerHTML=option("","默认"+(row?.preferred?" · "+depth[row.preferred]:""))+
-     items.map(id=>option(id,depth[id]+" · "+id)).join("")
-   effort.disabled=!model.value.trim()||!items.length
-   if(model.value===s.model&&items.includes(s.effort))effort.value=s.effort
- }
- model.oninput=listDepth
- listDepth()
- form.onsubmit=e=>{
-  e.preventDefault()
-  const pref={engine:"codex",model:model.value.trim(),effort:effort.disabled?"":effort.value}
-  localStorage.setItem("wb.agent",JSON.stringify(pref))
-  Object.assign(s,pref);modal.close();renderChat();toast("已应用，将用于下一条需求")
- }
+ if(modal.open)modal.close()
+ picker.toggle()
 }
 const modal=$("modal"), input=$("text"), scene=$("scene")
 const s={demo:"dual",project:"",run:null,result:null,option:0,tab:"preview",view:"iso",engine:"codex",mode:initialMode(),
   source:"snapshot",strategy:"cost",sparePct:0,strict:false,head:0,unlock:[],zoom:100,rotation:0,x:0,y:0,labels:true}
 let working=false,toastTimer,upload=null,pendingWish=false
+const picker=modelMenu(s,$("engine"),renderChat)
 const rev=()=>s.run?.state.revision||0
 const name=()=>s.demo?demos[s.demo]:s.project||"新设计"
 const last=()=>rev()===s.head
@@ -70,6 +49,7 @@ function reportError(e) {
 }
 async function task(title,fn) {
  if(working)return
+ picker.close(false)
  working=true
  native("busy")
  let failed=false
@@ -85,6 +65,9 @@ async function task(title,fn) {
   working=false
   native("idle")
   $("workspace").inert=false
+  document.querySelector("#workspace aside").inert=false
+  $("tabs").inert=false
+  $("workspace").classList.remove("building")
   document.querySelector(".topbar").inert=false
   $("busy").hidden=true
   finish(s,failed)
@@ -153,18 +136,19 @@ function renderStage() {
    "bare tab",attr(key)+' aria-pressed="'+(s.tab===key)+'"')).join("")+
    '<span class="grow"></span>'+(s.run?.brief.plan||!s.run?"":button("settings","sliders","选型设置","bare settings",'title="选型设置" '+(s.run?.brief.status==="ready_for_review"?"":"disabled")))
  scene.className="scene "+s.tab
- scene.innerHTML=!s.run?"":s.tab==="spec"?spec(s):s.run.brief.plan?(s.tab==="preview"?preview(s):conceptParts(s)):!c?empty("尚未生成器件方案",s.problem||"请先补充完整的硬件需求。","spec","查看需求清单"):
-   s.tab==="preview"?preview(s):s.tab==="bom"?bom(s):cost(s)
+ scene.innerHTML=!s.run?"":s.tab==="spec"?spec(s):s.run.brief.plan?(s.tab==="preview"?studio(s):conceptParts(s)):!c?empty("尚未生成器件方案",s.problem||"请先补充完整的硬件需求。","spec","查看需求清单"):
+   s.tab==="preview"?studio(s):s.tab==="bom"?bom(s):cost(s)
  scene.scrollTop=0
  if($("boardwrap")) {
   $("boardwrap").querySelectorAll("[data-code]").forEach(node=>node.dataset.act="part")
   transform()
+  animate(flowAt(s))
  }
 }
 function renderChat() {
  renderAgent(s)
  const engine=(s.model||"Codex 自动")+(s.effort?" · "+depth[s.effort]:"")
- $("engine").innerHTML=i("spark",16)+"<span>"+h(engine)+"</span>"+i("down",13)
+ $("engine").innerHTML=modelLabel(s)
  $("engine").title=engine+" · 切换模型和思考深度"
  $("history").innerHTML=i("history",16)+(rev()?"版本 "+rev():"版本记录")
  $("history").disabled=!rev()
@@ -408,7 +392,7 @@ function callouts() {
  root.innerHTML='<svg width="100%" height="100%">'+paths.join("")+'</svg>'+labels.join("")
 }
 function changeZoom(delta) {
- s.zoom=Math.max(40,Math.min(260,s.zoom+delta))
+ s.zoom=Math.max(40,Math.min(flowAt(s)?600:260,s.zoom+delta))
  transform()
 }
 function drag(event,move) {
@@ -513,7 +497,13 @@ const actions={
  },
  settings:()=>settings(false),prices:()=>settings(true),
  iso:()=>{s.view="iso";resetView();renderStage()},top:()=>{s.view="top";resetView();renderStage()},
- artifact:value=>{s.view=value;resetView();renderStage()},
+ phase:key=>{if(flowAt(s)){resetView();flowAt(s).select(key)}},
+ follow:()=>{const f=flowAt(s);resetView();f.select(f.stage,false)},
+ layer:n=>{flowAt(s).layer=Number(n);renderStage()},
+ simulation:key=>{const f=flowAt(s);f.after=key==="after";f.start=null;f.paused=null;renderStage()},
+ symbol:key=>{const f=flowAt(s);f.native=key==="native";f.start=null;f.paused=null;resetView();renderStage()},
+ play:()=>flowAt(s).play(),
+ inspect:()=>show("工程检查记录",report(flowAt(s))),
  fit:()=>{resetView();transform()},
  plus:()=>changeZoom(10),minus:()=>changeZoom(-10),
  labels:()=>{s.labels=!s.labels;document.querySelector(".design-svg")?.classList.toggle("quiet",!s.labels);transform()},
@@ -527,36 +517,44 @@ const actions={
  requirements:()=>download("requirements.json",JSON.stringify(s.run,null,2))
 }
 async function produce(value) {
-   const {info,url,png,pdf,top,bottom,assembly,wave}=await buildWithProgress(api,{selection:s.result.files["selection.json"],index:s.option,official:value!=="draft",engineering:value==="engineering"})
-   const eng=info.engineering
-   step(eng?"工程包已保存到项目文件夹":"原理图与检查结果已保存")
-   if(eng){
-     s.result.views??={}
-     s.result.views[s.option]={layer1:top,layer2:bottom,assembly,wave,schematic:png,url}
-     s.view="layer1"
-     resetView()
-     changeTab("preview")
-   }
-   const view=(link,label)=>`<a href="${h(link)}" target="_blank" rel="noopener"><img src="${h(link)}" alt="${label}"><span>${label} ↗</span></a>`
-   show(eng?"工程已生成":"原理图已生成",`<p>方案 ${s.option+1} · ${info.parts} 个元件 · ${info.nets} 个网络 · ${info.wires} 段引线</p>
-    ${eng?`<div class="eng-gallery">${view(top,"顶层走线")}${view(bottom,"底层走线 · 顶视")}${view(assembly,"外壳分解示意")}${view(wave,"等效仿真波形")}</div>
-    <p class="green">PCB 原生 DRC 通过 · ${eng.traces} 段走线 · ${eng.vias} 个过孔 · ${eng.rats} 条飞线</p>
-    <p>布线检查 ${eng.warnings} 个警告，焊盘检查 ${eng.padWarnings} 个警告。制板文件${eng.gerber?.verified?"已逐段核对走线和线宽，并核对过孔、位号和飞针网络":"未完成比对，未收入下载包"}。</p>
-    <p>底层地铜已回读。USB-C 长圆槽按实际方向复算的最小环宽为 ${eng.copper.slotMinMil} mil，保留圆孔算法的警告供复核。</p>
-    <p>100 kHz 上升时间 · ${eng.simulation.lines.map(l=>l.net+" "+l.worstNs.toFixed(1)+" ns").join(" / ")} · 估算最低电压 ${eng.simulation.worstV.toFixed(3)} V</p>
-    <p class="muted">${h(eng.simulation.scope)}</p>
-    <p>试装样壳 ${eng.enclosure.sizeMm.join(" × ")} mm · 底座和上盖网格已闭合</p>`:""}
-    <p class="green">离线网表比对通过，ERC 有 ${info.ercErrors} 个错误，${info.ercWarnings} 个警告。</p>
-    ${info.nativeVerified?'<p>嘉立创复验通过，已比对 '+info.readback.pins+' 个引脚连接。</p>':""}
-    ${png?'<a href="'+h(png)+'" target="_blank" rel="noopener"><img class="sheet-export" src="'+h(png)+'" alt="点击查看高清原理图"></a>':""}
-    <p>${info.drawing?"图面规范检查　"+info.drawing.errors+" 个错误，"+info.drawing.warnings+" 个警告":"图面规范检查未运行"}</p>
-    <p class="muted">未验证　${info.pending.map(h).join("、")}</p>
-    <p>请完整解压，保留工程目录结构，再打开 WishBoard-M4.eprj3。</p><p class="muted">${h(info.scope)}</p>
-    <div class="end">${pdf?'<a href="'+h(pdf)+'" target="_blank" rel="noopener">打开原理图 PDF</a>':""}<a href="${h(url)}" download>${i("export")} 下载工程与检查摘要</a></div>`,!!png)
+ const {result,option}=s
+ result.flows??={}
+ const previous=result.flows[option]
+ let currentStage
+ const flow=sequence(value,()=>{
+  if(flowAt(s)!==flow||s.tab!=="preview")return
+  const next=flow.pin||flow.stage
+  if(currentStage!==next){currentStage=next;resetView()}
+  renderStage()
+  renderAgent(s)
+ })
+ result.flows[option]=flow
+ $("workspace").inert=false
+ $("workspace").classList.add("building")
+ document.querySelector("#workspace aside").inert=true
+ $("tabs").inert=true
+ changeTab("preview")
+ renderAgent(s)
+ try{
+  const out=await buildWithProgress({selection:result.files["selection.json"],index:option,
+    official:value!=="draft",engineering:value==="engineering"},flow.push)
+  previous?.dispose()
+  step(out.info.engineering?"工程包已保存到项目文件夹":"原理图与检查结果已保存")
+  flow.settle(out)
+ }catch(e){
+  if(previous?.result){
+   flow.dispose()
+   result.flows[option]=previous
+   resetView()
+   renderStage()
+  }else flow.settle(null,e.message)
+  throw e
+ }
 }
 document.addEventListener("click",e=>{
  const el=e.target.closest("[data-act]")
- if(!el||working||el.disabled)return
+ if(!el||el.disabled)return
+ if(working&&!(flowAt(s)?.live&&["phase","follow","layer","simulation","play","fit","minus","plus","rotate","expand","labels","iso","top"].includes(el.dataset.act)))return
  try {actions[el.dataset.act]?.(el.dataset.value,el)}
  catch(error){reportError(error)}
 })

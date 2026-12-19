@@ -11,7 +11,7 @@ import {compareNative,regions} from "./check.ts";
 import {checkDrawing} from "../inspection.ts";
 import {randomBytes} from "node:crypto";
 import {legend,placement,type BoardSpec} from "../engineering/layout.ts";
-import {generate,verify,readCopper} from "../engineering/generate.ts";
+import {generate,verify,readCopper,type Progress} from "../engineering/generate.ts";
 
 const scripts=fileURLToPath(new URL("../../.agents/skills/easyeda-eprj3/scripts/",import.meta.url));
 export const available=()=>existsSync(join(scripts,"build.js"));
@@ -103,7 +103,7 @@ function archive(dir:string,names:string[]){
  footer.writeUInt32LE(table.length,12);footer.writeUInt32LE(offset,16);
  return Buffer.concat([...bodies,table,footer]);
 }
-export function buildSchematic(choice:Choice,official=false,spec?:BoardSpec,progress:(stage:string)=>void=()=>{}) {
+export function buildSchematic(choice:Choice,official=false,spec?:BoardSpec,progress:Progress=()=>{}) {
  progress("核对器件与原理图连接");
  if(spec&&!official)throw Error("工程布线需要嘉立创专业版系统库");
  if(!available())throw Error("未发现 easyeda-eprj3 工程技能，请按工作台指南安装。");
@@ -116,16 +116,18 @@ export function buildSchematic(choice:Choice,official=false,spec?:BoardSpec,prog
  const args=["--design",source,"--dir",project,...(spec?[]:["--schematic-only"])];
  const design=defineSchematic(choice,official);
  const layout=spec?placement(design,spec):null;
+ progress("放置原理图符号",{kind:"plan",parts:design.parts.map(({id,value})=>({id,value,at:design.sch.place[id]})),official});
  const sheet="sch/Schematic1/"+design.sheetNames[0]+".esch2";
  const ids=design.parts.map(p=>p.id);
  const save=()=>writeFileSync(source,JSON.stringify({...design,...layout},null,2)+"\n");
  save();
  const geo=JSON.parse(run("build",...args,"--geometry"));
- const nets=wireSheet(design,geo);
- if(layout)progress("布线、等效仿真与样壳建模");
- const outputs=spec&&layout?generate(dir,design,spec,layout,geo.footprints):null;
+ progress("连接引脚与网络");
+ const nets=wireSheet(design,geo,(ref,pins,leads)=>progress("",{kind:"part",ref,leads,
+   pins:pins.map(({num,net,rotation,sheetAt})=>({num,net,rotation,sheetAt}))}));
+ const outputs=spec&&layout?generate(dir,design,spec,layout,geo.footprints,progress):null;
  save();
- progress("写入嘉立创可编辑工程");
+ progress("写入嘉立创可编辑工程",{kind:"checking",parts:ids.length,nets:Object.keys(nets).length,wires:design.sch.wires.length});
  run("build",...args,"--plan");
  try{run("build",...args,"--report",report)}
  catch(error){
@@ -140,6 +142,7 @@ export function buildSchematic(choice:Choice,official=false,spec?:BoardSpec,prog
  const left=new Set(design.sch.ports.filter(t=>t.dir?.x===-1).map(t=>t.at.join(",")));
  normalize(join(project,sheet),official?io:undefined,left);
  const pcbFile=join(project,"pcb","PCB1.epcb2");
+ progress("检查工程文件",{kind:"gate",key:"files"});
  let copper;
  if(layout){
    progress("底层铺铜与网络回读");
@@ -149,6 +152,7 @@ export function buildSchematic(choice:Choice,official=false,spec?:BoardSpec,prog
    if(!pour.ok||!pour.value?.id)throw Error("工程未能完成底层铺铜");
    normalize(pcbFile,undefined,new Set(),legend(layout));
    copper=readCopper(pcbFile,pour.value.id);
+   progress("地铜回读完成",{kind:"gate",key:"copper"});
  }
  progress(official?"复验图面、网表与电气规则":"复核草稿网表");
  const drawing=official?checkDrawing(join(project,sheet),dir):null;
@@ -163,6 +167,7 @@ export function buildSchematic(choice:Choice,official=false,spec?:BoardSpec,prog
  const readback=native?compareNative(readFileSync(join(dir,"native.net"),"utf8"),native.refs,nets,ids):null;
  if(native&&(!native.passed||result.schDrc?.total!==0))
    throw Error("客户端电气检查未通过，已停止导出。请查看本机 runs/schematics 下的检查报告。");
+ progress("引脚与网表复核完成",{kind:"gate",key:"netlist"});
  if(layout){
    progress("复核 PCB、制板文件与装配");
    const drc=run("drc","--dir",project,"--routed","--design",source,"--json");
@@ -180,7 +185,7 @@ export function buildSchematic(choice:Choice,official=false,spec?:BoardSpec,prog
    manufacturingReady:false,scope:engineering?"所有测点均在板上，底层已铺地。走线图隐藏铜面。坐标表按顶层封装原点生成，需复核贴装旋转。"+engineering.enclosure.scope:
      official?"已通过本机原理图检查。未生成 PCB 或制造文件，未做实物验证。":
      "离线原理图草稿，芯片和接口为逻辑符号，未绑定完整封装。无 PCB 或制造文件。"};
- progress("整理工程包与检查记录");
+ progress("整理工程包与检查记录",{kind:"gate",key:"board"});
  writeFileSync(join(dir,"summary.json"),JSON.stringify({info,nets},null,2)+"\n");
  writeFileSync(join(dir,"BOM.csv"),bill(choice));
  const names=[entry,sheet,"sch/Schematic1/Schematic1.ecfg","sch/Schematic1/Schematic1.evar"].map(n=>"WishBoard-M4/"+n);

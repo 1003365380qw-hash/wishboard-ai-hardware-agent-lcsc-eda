@@ -86,10 +86,11 @@ export function defineSchematic(choice:Choice,official=false){
 export type Diagram=ReturnType<typeof defineSchematic>;
 
 // 版面中所有符号均使用零度放置。短引线按功能区域限制在左右或上下，不跨过器件本体。
-export function wireSheet(design:Diagram,geom:Geometry){
+export function wireSheet(design:Diagram,geom:Geometry,onPart?:(ref:string,pins:Geometry["parts"][number]["pins"],leads:Wire[])=>void){
  const wires:Wire[]=[];
  const nets:Record<string,string[]>={};
  for(const item of geom.parts){
+   const from=wires.length;
    const p={id:item.ref,pins:item.pins};
    const model=design.parts.find(x=>x.id===p.id);
    if(!model||Object.keys(model.pins).length!==p.pins.length)throw Error("器件几何与引脚数不一致 "+p.id);
@@ -112,6 +113,7 @@ export function wireSheet(design:Diagram,geom:Geometry){
      wires.push({net,points:[[x,y],at],label:false});
      (nets[pin.net]??=[]).push(p.id+"."+pin.num);
    }
+   onPart?.(item.ref,item.pins,wires.slice(from));
  }
  if(geom.parts.length!==design.parts.length||Object.values(nets).some(list=>list.length<2))
    throw Error("存在遗漏的器件或悬空的网络");

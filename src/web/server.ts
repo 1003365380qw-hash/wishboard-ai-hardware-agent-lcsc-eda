@@ -144,11 +144,20 @@ export function createServer() {
         const choice=options[data.index],official=data.official===true,spec=data.engineering===true?selection?.spec:undefined;
         const id=typeof data.job==="string"&&/^[a-zA-Z0-9-]{12,64}$/.test(data.job)?data.job:"";
         job=id?{id,steps:[]}:undefined;
+        const streaming=req.headers.accept==="application/x-ndjson";
+        if(streaming){
+          res.setHeader("Content-Type","application/x-ndjson; charset=utf-8");
+          res.flushHeaders();
+        }
         generating=true;
         const {dir,info}=await new Promise<ReturnType<typeof buildSchematic>>((resolve,reject)=>{
           const worker=new Worker(new URL("./schematic.ts",import.meta.url),{workerData:{choice,official,spec}});
           worker.on("message",v=>{
-            if(typeof v.stage==="string") { if(job?.id===id) job.steps.push(v.stage); return; }
+            if(typeof v.stage==="string") {
+              if(v.stage&&job?.id===id)job.steps.push(v.stage);
+              if(streaming&&!res.destroyed)res.write(JSON.stringify({stage:v.stage,frame:v.frame})+"\n");
+              return;
+            }
             v.error?reject(Error(v.error)):resolve(v);
           });
           worker.once("error",reject);
@@ -162,8 +171,10 @@ export function createServer() {
           reports.set(link,{dir,name});
           return link;
         }
-        return sendJson(res,{info,url,steps:job?.steps,png:preview("native.png"),pdf:preview("native.pdf"),
-          top:preview("top.svg"),bottom:preview("bottom.svg"),assembly:preview(info.engineering?.rendered?"assembly.png":"assembly.svg"),wave:preview("waveforms.svg")});
+        const result={info,url,steps:job?.steps,png:preview("native.png"),pdf:preview("native.pdf"),
+          top:preview("top.svg"),bottom:preview("bottom.svg"),assembly:preview(info.engineering?.rendered?"assembly.png":"assembly.svg"),wave:preview("waveforms.svg")};
+        if(streaming)return res.end(JSON.stringify({result})+"\n");
+        return sendJson(res,result);
       }
       if(path==="/api/parts") {
         const {dir,report,bills,spec}=await parts(data);
@@ -181,7 +192,13 @@ export function createServer() {
       throw new RequestError(404,"没有该接口");
     } catch(error) {
       req.resume();
-      if(res.destroyed || res.headersSent) return;
+      if(res.destroyed) return;
+      if(res.headersSent){
+        if(!res.writableEnded && String(res.getHeader("Content-Type")||"").startsWith("application/x-ndjson"))
+          res.end(JSON.stringify({error:error instanceof Error && !("code" in error)?error.message:"工程生成中断，请检查客户端状态。"})+"\n");
+        else if(!res.writableEnded)res.end();
+        return;
+      }
       if(!(error instanceof Error) || "code" in error || error instanceof SyntaxError || error instanceof TypeError)
         return sendJson(res,{error:"处理失败，请检查本机存档和工作目录"},500);
       const status=error instanceof RequestError?error.status:error instanceof RevisionConflict?409:400;

@@ -1,5 +1,6 @@
 import {icon as i} from "./icons.js"
 import {button,h,opt} from "./views.js"
+import {flowAt} from "./studio.js"
 
 const $=id=>document.getElementById(id)
 export const desktop=!!window.chrome?.webview?.postMessage
@@ -47,9 +48,10 @@ export function renderAgent(s) {
  const next=$("nextAction")
  next.innerHTML=""
  if(!s.run||s.mode!=="agent"||(!s.demo&&s.head!==s.run.state.revision))return
- const generated=s.result?.views?.[s.option]
+ const flow=flowAt(s),generated=flow?.result
  const reason=nextStep(s)
- if(generated&&!s.blocked) next.innerHTML=i("ok",17)+"<span>已生成工程</span>"+'<a href="'+h(generated.url)+'" download>下载工程包</a>'
+ if(flow?.live)next.innerHTML='<i class="spin"></i><span>'+h(flow.status)+'</span>'
+ else if(generated&&!s.blocked) next.innerHTML=i("ok",17)+"<span>"+h(flow.status)+"</span>"+button("inspect","list","检查记录","bare")
  else if(reason) next.innerHTML=i("spark",16)+'<span title="'+h(reason)+'">'+h(reason)+'</span>'+button("mode","","详情","bare")
  else next.innerHTML=i("chip",17)+"<span>可生成嘉立创工程</span>"+button("schematic","bolt","运行工程","bare",'data-value="engineering"')
 }
@@ -80,29 +82,39 @@ export function finish(s,failed) {
  current=null
  renderAgent(s)
 }
-export async function buildWithProgress(api,options) {
- const id=crypto.randomUUID()
- let ended=false,seen=0,timeout
+export async function buildWithProgress(options,notify) {
  step(options.engineering?"准备完整工程":"准备原理图")
- async function tick(){
-  try{
-    const {steps}=await api("progress?id="+id)
-    if(!ended)while(seen<steps.length)step(steps[seen++])
-  }catch{ /* 单次进度查询失败不影响实际工程 */ }
-  if(!ended)timeout=setTimeout(tick,750)
- }
- timeout=setTimeout(tick,300)
- try{
-  const result=await api("schematic",{...options,job:id})
-  for(const message of result.steps.slice(seen))step(message)
-  return result
- }
- finally{ended=true;clearTimeout(timeout)}
+ $("taskPanel").hidden=true
+ const response=await fetch("/api/schematic",{method:"POST",
+   headers:{"Content-Type":"application/json","Accept":"application/x-ndjson"},
+   body:JSON.stringify({...options,job:crypto.randomUUID()})})
+ if(!response.ok)throw Error((await response.json()).error||"生成请求未被接受")
+ if(!response.headers.get("content-type")?.startsWith("application/x-ndjson"))return response.json()
+ const reader=response.body.pipeThrough(new TextDecoderStream()).getReader()
+ let rest="",result
+ try {
+  for(;;){
+   const {value,done}=await reader.read()
+   if(done)break
+   const lines=(rest+value).split("\n")
+   rest=lines.pop()
+   for(const line of lines){
+     if(!line)continue
+     const event=JSON.parse(line)
+     if(event.error)throw Error(event.error)
+     if(event.stage)step(event.stage)
+     if(event.result)result=event.result
+     else notify(event)
+   }
+  }
+ }finally{reader.releaseLock()}
+ if(!result)throw Error("工程数据流中断。已保留需求和选型，请检查本机服务。")
+ return result
 }
 
 export function modeDialog(s,menu) {
  const choose=(id,icon,detail)=>menu("switchMode",icon,label(id),detail,id,s.mode===id?"ok":"right")
- const next=s.run?(s.result?.views?.[s.option]&&!s.blocked?"本方案已生成工程。":nextStep(s)||"当前方案可运行工程。"):""
+ const next=s.run?(flowAt(s)?.result&&!s.blocked?flowAt(s).status:nextStep(s)||"当前方案可运行工程。"):""
  return choose("agent","bolt","发送需求后自动选型，符合条件时调用嘉立创生成工程并复验。需要联网，不会下单。")+
    choose("chat","chat","整理需求、跟进修改与选型，工程由你手动生成。")+
    (next?"<h3>当前项目</h3><p>"+h(next)+"</p>":"")+

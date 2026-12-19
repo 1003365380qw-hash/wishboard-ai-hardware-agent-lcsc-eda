@@ -7,7 +7,7 @@ try{
   if(!process.env.LCEDA_PRO_CLI&&existsSync(file))
     process.env.LCEDA_PRO_CLI=JSON.parse(readFileSync(file,"utf8")).executable;
   const {dir,info}=buildSchematic(workerData.choice,workerData.official,workerData.spec,
-    stage=>parentPort!.postMessage({stage}));
+    (stage,frame)=>parentPort!.postMessage({stage,frame}));
   parentPort!.postMessage({dir,info});
 }catch(e){
   const msg=e instanceof Error?e.message:"";

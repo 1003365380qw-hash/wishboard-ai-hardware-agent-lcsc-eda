@@ -39,6 +39,24 @@ test("锁定接口和未定义结构时不生成虚假的原位改版",()=>{
  assert.throws(()=>placement(design,{...spec,fields:{...spec.fields,boardMm:"44x50"}}),/板框/);
  assert.throws(()=>placement(design,{...spec,fields:{...spec.fields,points:1}}),/测点|匹配/);
 });
+test("布线前仅估算器件电容，复算必须使用实际铜线与过孔",()=>{
+ const {layout,design}=fixture();
+ const pre=simulate(design,layout,0,"placed");
+ assert.equal(pre.wave.length,301);
+ assert.match(pre.report.scope,/未计走线/);
+ assert.ok(pre.report.lines.every(l=>l.mm===0&&l.viaCount===0));
+ assert.throws(()=>simulate(design,layout),/缺少总线铜线/);
+ for(const net of ["SDA","SCL"]){
+   layout.pcb.tracks.push({net,layer:1,width:8,points:[[0,0],[500,0]]});
+   layout.pcb.vias.push({net,at:[500,0],diameter:24,drill:12});
+ }
+ const final=simulate(design,layout);
+ assert.equal(final.report.phase,"routed");
+ assert.equal(final.report.lines[1].viaCount,1);
+ assert.ok(final.report.lines[1].worstNs>pre.report.lines[1].worstNs);
+ assert.deepEqual(pre.report,simulate(design,layout,0,"placed").report);
+});
+
 test("原理图和走线长度共同改变仿真，附加电容和断线能拦截",()=>{
  const {layout,design}=fixture();
  const trace=(net:string):Layout["pcb"]["tracks"][number]=>({net,layer:1,width:8,points:[[0,0],[1000,0]]});

@@ -19,7 +19,7 @@ export function lengths(layout:Layout){
  return sums;
 }
 // 一阶集中参数模型。在每个负载阶跃间采用 RC 精确解，时间和单位随波形记录。
-export function simulate(design:Diagram,layout:Layout,extraPf=0){
+export function simulate(design:Diagram,layout:Layout,extraPf=0,phase:"placed"|"routed"="routed"){
  if(!Number.isFinite(extraPf)||extraPf<0||extraPf>10000)throw Error("仿真附加电容超出范围");
  const nets=lengths(layout),sensors=design.parts.filter(p=>/^U[12]$/.test(p.id));
  const rail="VCC3V3",ground="GND",supply=3.3;
@@ -34,12 +34,13 @@ export function simulate(design:Diagram,layout:Layout,extraPf=0){
     throw Error("仿真需要输出去耦和已核对的传感器地址脚");
  const lines=["SDA","SCL"].map((net,i)=>{
    const ohm=pair("R"+(i+3),rail,net);
-   if(!nets[net])throw Error("仿真缺少总线铜线 "+net);
-   const viaCount=layout.pcb.vias.filter(p=>p.net===net).length;
-   const pf=10+8*sensors.length+nets[net]*0.18+viaCount*0.5+extraPf;
+   if(phase==="routed"&&!nets[net])throw Error("仿真缺少总线铜线 "+net);
+   const length=phase==="placed"?0:nets[net];
+   const viaCount=phase==="placed"?0:layout.pcb.vias.filter(p=>p.net===net).length;
+   const pf=10+8*sensors.length+length*0.18+viaCount*0.5+extraPf;
    // TI SLVA689 的 I²C 30% 至 70% 上升时间，另算 +5% R 和 +30% C 的组合。
    const tauNs=ohm*pf/1000,riseNs=Math.log(7/3)*tauNs,worstNs=riseNs*1.05*1.3;
-   return {net,ohm,mm:round(nets[net]),viaCount,pF:round(pf),tauNs:round(tauNs),
+   return {net,ohm,mm:round(length),viaCount,pF:round(pf),tauNs:round(tauNs),
      riseNs:round(riseNs),worstNs:round(worstNs),standard:worstNs<=1000,fast:worstNs<=300};
  });
  const baseA=.008,stepA=.040,responseUs=12,r=.45;
@@ -60,10 +61,10 @@ export function simulate(design:Diagram,layout:Layout,extraPf=0){
  const low=output(17,worstC);
  const assumptions={railV:supply,loadMa:[8,48],regulatorDelayUs:responseUs,outputOhm:r,capacitanceMinRatio:.6,
    inputPf:10,sensorPf:8,tracePfMm:.18,viaPf:.5,extraPf,ledVf:1.9,minimumTargetV:3.0,busTargetKHz:100};
- const report={model:"lumped-rc/v1",assumptions,lines,outputCaps:caps.map(p=>p.id),capUf:round(capF*1e6),
+ const report={model:"lumped-rc/v1",phase,assumptions,lines,outputCaps:caps.map(p=>p.id),capUf:round(capF*1e6),
    minV:round(output(17,capF)),worstV:round(low),ledMa:led,
    passed:low>=assumptions.minimumTargetV&&lines.every(l=>l.standard),
-   scope:"默认目标为 100 kHz。400 kHz 只作参考。等效 RC 和假设负载，未使用芯片宏模型，未验证固件、EMC 或温升。",
+   scope:(phase==="placed"?"布线前估算，未计走线和过孔电容。":"")+"默认目标为 100 kHz。400 kHz 只作参考。等效 RC 和假设负载，未使用芯片宏模型，未验证固件、EMC 或温升。",
    reference:"https://www.ti.com/lit/an/slva689/slva689.pdf"};
  const csv="t_ns,SDA_V,SCL_V,t_us,VCC_V,VCC_derated_V\n"+wave.map(w=>w.join(",")).join("\n")+"\n";
  const spice=["* WishBoard I2C release, lumped RC only","V1 VCC 0 3.3",
@@ -81,5 +82,5 @@ export function simulate(design:Diagram,layout:Layout,extraPf=0){
  const svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1130 312" font-family="Arial,sans-serif" font-size="14" fill="#143738"><rect width="1130" height="312" fill="#f6faf9"/>
    ${plot(74,0," ns",1500,0,3.4,"I2C  /  30-70%","SDA  "+lines[0].riseNs.toFixed(1)+" ns     SCL  "+lines[1].riseNs.toFixed(1)+" ns")}
    ${plot(637,3," us",45,Math.floor(low*10)/10,3.32,"3.3 V  /  8 to 48 mA","Nominal  "+report.minV.toFixed(3)+" V     60% C  "+report.worstV.toFixed(3)+" V")}</svg>`;
- return {report,csv,spice,svg};
+ return {report,csv,spice,svg,wave};
 }

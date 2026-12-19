@@ -8,6 +8,24 @@ using Microsoft.Web.WebView2.Core;
 internal sealed partial class Workstation
 {
     static readonly string Log = Path.Combine(Bin,"smoke.txt");
+    // Optional, isolated capture of the live diagram, waveforms and router for visual regression.
+    static readonly string Reel = Environment.GetEnvironmentVariable("WISHBOARD_CAPTURE")=="1"
+        ? Path.Combine(Bin, "frames-" + DateTime.UtcNow.ToString("yyyyMMddHHmmss")) : null;
+    bool capturing;
+    async Task CaptureFlow()
+    {
+        if (Reel == null) return;
+        Directory.CreateDirectory(Reel);
+        File.AppendAllText(Log,Path.GetFileName(Reel)+"\n");
+        capturing = true;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (capturing && !closing && clock.ElapsedMilliseconds<25000) {
+            var frame = Path.Combine(Reel,clock.ElapsedMilliseconds.ToString("D6")+".png");
+            using (var file=File.Create(frame))
+                await view.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,file);
+            await Task.Delay(12);
+        }
+    }
     void FinishSmoke(string message, bool ok)
     {
         File.AppendAllText(Log,message + "\n");
@@ -44,8 +62,16 @@ internal sealed partial class Workstation
             await Expect("document.body.classList.contains('welcome') && !document.getElementById('files').hidden && document.querySelector('#mode.on')", "desktop");
             await Screenshot("welcome");
             await view.ExecuteScriptAsync("document.getElementById('engine').click()");
-            await Expect("document.querySelector('#agentForm #model') && document.getElementById('effort')","model and effort");
-            await view.ExecuteScriptAsync("document.getElementById('agentForm').requestSubmit();document.getElementById('mode').click()");
+            await Expect("document.querySelector('#modelMenu:not([hidden]) [data-pick=model]') && !document.getElementById('modal').open","model menu");
+            await Screenshot("models");
+            if (await view.ExecuteScriptAsync("!!document.querySelector('.effort-row:enabled')")=="true") {
+                await view.ExecuteScriptAsync("document.querySelector('.effort-row').click()");
+                await Expect("document.querySelector('[data-pick=depth][aria-checked=true]')","reasoning effort");
+                await Screenshot("effort");
+                await view.ExecuteScriptAsync("document.querySelector('[data-pick=depth][aria-checked=true]').click()");
+            } else await view.ExecuteScriptAsync("document.querySelector('[data-pick=model]').click()");
+            await Expect("document.querySelector('#modelMenu[hidden]') && localStorage.getItem('wb.agent')","immediate model preference");
+            await view.ExecuteScriptAsync("document.getElementById('mode').click()");
             await Expect("document.querySelector('[data-act=switchMode][data-value=chat]')","mode menu");
             await view.ExecuteScriptAsync("document.querySelector('[data-act=switchMode][data-value=chat]').click();document.getElementById('mode').click();document.querySelector('[data-act=switchMode][data-value=agent]').click();document.querySelector('.topbar [data-act=projects]').click()");
             await Expect("document.querySelector('[data-act=demo][data-value=atelier]')","projects");
@@ -53,9 +79,58 @@ internal sealed partial class Workstation
             await Expect("document.querySelector('#nextAction [data-value=engineering]') && document.getElementById('boardwrap') && !document.getElementById('workspace').inert","project and engineering action",16000);
             await Screenshot("workspace");
             await Expect("document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight","window fit");
-            await view.ExecuteScriptAsync("document.querySelector('[data-act=exports]').click();document.querySelector('[data-act=schematic][data-value=draft]').click()");
-            await Expect("!document.getElementById('taskPanel').hidden","progress");
-            await Expect("document.querySelector('#modal[open] a[download]') && !document.getElementById('workspace').inert","schematic export",30000);
+            if (Environment.GetCommandLineArgs().Contains("--engineering")) {
+                await view.ExecuteScriptAsync("document.querySelector('#nextAction [data-value=engineering]').click()");
+                await Expect("document.querySelector('.live-sheet')","placing symbols",25000);
+                await Expect("document.querySelector('.live-sheet [data-draw]')","pin connections",100000);
+                var recording = CaptureFlow();
+                await Screenshot("wiring");
+                await Expect("document.querySelector('.live-plots')","pre-layout simulation",20000);
+                await Screenshot("pre-route");
+                await Expect("document.querySelector('.page-pcb .live-pcb')","routing",18000);
+                await Screenshot("routing");
+                await Expect("document.querySelector('.page-shell img')","enclosure",16000);
+                await Expect("document.querySelector('.page-check .live-pcb')","verification",18000);
+                capturing = false;
+                await recording;
+                await Expect("[...document.querySelectorAll('.page-check [data-draw]')].every(el => el.style.strokeDashoffset==='0')","visible routed copper");
+                await Screenshot("checking");
+                await Expect("document.querySelector('.work-state a[download]') && !document.getElementById('workspace').classList.contains('building')","engineering result",420000);
+                await Screenshot("verified");
+                foreach (var stage in new string[]{"schematic","sim","pcb","shell","concept","check"}) {
+                    await view.ExecuteScriptAsync("document.querySelector('[data-act=phase][data-value="+stage+"]').click()");
+                    await Expect("document.querySelector('[data-act=phase][aria-pressed=true][data-value="+stage+"]')","review "+stage);
+                    await Screenshot("review-"+stage);
+                    if(stage=="schematic"||stage=="sim"||stage=="pcb"){
+                        await view.ExecuteScriptAsync("document.querySelector('.playback').click()");
+                        await Expect("document.querySelector('.playback').textContent.includes('暂停')","play "+stage);
+                        await view.ExecuteScriptAsync("document.querySelector('.playback').click();var slider=document.getElementById('timeline');slider.value='450';slider.dispatchEvent(new Event('input'))");
+                        await Expect("document.querySelector('.playback').textContent.includes('继续') && document.getElementById('timeline').value==='450'","seek "+stage);
+                    }
+                    if(stage=="schematic"){
+                        await view.ExecuteScriptAsync("document.querySelector('[data-act=symbol][data-value=native]').click()");
+                        await Expect("document.querySelector('.page-schematic img')?.naturalWidth>0","native schematic");
+                        await Screenshot("native");
+                    }
+                    if(stage=="sim"){
+                        await view.ExecuteScriptAsync("document.querySelector('[data-act=simulation][data-value=before]').click()");
+                        await Expect("document.querySelector('.drawing-key').textContent.includes('未计')","pre-layout metrics");
+                    }
+                    if(stage=="pcb"){
+                        await view.ExecuteScriptAsync("document.querySelector('[data-act=layer][data-value=\"2\"]').click()");
+                        await Expect("document.querySelector('.drawing-key').textContent.includes('底层')","bottom layer");
+                        await view.ExecuteScriptAsync("document.querySelector('[data-act=layer][data-value=\"0\"]').click()");
+                    }
+                }
+            } else {
+                await view.ExecuteScriptAsync("document.querySelector('[data-act=exports]').click();document.querySelector('[data-act=schematic][data-value=draft]').click()");
+                await Expect("document.querySelector('.process-rail')","progress");
+                await Expect("document.querySelector('.work-state a[download]') && !document.getElementById('workspace').classList.contains('building')","schematic export",30000);
+                await Screenshot("draft");
+            }
+            await view.ExecuteScriptAsync("document.querySelector('.work-state [data-act=inspect]').click()");
+            await Expect("document.querySelector('#modal[open] .audit a[download]')","engineering log");
+            await Screenshot("audit");
             await FinishTest();
         } catch (Exception ex) { FinishSmoke(ex.Message,false); }
     }

@@ -44,7 +44,8 @@ export function placement(design:Diagram,spec:BoardSpec){
 export type Layout=ReturnType<typeof placement>;
 
 // 手工定义每条铜线的焊盘、分支和换层位置。坐标为 mil，原点位于板框左下角。
-export function route(layout:Layout,footprints:Footprint[]){
+export type CopperStep={kind:"track",track:Track}|{kind:"via",via:Via};
+export function route(layout:Layout,footprints:Footprint[],emit?:(event:CopperStep)=>void){
  const {place,tracks,vias}=layout.pcb;
  if(tracks.length||vias.length)throw Error("工程已布线，不覆盖既有铜线");
  const padMap=new Map<string,{point:Point,net:string}>();
@@ -62,7 +63,9 @@ export function route(layout:Layout,footprints:Footprint[]){
  const g="GND",v="VCC3V3",b="VBUS";
  const via=(net:string,x:number,y:number):Point=>{
    const at:Point=[round(x),round(y)];
-   vias.push({net,at,diameter:24,drill:12});
+   const via={net,at,diameter:24,drill:12};
+   vias.push(via);
+   emit?.({kind:"via",via});
    return at;
  };
  const line=(net:string,layer:1|2,width:number,...nodes:(Point|string)[])=>{
@@ -73,7 +76,9 @@ export function route(layout:Layout,footprints:Footprint[]){
      const pt=pad.point.map(round) as Point,last=points.at(-1);
      if(!last||pt[0]!==last[0]||pt[1]!==last[1])points.push(pt);
    }
-   tracks.push({net,layer,width,points});
+   const track={net,layer,width,points};
+   tracks.push(track);
+   emit?.({kind:"track",track});
  };
  const top=(net:string,...p:(Point|string)[])=>line(net,1,net===b?16:net===v||net===g?12:8,...p);
  const ground=(...p:Point[])=>line(g,2,20,...p);

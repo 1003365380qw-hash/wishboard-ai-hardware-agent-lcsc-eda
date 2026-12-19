@@ -9,6 +9,33 @@ const dir=new URL("../src/web/public/",import.meta.url);
 const {boardSvg}=await import(new URL("board.js",dir).href);
 const view=await import(new URL("views.js",dir).href);
 
+test("更换模型后仅保留该模型支持的思考深度，默认模型不发深度",async()=>{
+ const {choosePreference}=await import(new URL("model-menu.js",dir).href);
+ const s={models:[{id:"X",efforts:["low","medium","high"],preferred:"medium"},
+   {id:"Y",efforts:["low","high"],preferred:"high"}]};
+ assert.deepEqual(choosePreference(s,"X","low"),{engine:"codex",model:"X",effort:"low"});
+ assert.equal(choosePreference(s,"Y","medium").effort,"high");
+ assert.equal(choosePreference(s,"Y","").effort,"");
+ assert.equal(choosePreference(s,"","high").effort,"");
+});
+
+test("同一画布按工序展示，未生成的阶段禁用，图内值按文本转义",async()=>{
+ const {stageBar}=await import(new URL("studio.js",dir).href);
+ const {sheet,pcb}=await import(new URL("drawings.js",dir).href);
+ const markup=stageBar({kind:"engineering",stage:"sim",seen:new Set(["concept","schematic","sim"])});
+ assert.match(markup,/概念.*原理图.*仿真.*PCB 布线.*外壳.*复验/);
+ assert.match(markup,/data-value="pcb"[^>]+disabled/);
+ const parts=[{id:"C1",at:[140,500,0],value:"<b>"}];
+ const drawing=sheet({plan:{parts,official:true},parts:[{ref:"C1",pins:[{sheetAt:[120,500]},{sheetAt:[160,500]}],leads:[{net:"<script>",points:[[120,500],[100,500]]}]}]});
+ assert.match(drawing,/&lt;script&gt;/);
+ assert.doesNotMatch(drawing,/NaN|undefined|<script>|<b>/);
+ assert.match(drawing,/data-draw=/);
+ const board={width:200,height:110},layout={board,pads:[],place:{}};
+ const copper=[1,2].map(layer=>({kind:"track",track:{layer,net:"SCL",width:8,points:[[15,30],[100,60]]}}));
+ assert.equal(pcb({layout,copper,layer:1}).match(/data-draw=/g)?.length,1);
+ assert.equal(pcb({layout,copper,layer:0}).match(/data-draw=/g)?.length,2);
+});
+
 test("桌面预览按真实方案切换主控、排针、测点和指示灯，丝印位号与物料一一对应",()=>{
   const run=example("auto");
   for(const points of [1,2]) for(const outputs of ["串口","灯光提示","串口、灯光提示","无需输出"]) {

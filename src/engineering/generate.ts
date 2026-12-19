@@ -34,11 +34,23 @@ export function readCopper(file:string,id:string){
  return {groundLayer:2,filled,slotMinMil};
 }
 
-export function generate(dir:string,design:Diagram,spec:BoardSpec,layout:Layout,footprints:Footprint[]){
- route(layout,footprints);
- const shell=enclosure(layout,spec),sim=simulate(design,layout);
+export type Progress=(stage:string,frame?:{kind:string,[key:string]:unknown})=>void;
+export function generate(dir:string,design:Diagram,spec:BoardSpec,layout:Layout,footprints:Footprint[],progress?:Progress){
+ // 首先只计入器件与输入电容。走线完成后再按真实线长、过孔复算，只有复算值进入交付文件。
+ if(progress){
+   const before=simulate(design,layout,0,"placed");
+   progress("布线前总线与电源仿真",{kind:"estimate",report:before.report,wave:before.wave});
+   progress("按焊盘连接双层铜线",{kind:"layout",board:layout.board,place:layout.pcb.place,
+     pads:footprints.map(({ref,pads})=>({ref,pads:pads.map(({at,width,height,num,layer})=>({at,width,height,num,layer}))}))});
+ }
+ route(layout,footprints,event=>progress?.("",event));
+ const sim=simulate(design,layout);
+ progress?.("按铜线长度和过孔复算",{kind:"simulation",report:sim.report,wave:sim.wave});
+ const shell=enclosure(layout,spec);
+ const assembly=exploded(layout,shell);
+ progress?.("生成底座与上盖",{kind:"shell",assembly,metrics:shell.metrics});
  const files:Record<string,string|Buffer>={
-   "top.svg":copper(layout,footprints,1),"bottom.svg":copper(layout,footprints,2),"assembly.svg":exploded(layout,shell),
+   "top.svg":copper(layout,footprints,1),"bottom.svg":copper(layout,footprints,2),"assembly.svg":assembly,
    "waveforms.svg":sim.svg,"waveforms.csv":sim.csv,"bus.cir":sim.spice,"simulation.json":JSON.stringify(sim.report,null,2),
    "base.stl":shell.tray.bytes,"lid.stl":shell.cover.bytes,"enclosure.scad":shell.scad,
    "enclosure.json":JSON.stringify(shell.metrics,null,2),

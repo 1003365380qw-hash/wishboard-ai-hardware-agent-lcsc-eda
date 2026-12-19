@@ -1,5 +1,7 @@
 // The same stroke grid is used on controls and on the requirement list.
 const lines={
+  pause:'M8 5v14M16 5v14',play:'M6 4l13 8-13 8Z',
+  think:'M9 17h6m-5 4h4M9 15c0-3-4-3-4-8a7 7 0 0 1 14 0c0 5-4 5-4 8M12 5v4',
   down:'m6 9 6 6 6-6', right:'m9 6 6 6-6 6', back:'m15 6-6 6 6 6', up:'M12 20V4m-7 7 7-7 7 7',
   export:'M12 3v12M6.5 10 12 15.5 17.5 10M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4',
   import:'M12 15V3M6 9l6-6 6 6M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4',

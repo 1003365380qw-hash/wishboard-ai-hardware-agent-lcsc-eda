@@ -1,8 +1,9 @@
 ﻿[CmdletBinding()]
-param([switch]$Shortcut, [switch]$Smoke, [switch]$LiveAgent)
+param([switch]$Shortcut, [switch]$Smoke, [switch]$LiveAgent, [switch]$Engineering)
 
 $ErrorActionPreference = 'Stop'
-if ($LiveAgent) { $Smoke = $true }
+if ($LiveAgent -or $Engineering) { $Smoke = $true }
+if ($LiveAgent -and $Engineering) { throw 'Run the two integration tests separately.' }
 if ($Smoke -and $Shortcut) { throw 'Smoke tests use their own isolated build.' }
 $root = Split-Path -Path $PSScriptRoot -Parent
 $target = if ($Smoke) { '.local\desktop-test' } else { '.local\desktop' }
@@ -58,9 +59,9 @@ if ($Shortcut) {
     Write-Output $link
 }
 if ($Smoke) {
-    $testMode = if ($LiveAgent) { '--live-agent' } else { '--smoke' }
+    $testMode = if ($LiveAgent) { '--live-agent' } elseif ($Engineering) { '--engineering' } else { '--smoke' }
     $process = Start-Process -FilePath $exe -WorkingDirectory $root -WindowStyle Hidden -ArgumentList $testMode -PassThru
-    if (-not $process.WaitForExit(350000)) { throw 'Desktop test timed out.' }
+    if (-not $process.WaitForExit(580000)) { throw 'Desktop test timed out.' }
     Get-Content -LiteralPath (Join-Path $bin 'smoke.txt') -Encoding utf8
     if ($process.ExitCode -ne 0) { throw 'Desktop smoke test failed.' }
 }

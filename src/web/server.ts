@@ -1,4 +1,4 @@
-import {spawn} from "node:child_process";
+import {execFile,spawn} from "node:child_process";
 import {randomUUID} from "node:crypto";
 import {existsSync, lstatSync, readFileSync} from "node:fs";
 import {createServer as httpServer, type IncomingMessage, type ServerResponse} from "node:http";
@@ -9,6 +9,8 @@ import {Worker} from "node:worker_threads";
 import type {buildSchematic} from "../schematic/build.ts";
 import type {Choice} from "../parts/types.ts";
 import type {BoardSpec} from "../engineering/layout.ts";
+import {placement} from "../engineering/layout.ts";
+import {defineSchematic} from "../schematic/design.ts";
 import {fork, parts, readApi, RequestError, wish,route,inquire} from "./api.ts";
 
 const host="127.0.0.1";
@@ -79,8 +81,24 @@ function file(res:ServerResponse,dir:string,name:string,report=false) {
   res.end(readFileSync(path));
 }
 
+// 复用真实工程的物料和布局约束，保持用户指定的位置与预算。
+export function engineeringBlock(choice:Choice,spec:BoardSpec) {
+  try { placement(defineSchematic(choice,true),spec); }
+  catch(e) { return e instanceof Error ? e.message : "请复核器件与板框"; }
+  return "";
+}
+
+function connection() {
+  return new Promise<string>(resolve=>{
+    execFile(process.env.WISHBOARD_CODEX_BIN||"codex",["login","status"],
+      {timeout:6500,windowsHide:true,maxBuffer:16384},error=>
+        resolve(!error?"signed-in":error.code==="ENOENT"?"missing":"unchecked"));
+  });
+}
+
 export function createServer() {
   let generating=false;
+  let job:{id:string,steps:string[]}|undefined;
   // 只记录本次启动后实际生成的报告。请求永远不能提供磁盘路径。
   const reports=new Map<string,{dir:string,name:string}>();
   const choices=new Map<string,{options:Choice[],spec:BoardSpec}>();
@@ -97,6 +115,10 @@ export function createServer() {
       if(req.method==="GET" || req.method==="HEAD") {
         if(path==="/") return file(res,publicDir,"index.html");
         if(assets.test(path)) return file(res,publicDir,path.slice(1));
+        if(path==="/api/connection" && process.env.WISHBOARD_DESKTOP==="1")
+          return sendJson(res,{codex:await connection()});
+        if(path==="/api/progress")
+          return sendJson(res,{steps:job && job.id===url.searchParams.get("id") ? job.steps : []});
         if(path.startsWith("/api/files/")) {
           const entry=reports.get(path);
           if(!entry ||
@@ -120,10 +142,15 @@ export function createServer() {
           throw new RequestError(400,"找不到刚刚选定的物料，重新选型后再试。");
         if(generating)throw new RequestError(409,"上一份工程仍在生成中，请稍后重试。");
         const choice=options[data.index],official=data.official===true,spec=data.engineering===true?selection?.spec:undefined;
+        const id=typeof data.job==="string"&&/^[a-zA-Z0-9-]{12,64}$/.test(data.job)?data.job:"";
+        job=id?{id,steps:[]}:undefined;
         generating=true;
         const {dir,info}=await new Promise<ReturnType<typeof buildSchematic>>((resolve,reject)=>{
           const worker=new Worker(new URL("./schematic.ts",import.meta.url),{workerData:{choice,official,spec}});
-          worker.once("message",v=>v.error?reject(Error(v.error)):resolve(v));
+          worker.on("message",v=>{
+            if(typeof v.stage==="string") { if(job?.id===id) job.steps.push(v.stage); return; }
+            v.error?reject(Error(v.error)):resolve(v);
+          });
           worker.once("error",reject);
           worker.once("exit",()=>reject(Error("原理图生成未完成。")));
         }).finally(()=>{generating=false});
@@ -135,7 +162,7 @@ export function createServer() {
           reports.set(link,{dir,name});
           return link;
         }
-        return sendJson(res,{info,url,png:preview("native.png"),pdf:preview("native.pdf"),
+        return sendJson(res,{info,url,steps:job?.steps,png:preview("native.png"),pdf:preview("native.pdf"),
           top:preview("top.svg"),bottom:preview("bottom.svg"),assembly:preview(info.engineering?.rendered?"assembly.png":"assembly.svg"),wave:preview("waveforms.svg")});
       }
       if(path==="/api/parts") {
@@ -149,7 +176,7 @@ export function createServer() {
         }
         if(choices.size>=24)choices.delete(choices.keys().next().value!);
         choices.set(files["selection.json"],{options:report.options,spec});
-        return sendJson(res,{report,files,bills});
+        return sendJson(res,{report,files,bills,engineeringBlocks:report.options.map(c=>engineeringBlock(c,spec))});
       }
       throw new RequestError(404,"没有该接口");
     } catch(error) {
@@ -194,7 +221,12 @@ function start(args:string[]) {
     const address=server.address();
     if(!address || typeof address==="string") return;
     const url="http://"+host+":"+address.port+"/";
-    console.log("愿板 WishBoard　"+url+"\n按 Ctrl+C 关闭工作台");
+    if(process.env.WISHBOARD_DESKTOP==="1") {
+      // 只有桌面宿主持有这个写端。正常退出或意外终止都会关闭它。
+      const exit=()=>{server.close();process.exit(0)};
+      process.stdin.once("end",exit).once("error",exit).resume();
+      console.log("WISHBOARD_READY "+url);
+    } else console.log("愿板 WishBoard　"+url+"\n按 Ctrl+C 关闭工作台");
     if(open) openBrowser(url);
   });
   server.listen(port??4177,host);

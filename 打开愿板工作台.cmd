@@ -2,6 +2,11 @@
 setlocal
 chcp 65001 >nul
 pushd "%~dp0" || exit /b 1
+if exist ".local\desktop\WishBoard.exe" (
+  start "" ".local\desktop\WishBoard.exe"
+  popd
+  exit /b
+)
 title WishBoard
 set "WB_NODE=%USERPROFILE%\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe"
 if not exist "%WB_NODE%" set "WB_NODE=node.exe"

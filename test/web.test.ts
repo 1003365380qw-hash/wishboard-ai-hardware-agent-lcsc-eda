@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import {once} from "node:events";
+import {spawn} from "node:child_process";
+import {fileURLToPath} from "node:url";
+import {createServer as tcpServer} from "node:net";
 import {mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync} from "node:fs";
 import {get as httpGet} from "node:http";
 import {tmpdir} from "node:os";
@@ -42,6 +45,41 @@ async function workbench(t:TestContext) {
   }
   return {base,request,json};
 }
+
+test("桌面宿主自动避开被占用的端口，宿主退出时释放自己的监听", {timeout:20000},async t=>{
+  const blocker=tcpServer();
+  // 用户可能已打开工作站，此时保留原服务，不关闭它。
+  try {
+    blocker.listen(4177,"127.0.0.1");
+    await once(blocker,"listening");
+    t.after(()=>{blocker.close()});
+  }catch(e){assert.equal((e as NodeJS.ErrnoException).code,"EADDRINUSE")}
+  const child=spawn(process.execPath,[fileURLToPath(new URL("../src/web/server.ts",import.meta.url))],{
+    env:{...process.env,WISHBOARD_DESKTOP:"1"},windowsHide:true,stdio:"pipe"
+  });
+  const exit=once(child,"exit");
+  t.after(()=>{child.stdin.end()});
+  const [line]=await Promise.race([once(child.stdout,"data"),exit.then(()=>{throw Error("工作站未启动")})]);
+  const url=String(line).trim().split(" ")[1];
+  assert.match(url,/^http:\/\/127\.0\.0\.1:\d+\/$/);
+  assert.notEqual(new URL(url).port,"4177");
+  assert.equal((await fetch(url+"agent.js")).status,200);
+  const setup=await (await fetch(url+"api/setup")).json();
+  assert.ok(Array.isArray(setup.models));
+  child.stdin.end();
+  assert.equal((await exit)[0],0);
+  await assert.rejects(fetch(url));
+});
+
+test("工程 Agent 区分当前可生成的方案与锁定位置的设计，进度按任务隔离",async t=>{
+  const {json}=await workbench(t);
+  const ready=await json("/api/parts",{demo:"atelier"});
+  assert.equal(ready.engineeringBlocks.length,ready.report.options.length);
+  assert.equal(ready.engineeringBlocks[0],"");
+  const locked=await json("/api/parts",{demo:"dual"});
+  assert.match(locked.engineeringBlocks[0],/保留约束/);
+  assert.deepEqual(await json("/api/progress?id=other"),{steps:[]});
+});
 
 test("工作台仅响应本机同源的合法请求，不公开磁盘路径",async t=>{
   const {base,request,json}=await workbench(t);

@@ -1,5 +1,6 @@
 import {icon as i} from "./icons.js"
 import {conceptParts} from "./views.js"
+import {desktop,native,initialMode,checkConnection,recentProjects,renderAgent,modeDialog,nextStep,step,finish,buildWithProgress} from "./agent.js"
 import {h,button,square,labels,strategies,sources,demos,tabs,feed,spec,bom,cost,preview,empty,opt,codeName,partInfo,money,list,fmt,version} from "./views.js"
 const $=id=>document.getElementById(id)
 const depth={none:"无",minimal:"最小",low:"低",medium:"中",high:"高",xhigh:"很高",max:"最大",ultra:"超高",persistent:"持续"}
@@ -31,7 +32,7 @@ function agentSettings(){
  }
 }
 const modal=$("modal"), input=$("text"), scene=$("scene")
-const s={demo:"dual",project:"",run:null,result:null,option:0,tab:"preview",view:"iso",engine:"codex",
+const s={demo:"dual",project:"",run:null,result:null,option:0,tab:"preview",view:"iso",engine:"codex",mode:initialMode(),
   source:"snapshot",strategy:"cost",sparePct:0,strict:false,head:0,unlock:[],zoom:100,rotation:0,x:0,y:0,labels:true}
 let working=false,toastTimer,upload=null,pendingWish=false
 const rev=()=>s.run?.state.revision||0
@@ -70,18 +71,23 @@ function reportError(e) {
 async function task(title,fn) {
  if(working)return
  working=true
+ native("busy")
+ let failed=false
+ $("taskTitle").textContent=s.mode==="agent"?"工程 Agent":"设计对话"
  $("busy").hidden=false
  $("busy").textContent=title
  $("workspace").inert=true
  document.querySelector(".topbar").inert=true
  if(modal.open)modal.close()
  try {await fn()}
- catch(e){reportError(e)}
+ catch(e){failed=true;reportError(e)}
  finally {
   working=false
+  native("idle")
   $("workspace").inert=false
   document.querySelector(".topbar").inert=false
   $("busy").hidden=true
+  finish(s,failed)
  }
 }
 function resetView() {
@@ -118,6 +124,7 @@ async function activate(run) {
  resetView()
  if(run.brief.plan)s.tab="preview"
  else if(run.brief.status==="ready_for_review") {
+  step("筛选器件并核算批量成本")
   try {await calculate()}
   catch(e){s.problem=e.message;s.tab="spec"}
  }else s.tab="spec"
@@ -155,6 +162,7 @@ function renderStage() {
  }
 }
 function renderChat() {
+ renderAgent(s)
  const engine=(s.model||"Codex 自动")+(s.effort?" · "+depth[s.effort]:"")
  $("engine").innerHTML=i("spark",16)+"<span>"+h(engine)+"</span>"+i("down",13)
  $("engine").title=engine+" · 切换模型和思考深度"
@@ -178,6 +186,7 @@ function renderChat() {
 }
 function render() {
  document.body.classList.toggle("welcome",!s.run)
+ if(!s.run)recentProjects(api)
  $("projectName").innerHTML='<span>'+h(name())+'</span>'+i("down",15)
  document.title=name()+" · WishBoard 愿板"
  $("kind").textContent=s.demo?"示例项目":!last()?"历史版本":rev()?"V"+rev():"新项目"
@@ -221,6 +230,7 @@ function projectDialog(copy=false,send=false) {
  }
 }
 async function submitText(text,unlock,fresh) {
+ step("Codex 分析需求与已锁定的约束")
  const data=await api("wish",{project:fresh||s.project,revision:fresh?0:rev(),text,engine:"codex",unlock:fresh?[]:unlock,
    model:s.model||undefined,effort:s.effort||undefined})
  if(fresh&&data.saved){
@@ -228,6 +238,7 @@ async function submitText(text,unlock,fresh) {
    Object.assign(s,{project:fresh,demo:"",head:0})
  }
  if(!data.saved) {
+  step("暂停改版，等待确认冲突")
   if(!s.run||fresh){
    show("请确认这条需求",list(data.run.brief.conflicts)+list(data.run.brief.suggestions)+button("close","edit","返回修改","primary"))
    return
@@ -239,8 +250,14 @@ async function submitText(text,unlock,fresh) {
  }
  input.value=""
  s.head=data.run.state.revision
+ step("已保存需求版本 V"+s.head)
  await activate(data.run)
  remember()
+ if(s.mode==="agent") {
+  const reason=nextStep(s)
+  if(!reason)return produce("engineering")
+  step(reason)
+ }
  if(s.problem)toast("需求已保存，选型条件需要复核。")
  else toast((fresh?"新项目 · "+s.project+"　":"")+"已保存 "+version(rev())+(s.result?" · 已用本地快照重新选型":""))
 }
@@ -449,6 +466,15 @@ const submit=()=>task("Codex 正在结合对话更新设计…",async()=>{
 })
 const actions={
  close:()=>modal.close(),
+ files:()=>native("files"),
+ mode:()=>show("AI 工作站",modeDialog(s,menu)),
+ switchMode:value=>{
+  s.mode=value
+  localStorage.setItem("wb.mode",value)
+  modal.close()
+  renderChat()
+  input.focus()
+ },
  projects:()=>task("正在读取项目库…",showProjects),
  project:value=>task("正在打开项目…",()=>openProject({project:value})),
  demo:value=>task("正在读取示例…",()=>openProject({demo:value})),
@@ -471,11 +497,12 @@ const actions={
    renderStage()
  }),
  help:()=>show("愿板使用指南",`
+   <h3>工程 Agent</h3><p>从顶栏切换工作模式或查看最近的执行记录。Agent 会按当前选型策略检查首选方案，符合范围且未超预算时继续生成工程。遇到约束冲突、条件缺失或工程限制时暂停。设计对话模式保留手动导出。</p>
    <h3>从一句想法开始</h3><p>用自己的话描述产品，按 Enter 发送，Shift + Enter 换行。点击输入框下方的模型名可以选择模型与思考深度。项目保存在本机，发送后将由 Codex 结合近期对话分析。</p>
    <h3>查看元件和报价</h3><p>使用滚轮缩放电路板，拖动画布平移。点击元件可查看型号、封装和规格书。在“选型设置”中切换偏好和备料比例，或通过“更新报价”查询商城、读取复核表。</p>
    <h3>生成可编辑工程</h3><p>从项目库打开「刺绣工坊丝线柜」或「文物运输箱」，点「导出 → 生成完整工程」。完成后可在画布查看顶底层、外壳、仿真和原理图。</p>
    <h3>工作范围</h3><p>当前完整工程适用于 STM32F030F4P6、SHT3x-DIS、Type-C 5 V 的无安装孔双层空气温湿度板。其他品类可核对模块和候选器件。估算不含 PCB、贴片和运费。默认用本地价格快照。</p>
-   <p class="muted">需求在 runs/wishes，报价在 runs/parts，工程在 runs/schematics。刷新前请先下载要保留的工程。</p>`),
+   <p class="muted">Ctrl + N 新建，Ctrl + O 打开项目库，Ctrl + , 选择模型。需求在 runs/wishes，报价在 runs/parts，工程包在 runs/schematics。桌面版可从顶栏打开项目文件夹。</p>`),
  tab:key=>{modal.close();changeTab(key)},spec:()=>changeTab("spec"),cost:()=>changeTab("cost"),
  compare,choose:value=>{
   s.option=Number(value);modal.close();render();toast("已切换至方案 "+(s.option+1))
@@ -495,9 +522,14 @@ const actions={
  quick:value=>{input.value=value;input.focus();const m=value.match(/\d+/);if(m)input.setSelectionRange(m.index,m.index+m[0].length)},
  retry:()=>{input.value=s.blocked.text;input.focus()},
  exports:exportsDialog,
- schematic:value=>task(value==="engineering"?"正在生成双层板、仿真和样壳，随后将用嘉立创客户端复验…":value==="official"?"正在查询系统库、生成原理图并复验，约需一至三分钟…":"正在生成离线草稿并校验网表…",async()=>{
-   const {info,url,png,pdf,top,bottom,assembly,wave}=await api("schematic",{selection:s.result.files["selection.json"],index:s.option,official:value!=="draft",engineering:value==="engineering"})
+ schematic:value=>task("正在准备工程…",()=>produce(value)),
+ bill:()=>download("WishBoard-V"+rev()+"-"+(s.option+1)+"-BOM.csv",s.result.bills[s.option]),
+ requirements:()=>download("requirements.json",JSON.stringify(s.run,null,2))
+}
+async function produce(value) {
+   const {info,url,png,pdf,top,bottom,assembly,wave}=await buildWithProgress(api,{selection:s.result.files["selection.json"],index:s.option,official:value!=="draft",engineering:value==="engineering"})
    const eng=info.engineering
+   step(eng?"工程包已保存到项目文件夹":"原理图与检查结果已保存")
    if(eng){
      s.result.views??={}
      s.result.views[s.option]={layer1:top,layer2:bottom,assembly,wave,schematic:png,url}
@@ -521,9 +553,6 @@ const actions={
     <p class="muted">未验证　${info.pending.map(h).join("、")}</p>
     <p>请完整解压，保留工程目录结构，再打开 WishBoard-M4.eprj3。</p><p class="muted">${h(info.scope)}</p>
     <div class="end">${pdf?'<a href="'+h(pdf)+'" target="_blank" rel="noopener">打开原理图 PDF</a>':""}<a href="${h(url)}" download>${i("export")} 下载工程与检查摘要</a></div>`,!!png)
- }),
- bill:()=>download("WishBoard-V"+rev()+"-"+(s.option+1)+"-BOM.csv",s.result.bills[s.option]),
- requirements:()=>download("requirements.json",JSON.stringify(s.run,null,2))
 }
 document.addEventListener("click",e=>{
  const el=e.target.closest("[data-act]")
@@ -552,6 +581,10 @@ scene.addEventListener("input",e=>{
  $("noresults").hidden=!!count
 })
 document.addEventListener("keydown",e=>{
+ if(desktop&&e.ctrlKey&&!e.altKey&&!e.isComposing&&!modal.open&&!working){
+  const action=e.shiftKey?(e.code==="KeyO"?"files":""):({KeyN:"new",KeyO:"projects",Comma:"engine"})[e.code]
+  if(action){e.preventDefault();actions[action]();return}
+ }
  if(e.key==="Escape"&&!modal.open&&$("workspace").classList.contains("expanded"))actions.expand()
 })
 modal.addEventListener("click",e=>{
@@ -571,6 +604,7 @@ document.querySelectorAll("[data-ico]").forEach(el=>el.outerHTML=i(el.dataset.ic
 if(Number(localStorage.getItem("wb.width")))resize(Number(localStorage.getItem("wb.width")))
 task("正在打开工作台…",async()=>{
  Object.assign(s,await api("setup"))
+ checkConnection(api)
  const first=s.models[0]
  if(first)Object.assign(s,{model:first.id,effort:first.efforts.includes("medium")?"medium":first.preferred})
  try {
@@ -583,4 +617,4 @@ task("正在打开工作台…",async()=>{
  if(lastProject)try {await openProject(JSON.parse(lastProject));return}catch{toast("最近的项目不可用，已打开新设计。")}
  Object.assign(s,{demo:"",project:""})
  render()
-})
+}).finally(()=>{native("ready");if(!s.run)input.focus()})

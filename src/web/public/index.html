@@ -16,6 +16,8 @@
   <span id="kind" class="badge">示例</span>
   <div class="grow"></div>
   <span class="local" id="status"><i></i>Codex 设计对话</span>
+  <button id="mode" class="bare" data-act="mode" title="工作模式与任务记录"></button>
+  <button id="files" class="bare" data-act="files" title="打开本机项目文件夹（Ctrl + Shift + O）" hidden><i data-ico="layers"></i><span>项目文件</span></button>
   <button data-act="projects" class="bare" title="项目库" aria-label="项目库"><i data-ico="folder"></i><span>项目库</span></button>
   <button data-act="help" class="bare square" title="使用指南" aria-label="使用指南"><i data-ico="help"></i></button>
   <span class="divider"></span>
@@ -29,8 +31,13 @@
       <button id="history" class="bare muted" data-act="history"></button>
     </div>
     <div id="feed" tabindex="0" aria-label="设计对话记录"></div>
-    <div class="welcome-title"><img src="/mark.svg" alt="" width="64" height="54"><h2>你想做一件什么产品？</h2></div>
+    <div class="welcome-title">
+      <img src="/mark.svg" alt="" width="64" height="54">
+      <h2>你想做一件什么产品？</h2>
+      <p id="intro"></p>
+    </div>
     <div class="compose">
+      <div id="nextAction"></div>
       <div id="quick"></div>
       <form id="wish">
         <textarea rows="2" aria-label="硬件需求" id="text" maxlength="2000" placeholder="描述你的硬件想法，或继续修改需求…" required></textarea>
@@ -41,6 +48,7 @@
           <button class="primary square" id="send" title="发送需求（Enter）" aria-label="发送需求"><i data-ico="up" data-size="21"></i></button>
         </div>
       </form>
+      <div id="recent"></div>
     </div>
   </aside>
   <div id="resize" role="separator" tabindex="0" aria-orientation="vertical" aria-label="调整对话区宽度"></div>
@@ -52,6 +60,10 @@
 <dialog id="modal" aria-labelledby="modalTitle"></dialog>
 <div id="toast" hidden role="status"></div>
 <div id="busy" hidden role="status"></div>
+<section id="taskPanel" hidden aria-label="Agent 任务进度">
+  <header><i data-ico="spark"></i><strong id="taskTitle">工程 Agent</strong><time id="elapsed"></time></header>
+  <ol id="steps" aria-live="polite"></ol>
+</section>
 <noscript>请启用 JavaScript 以使用愿板工作台。</noscript>
 </body>
 </html>

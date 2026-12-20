@@ -39,5 +39,13 @@
 #engine>span {text-overflow:ellipsis;overflow:hidden}
 #nextAction button[data-act=confirm] {color:white;background:var(--accent);padding:6px 10px;border-radius:7px}
 #nextAction button[data-act=confirm]:hover {background:#075847}
+#nextAction:has(.draw-prompt) {display:block;background:#f6faf8;border:1px solid #d9e9e2;padding:13px 14px;border-radius:13px;color:var(--ink)}
+.draw-prompt strong {display:flex;align-items:center;gap:8px;font-size:15px}
+.draw-prompt strong svg {color:var(--accent)}
+.draw-prompt p {color:var(--muted);font-size:12px;margin:4px 0 12px}
+.draw-prompt>div {display:flex;align-items:center;justify-content:flex-end;gap:10px}
+#nextAction .draw-prompt button {min-height:33px;font-size:13px;padding:0 11px}
+#nextAction .draw-prompt .bare {font-weight:500;color:#40544e}
+@media(max-height:780px){#nextAction:has(.draw-prompt) {padding:8px 11px}.draw-prompt p {margin:1px 0 6px}}
 @media(max-width:1550px){.topbar #status {display:none}}
 @media(max-width:1280px){.topbar {gap:6px;padding:0 13px}.topbar #files span {display:none}}

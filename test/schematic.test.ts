@@ -4,11 +4,34 @@ import {select} from "../src/parts/select.ts";
 import {example} from "../src/parts/command.ts";
 import snapshot from "../src/parts/snapshot.json" with {type:"json"};
 import {defineSchematic} from "../src/schematic/design.ts";
+import {moduleDesign} from "../src/schematic/modules.ts";
+import {concept} from "../src/wish/ideas.ts";
 import {compareNative} from "../src/schematic/check.ts";
 import {assessGerber} from "../src/inspection.ts";
 import {available,buildSchematic} from "../src/schematic/build.ts";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
+
+test("模块原理图按本项目的输入与执行机构布网，区分逻辑电源、执行机构电源与输入",()=>{
+ const make=(purpose:string,blocks:string[])=>{
+   const r=example("auto");
+   r.brief.fields={function:purpose,voltageV:12};
+   r.brief.plan=concept(r.brief.fields,{blocks,shape:"wide",question:"",summary:""});
+   return moduleDesign(r).design;
+ };
+ const feeder=make("称重喂鱼、测水温与溶氧",["scale","motor","probe","button","buzzer"]);
+ const wiring=(name:string)=>Object.values(feeder.parts.find(p=>p.value===name)!.pins);
+ assert.deepEqual(wiring("称重桥接口"),["EXC_P","EXC_N","BR_P","BR_N"]);
+ assert.ok(wiring("主控接口").includes("O2_ADC"));
+ assert.ok(wiring("主控接口").includes("TEMP_DQ"));
+ assert.ok(wiring("电机驱动").includes("VACT"));
+ assert.ok(!wiring("电机驱动").includes("VIN12"));
+ for(const [name,blocks,key] of [["盆栽浇水",["soil","drive"],"SOIL_ADC"],["门禁",["rfid","servo"],"SERVO_PWM"],["水杯",["probe","display"],"TEMP_DQ"]] as const){
+   const nets=make(name,[...blocks]).parts.flatMap(p=>Object.values(p.pins));
+   assert.ok(nets.includes(key)&&!nets.includes("WT_DATA")&&!nets.includes("O2_ADC"));
+   for(const net of new Set(nets))assert.ok(nets.filter(n=>n===net).length>=2);
+ }
+});
 
 test("安装工程技能后，离线生成空属性齐全的单、双测点工程和 ZIP",{skip:!available()},()=>{
  for(const name of ["single","dual"]){

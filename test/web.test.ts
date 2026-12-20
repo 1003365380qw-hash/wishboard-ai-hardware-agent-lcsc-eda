@@ -11,7 +11,7 @@ import test, {type TestContext} from "node:test";
 import {createServer} from "../src/web/server.ts";
 import {available} from "../src/schematic/build.ts";
 import {bill} from "../src/parts/csv.ts";
-import {dialog,context,saveAnswer} from "../src/wish/dialog.ts";
+import {dialog,context,saveAnswer,wantsSheet} from "../src/wish/dialog.ts";
 import {decodeModel} from "../src/wish/codex.ts";
 import {quotaSnapshot} from "../src/web/codex-client.ts";
 import quote from "../examples/parts/tiers-demo.json" with {type:"json"};
@@ -235,6 +235,84 @@ test("旧版需求文件原样保留，确认过的物料按设计版本而非�
   const v3=await json("/api/parts",{project,revision:3,anchor:confirmed.anchor});
   assert.equal(v3.report.options[0].delta.revision,2);
   assert.equal(readFileSync(path,"utf8"),original);
+});
+
+test("开始画图只展示入口，委托选电压仍是建议，点击后才确认并生成当前项目原理图",async t=>{
+ const {json,request}=await workbench(t);
+ const project="喂食器草稿",path="/api/dialog?project="+encodeURIComponent(project);
+ const first="鱼缸喂食器按重量投喂，监测水温和溶氧，输入电压你看着选吧";
+ const initial=dialog(project);
+ saveAnswer(initial,context(initial,project).prior,first,[],{
+   facts:[{key:"product",value:"鱼缸喂食器",evidence:"鱼缸喂食器"},{key:"function",value:"称重投喂并监测水温和溶氧",evidence:first}],
+   advice:{summary:"建议使用直流 12 V 外接电源。",shape:"wide",blocks:["mcu","power","scale","probe","motor","display"],
+     question:"外壳颜色？",questions:["外壳颜色？"],schematicReady:true},issues:[]});
+ const a=await json(path);
+ assert.equal(a.drawing.ready,true);
+ assert.equal(a.drawing.suggested,12);
+ assert.equal(a.run.state.fields.voltageV,undefined);
+ const text="開始做原理圖吧";
+ assert.equal(wantsSheet("先不做原理图"),false);
+ assert.equal(wantsSheet("先加个按键再画原理图"),false);
+ assert.equal(wantsSheet("帮我画一张原理图"),true);
+ assert.equal(wantsSheet(text),true);
+ const cmd={project,anchor:a.anchor,text,revision:0};
+ assert.deepEqual(await json("/api/route",cmd),{fresh:false});
+ const b=await json("/api/chat",cmd);
+ assert.equal(b.versions.length,0);
+ assert.equal(b.drawing.suggested,12);
+ assert.deepEqual(b.chat.at(-1).questions,[]);
+ assert.equal(b.chat.at(-1).user,text);
+ const data={kind:"modules",project,revision:1};
+ await json("/api/schematic",{...data,anchor:b.anchor},400);
+ const v=await json("/api/confirm",{project,anchor:b.anchor});
+ await json("/api/schematic",{...data,anchor:b.anchor},409);
+ await json("/api/schematic",{...data,anchor:v.anchor,engineering:true},400);
+ await json("/api/schematic",{...data,anchor:v.anchor,revision:2},400);
+ if(!available())return;
+ const out=await json("/api/schematic",{...data,anchor:v.anchor});
+ assert.equal(out.info.modules.revision,1);
+ assert.ok(out.info.modules.notes.some((n:string)=>n.includes("暂按建议输入 12 V")));
+ assert.equal(out.info.nativeVerified,false);
+ assert.equal(out.info.engineering,null);
+ assert.equal(out.info.netMatch,true);
+ assert.equal(out.info.ercErrors,0);
+ assert.equal((await json(path)).versions.length,1);
+ const zip=Buffer.from(await (await request(out.url)).arrayBuffer());
+ assert.ok(zip.includes("P1.esch2")&&zip.includes("WishBoard-M4.eprj3")&&!zip.includes("PCB1.epcb2"));
+ const restored=await json(path);
+ assert.equal(restored.sheet.parts.length,out.info.parts);
+ assert.equal(restored.sheet.result.info.nets,out.info.nets);
+ assert.equal((await request(restored.sheet.result.url)).status,200);
+ const d=dialog(project);
+ saveAnswer(d,context(d,project).prior,"再加蜂鸣器",[],{facts:[{key:"features",value:"蜂鸣报警",evidence:"蜂鸣器"}],
+   advice:{summary:"增加声音提醒。",blocks:["display","motor","buzzer"],shape:"wide",question:""},issues:[]});
+ assert.equal((await json(path)).sheet,undefined);
+ assert.equal((await json(path+"&revision=1")).sheet.result.info.nets,out.info.nets);
+});
+
+test("只有单一明确的供电建议与明确同意才能恢复电压，多个选项、锁定和冲突不放行",async t=>{
+ const {json}=await workbench(t);
+ for(const [index,suggestion] of ["建议使用直流 12V 外接电源。","外接供电选 5 V 或 12 V？","建议采用直流 5V 外接电源。","建议使用直流 12V 外接电源。"].entries()){
+   const project="委托"+index;
+   const reply=(text:string,summary:string,extra:boolean)=>{
+     const d=dialog(project);
+     return saveAnswer(d,context(d,project).prior,text,[],{issues:[],
+       facts:extra?[{key:"voltageV",value:12,evidence:text}]:
+         [{key:"function",value:"鱼缸喂食器定时给鱼喂食",evidence:text},...(index===3?[{key:"lock" as const,value:"voltageV",evidence:text}]:[])],
+       advice:{summary,shape:"wide",blocks:["motor","clock"],question:""}});
+   };
+   reply("鱼缸喂食器定时给鱼喂食",suggestion,false);
+   reply("可以","已确定外接电源输入 12 V。",true);
+   const result=await json("/api/dialog?project="+encodeURIComponent(project));
+   if(index===0){
+     assert.equal(result.run.state.fields.voltageV,12);
+     assert.equal(result.drawing.ready,true);
+     assert.equal(result.reason,"");
+   }else{
+     assert.equal(result.run.state.fields.voltageV,undefined);
+     assert.equal(result.drawing,null);
+   }
+ }
 });
 
 test("额度只显示 Codex 真实用量窗口，缺失时不编造余额，不返回账户资料",()=>{

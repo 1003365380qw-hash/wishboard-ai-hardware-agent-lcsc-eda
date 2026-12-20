@@ -15,6 +15,31 @@ type Dialog={
 const numbering=(n:number)=>String(n).padStart(8,"0");
 const conflict=()=>new RevisionConflict("对话已有更新，请重新打开项目后再提交。");
 
+// Only a standalone command can skip the model. A sentence with edits must still
+// go through the normal intake, constraint and conflict checks.
+export const wantsSheet=(text:string)=>/^(?:麻煩|麻烦|請|请|幫我|帮我|給我|给我|現在|现在|直接|就|可以|先|繼續|继续|開始|开始|一鍵|一键|按這個方案|按这个方案|來|来|做|畫|画|生成|繪製|绘制|設計|设计|出|製作|制作|個|个|一張|一张|一下|電路|电路|硬件|硬體)+(?:原理[圖图]|[電电]路[图圖])(?:草稿|[設设][計计])?(?:吧|了|啦|啊)?[。！!]*$/.test(text.replace(/\s/g,""));
+const accepts=/^(?:可以|好[的啊吧]?|行|沒問題|没问题|同意|就[用按]這個|就[用按]这个|确认|確認|OK)[。！!]*$/i;
+function proposedInput(reply:string){
+  if(!/(?:外[接部]|輸入|输入|[電电]源|供[电電])/.test(reply)||/[?？]|(?:不要|不能|不建[议議]|不支持|不可|不[適适]合|[或至~～]|\d\s*[-–])/.test(reply))return;
+  const hits=[...reply.matchAll(/(\d+(?:\.\d+)?)\s*(?:V\b|伏)/gi)];
+  if(hits.length===1&&Number(hits[0][1])>0)return Number(hits[0][1]);
+}
+// Previous desktop builds rejected a short "可以" even after a single explicit
+// DC supply proposal. Recover only this unambiguous case, without rewriting files.
+function acceptedSupply(run:Run,prior?:Message){
+  const b=run.brief,t=b.text.trim(),s=run.state;
+  if(!b.plan||!accepts.test(t)||!prior||prior.version||prior.questions.length||s.locks.includes("voltageV")||
+     s.fields.voltageV!==undefined||b.conflicts.length||b.status==="blocked")return run;
+  const value=proposedInput(prior.reply??"");
+  if(!value||proposedInput(b.advice?.summary??"")!==value)return run;
+  const mismatch="请用明确的数值和单位重述「"+t+"」，模型和本地解析结果不一致。";
+  if(b.questions.some(q=>q!==mismatch))return run;
+  const fields={...s.fields,voltageV:value};
+  const source={engine:b.engine,revision:s.revision,evidence:prior.reply+" → "+t};
+  return {...run,state:{...s,fields,sources:{...s.sources,voltageV:source}},
+    brief:{...b,fields,status:"ready_for_review" as const,questions:[]}};
+}
+
 function message(run:Run):Message {
   const b=run.brief,a=b.advice;
   const questions=a?.questions??(a?.question?[a.question]:b.plan?.todo??[]);
@@ -29,7 +54,8 @@ function validate(run:Run,project:string) {
 }
 
 function add(d:Dialog,record:RecordItem,legacy=false) {
-  const {run,confirmed}=record;
+  const {confirmed}=record;
+  const run=confirmed?record.run:acceptedSupply(record.run,d.chat.at(-1));
   const {brief:b,state:s}=run;
   // Existing numbered directories are never renamed or rewritten. Collapse
   // old clarification rounds into conversation, numbering only real designs.
@@ -93,7 +119,36 @@ export function review(d:Dialog) {
   return "";
 }
 export function viewDialog(d:Dialog) {
-  return {run:d.run,anchor:d.anchor,chat:d.chat,versions:d.versions,draft:d.draft,reason:review(d)};
+  return {run:d.run,anchor:d.anchor,chat:d.chat,versions:d.versions,draft:d.draft,reason:review(d),drawing:drawingOffer(d)};
+}
+export function drawingOffer(d:Dialog){
+  const b=d.run?.brief,p=b?.plan;
+  if(!b||review(d)||b.status==="blocked"||b.conflicts.length)return null;
+  if(p&&(p.needsPurpose||!p.modules.some(m=>!["mcu","power","battery","usb"].includes(m.key))))return null;
+  if(!p&&b.status!=="ready_for_review")return null;
+  const latest=d.chat.at(-1),requested=wantsSheet(latest?.user??"");
+  const delegated=/(?:你|您|自行|自己|幫我|帮我).{0,8}(?:決定|决定|選|选|安排|看著|看着)/.test(b.text);
+  const suggested=b.fields.voltageV||b.locks.includes("voltageV")?undefined:
+    b.proposedInputV??(delegated?proposedInput(b.advice?.summary??""):undefined);
+  return {kind:p?"modules":"board",suggested,
+    ready:!d.draft||requested||!p||!!suggested||!!b.advice?.schematicReady||!b.questions.length};
+}
+export function requestSheet(d:Dialog,text:string) {
+  const offer=drawingOffer(d);
+  if(!d.run||!offer)throw Error(review(d)||"请先补充产品用途和主要功能，再生成原理图。");
+  const run=structuredClone(d.run);
+  const b=run.brief;
+  const summary="已沿用当前需求。可以直接生成原理图，或继续完善。";
+  b.text=text;
+  if(offer.suggested)b.proposedInputV=offer.suggested;
+  b.advice={...b.advice,summary,question:"",questions:[],schematicReady:true,
+    blocks:b.advice?.blocks??b.plan?.modules.map(m=>m.key)??[],shape:b.advice?.shape??"wide"};
+  b.questions=[];
+  b.changes=[];
+  b.status="ready_for_review";
+  if(b.plan)b.plan.todo=[];
+  delete run.metrics;
+  return {saved:true,...append(d,run,false)};
 }
 function append(d:Dialog,run:Run,confirmed:boolean) {
   const current=dialog(run.state.project);

@@ -27,6 +27,15 @@ test("历史对话逐条显示，转义用户及模型文本，保留完整问�
  assert.doesNotMatch(markup,/<script>|查看之前/);
 });
 
+test("原理图入口随准备状态出现，允许继续完善，历史版和冲突时不显示",async()=>{
+ const {drawingPrompt}=await import(new URL("agent.js",dir).href);
+ const s={run:{state:{fields:{voltageV:12}},brief:{plan:{}}},drawing:{kind:"modules",ready:true},versions:[{},{}],draft:true};
+ assert.match(drawingPrompt(s),/是否生成原理图.*确认 V3.*输入 12 V.*继续完善.*一键生成原理图/);
+ for(const blocked of [{blocked:{}},{readOnly:true},{reason:"内容未确定"},{drawing:{kind:"modules",ready:false}}])
+   assert.equal(drawingPrompt({...s,...blocked}),"");
+ assert.doesNotMatch(drawingPrompt({...s,refining:true}),/是否生成原理图/);
+});
+
 test("3D 成品根据当前产品、功能与工程网格选择不同结构",async()=>{
  const {productSpec}=await import(new URL("product.js",dir).href);
  const product=(product:string,keys:string[])=>({state:{fields:{product}},brief:{plan:{modules:keys.map(key=>({key}))}}});

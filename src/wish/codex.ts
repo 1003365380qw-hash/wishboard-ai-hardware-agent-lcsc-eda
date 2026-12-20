@@ -48,7 +48,9 @@ export function modelPrompt(text:string, prior:State, history:Turn[]=[]) {
     "advice.decisions 是至今仍有效的设计决策，最多 12 条，每条必须是 request、history.user 或上轮 decisions 内连续的原文短句，照抄原文简繁及标点，不含建议和提问。优先保留具体选择、排除项及限制，去掉相互重复或已被修改的旧回答。不把复核请求当成新功能。不要把已保存的数量调整再做一遍。",
     "分开写已确认的 facts 与讨论建议 advice。advice.summary 先直接回答用户本轮的问题。仅询问建议时不要修改需求，不把询问当作确认。不重复介绍产品。简短回答就简短确认，120字内，不要编造价格、料号或声称已验证。不能用建议填充 facts。",
     "advice.questions 要让用户一次答完。首轮把影响方案的未定项合并为 3 至 5 个简短问题，每项可以给一两个备选。围绕实际使用方式、核心功能、结构安装与供电、预算和批量提问，已确定的直接跳过。需求充分就用空数组。后续不要再逐项追问参数，不要每回合衍生新的边界情况，只有真正影响方案的遗漏才追问。用户只是咨询时直接解答，问题数组留空。次要细节可标为待定。用户会在界面主动确认版本，勿要求回复‘确认’。",
-    "根据本轮和之前已定的功能选择概念板外形 shape 与建议的功能块 blocks，最多 8 个，只填下列英文键。不要给只有名称的产品擅自确定具体功能。"+JSON.stringify(blockLabels),
+    "schematicReady 表示已有足够信息绘制模块级原理图草稿。当用途、输入、输出或执行机构和主要模块已明确，且没有互相冲突的要求时设为 true。封装、成本、批量、外观和次要细节可后补。准备就绪就停止追问，questions 留空，界面会提供生成和继续完善两个按钮。不能声称图已生成。",
+    "用户说‘你看着选’时，在 summary 里明确给出一项暂定建议，未证实的数值不填 facts。前文有唯一明确外接电压建议且用户回答‘可以’时直接接续，界面会核对上轮原文。若用户已要求开始画图，不要再追问非必要细节。",
+    "根据本轮和之前已定的功能选择概念板外形 shape 与建议的功能块 blocks，最多 12 个，只填下列英文键。不要给只有名称的产品擅自确定具体功能。"+JSON.stringify(blockLabels),
     "只提取本轮明确表达的需求，不推测、不补默认值、不重复旧值。产品可为任何硬件。不要套用别的产品或示例。只有名称时，不要猜功能，先在 questions 中问清用途。保留所有控制动作、执行机构、测量对象与使用环境。",
     "每个事实标出 key、规范化 value（字符串）、evidence（本次用户原文中包含依据的连续短句，原样复制）。",
     JSON.stringify(labels),
@@ -89,7 +91,8 @@ export function decodeModel(raw:unknown, text:string):Extraction {
   const advice=(raw as {advice?:unknown}).advice;
   if(advice===undefined)return {facts:parsed,issues};
   if(!advice||typeof advice!=="object")throw Error("模型建议格式异常");
-  const {summary,questions,shape,blocks,decisions}=advice as Record<string,unknown>;
+  const {summary,questions,shape,blocks,decisions,schematicReady}=advice as Record<string,unknown>;
+  if(schematicReady!==undefined&&typeof schematicReady!=="boolean")throw Error("原理图准备状态格式异常");
   if(questions!==undefined&&(!Array.isArray(questions)||questions.length>10||questions.some(q=>!clean(q,220))))
     throw Error("模型问题格式异常，请重试");
   const batch=Array.isArray(questions)?[...new Set<string>(questions)].slice(0,5):undefined;
@@ -101,7 +104,7 @@ export function decodeModel(raw:unknown, text:string):Extraction {
       !Array.isArray(blocks)||blocks.length>16||blocks.some(k=>typeof k!=="string"))
     throw Error("模型方案格式异常，请重试");
   return {facts:parsed,issues,advice:{summary,question,...(batch?{questions:batch}:{}),shape,blocks:blocks.filter(k=>Object.hasOwn(blockLabels,k)),
-    ...(Array.isArray(decisions)?{decisions}:{} )}};
+    ...(typeof schematicReady==="boolean"?{schematicReady}:{}),...(Array.isArray(decisions)?{decisions}:{} )}};
 }
 
 export function decisionQuotes(candidates:string[],text:string,history:Turn[]){

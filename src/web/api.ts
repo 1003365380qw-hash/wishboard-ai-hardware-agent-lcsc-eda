@@ -6,7 +6,7 @@ import {isField, type Field} from "../wish/types.ts";
 import {example, runParts} from "../parts/command.ts";
 import {bill} from "../parts/csv.ts";
 import {modelList,agentArgs,type AgentOptions} from "../wish/codex.ts";
-import {dialog,viewDialog,checkDialog,confirmDesign,context,saveAnswer} from "../wish/dialog.ts";
+import {dialog,viewDialog,checkDialog,confirmDesign,context,saveAnswer,requestSheet,wantsSheet} from "../wish/dialog.ts";
 import {discuss,type Progress} from "./codex-client.ts";
 import {startsProduct,detectProduct} from "../wish/ideas.ts";
 import {queryLcsc} from "../parts/lcsc-client.ts";
@@ -127,6 +127,7 @@ export async function answer(input:Input,notify?:Progress){
   const unlock=input.unlock??[];
   if(!Array.isArray(unlock)||!unlock.every(isField)||new Set(unlock).size!==unlock.length)throw Error("无效的解锁字段");
   const d=checkDialog(project,input.anchor);
+  if(d.run&&!unlock.length&&wantsSheet(text))return requestSheet(d,text);
   const {prior,history}=context(d,project);
   const {extraction,...metrics}=await discuss(text,prior,{model:input.model,effort:input.effort} as AgentOptions,history,notify);
   notify?.("正在保存对话");
@@ -149,7 +150,7 @@ export function route(input:Input) {
   const version=revision(input.revision,true);
   const prior=input.anchor?checkDialog(required(input.project,"项目名"),input.anchor).run:
     version?(input.demo?example(required(input.demo,"示例名"),version):projectRun(required(input.project,"项目名"),version)):undefined;
-  if(prior&&!startsProduct({...prior.state,revision:prior.state.revision||1},text,!!input.anchor))return {fresh:false};
+  if(prior&&(wantsSheet(text)||!startsProduct({...prior.state,revision:prior.state.revision||1},text,!!input.anchor)))return {fresh:false};
   const base=(detectProduct(text)||"我的设计").replace(/[^\p{L}\p{N}]/gu,"").slice(0,30)||"新设计";
   const taken=new Set(projects().map(p=>p.project.toLowerCase()));
   let name=base;

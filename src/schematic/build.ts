@@ -3,7 +3,9 @@ import {mkdirSync, mkdtempSync,readFileSync,writeFileSync,lstatSync,existsSync} 
 import {fileURLToPath} from "node:url";
 import {join} from "node:path";
 import {crc32,deflateRawSync} from "node:zlib";
-import {defineSchematic,wireSheet} from "./design.ts";
+import {defineSchematic,wireSheet,type Diagram} from "./design.ts";
+import {moduleDesign} from "./modules.ts";
+import type {Run} from "../wish/store.ts";
 import type {Choice} from "../parts/types.ts";
 import {bill} from "../parts/csv.ts";
 import {inspectSchematic} from "../eda.ts";
@@ -25,7 +27,7 @@ function run(script:string,...args:string[]){
 }
 
 // 仅适用于新建工程，修整 2.2.13 模板的空图框和兼容字段。
-export function normalize(file:string,io?:string,leftPorts=new Set<string>(),labels?:ReturnType<typeof legend>){
+export function normalize(file:string,io?:string,leftPorts=new Set<string>(),labels?:ReturnType<typeof legend>,logical=false){
  const rows=readFileSync(file,"utf8").trimEnd().split(/\r?\n/),out:string[]=[];
  const wires=new Set<string>();
  const wireNets=new Map<string,string>();
@@ -46,7 +48,13 @@ export function normalize(file:string,io?:string,leftPorts=new Set<string>(),lab
  page=false;
  for(const [j,{head,data}] of records.entries()){
    if(head.type==="DOCHEAD")page=data.docType==="SCH_PAGE";
-   if(page&&io!==undefined&&data){
+   // 自动图框按引线端点计算，模块图还需给右侧的端口名称留出空间。
+   if(logical){
+     const attrs=head.type==="META"&&data?.attributes;
+     if(attrs?.Border&&Number(attrs.Width)<1420)attrs.Width="1420";
+     if(page&&head.type==="ATTR"&&data?.key==="Width"&&Number(data.value)<1420)data.value="1420";
+   }
+   if(page&&(io!==undefined||logical)&&data){
      if(head.type==="COMPONENT"&&reversed.has(head.id))data.rotation=180;
      if(head.type==="ATTR"&&reversed.has(data.parentId)&&["Name","Global Net Name"].includes(data.key)){
        data.x=reversed.get(data.parentId)!-45;
@@ -104,6 +112,14 @@ function archive(dir:string,names:string[]){
  return Buffer.concat([...bodies,table,footer]);
 }
 export function buildSchematic(choice:Choice,official=false,spec?:BoardSpec,progress:Progress=()=>{}) {
+ return buildProject(defineSchematic(choice,official),bill(choice),official,spec,progress);
+}
+export function buildModuleSheet(run:Run,suggested?:number,progress:Progress=()=>{}) {
+ const {design,bom,notes}=moduleDesign(run,suggested);
+ return buildProject(design,bom,false,undefined,progress,{revision:run.state.revision,title:run.brief.plan!.title,notes});
+}
+function buildProject(design:Diagram,bom:string,official:boolean,spec:BoardSpec|undefined,progress:Progress,
+ modules?:{revision:number,title:string,notes:string[]}) {
  progress("核对器件与原理图连接");
  if(spec&&!official)throw Error("工程布线需要嘉立创专业版系统库");
  if(!available())throw Error("未发现 easyeda-eprj3 工程技能，请按工作台指南安装。");
@@ -114,9 +130,8 @@ export function buildSchematic(choice:Choice,official=false,spec?:BoardSpec,prog
  const dir=mkdtempSync(join("runs","schematics","design-")), project=join(dir,"WishBoard-M4");
  const source=join(dir,"design.json"),report=join(dir,"build.json"),audit=join(dir,"audit.json");
  const args=["--design",source,"--dir",project,...(spec?[]:["--schematic-only"])];
- const design=defineSchematic(choice,official);
  const layout=spec?placement(design,spec):null;
- progress("放置原理图符号",{kind:"plan",parts:design.parts.map(({id,value})=>({id,value,at:design.sch.place[id]})),official});
+ progress("放置原理图符号",{kind:"plan",parts:design.parts.map(({id,value})=>({id,value,at:design.sch.place[id]})),official,modules});
  const sheet="sch/Schematic1/"+design.sheetNames[0]+".esch2";
  const ids=design.parts.map(p=>p.id);
  const save=()=>writeFileSync(source,JSON.stringify({...design,...layout},null,2)+"\n");
@@ -140,7 +155,7 @@ export function buildSchematic(choice:Choice,official=false,spec?:BoardSpec,prog
  }
  const io=[ids.includes("J2")?"UART":"",ids.includes("D1")?"LED":""].filter(Boolean).join("   /   ");
  const left=new Set(design.sch.ports.filter(t=>t.dir?.x===-1).map(t=>t.at.join(",")));
- normalize(join(project,sheet),official?io:undefined,left);
+ normalize(join(project,sheet),official?io:undefined,left,undefined,!!modules);
  const pcbFile=join(project,"pcb","PCB1.epcb2");
  progress("检查工程文件",{kind:"gate",key:"files"});
  let copper;
@@ -176,18 +191,19 @@ export function buildSchematic(choice:Choice,official=false,spec?:BoardSpec,prog
    outputs!.files.push("routed-drc.json");
  }
  const engineering=layout&&outputs&&copper?{...verify(dir,project,layout,outputs,result,run("padcheck","--dir",project,"--json")),copper}:null;
- const info={parts:design.parts.length,nets:Object.keys(nets).length,wires:design.sch.wires.length,
+ const info={parts:design.parts.length,nets:Object.keys(nets).length,wires:design.sch.wires.length,modules,
    ercErrors:result.erc.errors.length,ercWarnings:result.erc.warnings.length,layoutScore:result.lint.score,netMatch:check.ok,
    nativeVerified:!!native?.passed,readback,drawing,
    engineering,
    pending:engineering?[...(engineering.gerber?.verified?[]:["Gerber 与钻孔比对"]),"完整器件模型与实测波形","外壳实物试装","回流与可制造性复审"]:
-     ["电路仿真","PCB 布局布线与连通性","PCB DRC","Gerber 与钻孔比对","外壳配合","实物测试"],
+     [...(modules?["器件选型与真实引脚核对","封装匹配"]:[]),"电路仿真","PCB 布局布线与连通性","PCB DRC","Gerber 与钻孔比对","外壳配合","实物测试"],
    manufacturingReady:false,scope:engineering?"所有测点均在板上，底层已铺地。走线图隐藏铜面。坐标表按顶层封装原点生成，需复核贴装旋转。"+engineering.enclosure.scope:
      official?"已通过本机原理图检查。未生成 PCB 或制造文件，未做实物验证。":
+     modules?"模块级原理图草稿。"+modules.notes.join("")+"尚未绑定封装，无 PCB 或制造文件。":
      "离线原理图草稿，芯片和接口为逻辑符号，未绑定完整封装。无 PCB 或制造文件。"};
  progress("整理工程包与检查记录",{kind:"gate",key:"board"});
  writeFileSync(join(dir,"summary.json"),JSON.stringify({info,nets},null,2)+"\n");
- writeFileSync(join(dir,"BOM.csv"),bill(choice));
+ writeFileSync(join(dir,"BOM.csv"),bom);
  const names=[entry,sheet,"sch/Schematic1/Schematic1.ecfg","sch/Schematic1/Schematic1.evar"].map(n=>"WishBoard-M4/"+n);
  if(outputs)names.push("WishBoard-M4/pcb/PCB1.epcb2",...outputs.files);
  writeFileSync(join(dir,"WishBoard-M4.zip"),archive(dir,[...names,"design.json","summary.json","BOM.csv",...(drawing?["drawing.txt"]:[]),

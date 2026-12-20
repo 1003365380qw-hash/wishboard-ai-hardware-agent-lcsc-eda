@@ -7,7 +7,7 @@ const gold="url(#cg)",metal="url(#cm)",black="url(#cb)"
 const codes={mcu:"MCU",power:"PWR",button:"KEY",clock:"RTC",led:"LED",display:"DISP",scale:"ADC",motion:"IMU",drive:"DRV",motor:"MOTOR",probe:"TEMP",soil:"SOIL",level:"LEVEL",hid:"USB",wireless:"RF",light:"LUX",hall:"HALL",slot:"SD",memory:"MEM",env:"T/RH",gas:"CO2",charge:"CHG",timer:"555",dial:"ENC",touch:"TOUCH",buzzer:"BUZ",vibration:"VIB",baro:"BARO",mic:"MIC",audio:"AMP",range:"TOF",rfid:"RFID",adc:"ADC",ir:"IR",uart:"TX RX",usb:"5V",battery:"BAT"}
 const button=(key,n,body,x,y,k=1)=>`<g transform="translate(${x} ${y}) scale(${k})" data-act="module" data-value="${n}" data-block="${key}" class="module-shape">
  ${R(-47,-34,94,74,8,"transparent")}${body}${T(0,51,codes[key]||"I/O",13)}</g>`
-Object.assign(codes,{scanner:"SCAN",sound:"VOICE",pressure:"FORCE",servo:"PWM",signal:"DSP",comm:"BUS"})
+Object.assign(codes,{scanner:"SCAN",sound:"VOICE",pressure:"FORCE",servo:"PWM",signal:"DSP",comm:"BUS",oxygen:"O2"})
 function block(key) {
  const pad=rep(6,n=>R(-34+n*12,24,8,12,1,metal)+R(-34+n*12,-36,8,12,1,metal))
  const led=R(-31,-14,62,31,5,metal)+R(-23,-11,46,25,3,"#85390b")+R(-20,-11,40,21,4,"#fca518")+R(-14,-8,28,13,4,"#fff0bd")

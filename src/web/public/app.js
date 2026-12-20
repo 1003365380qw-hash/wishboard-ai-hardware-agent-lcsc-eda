@@ -103,7 +103,8 @@ function resetProject() {
  $("chatError").hidden=true
  $("workspace").classList.remove("expanded")
  Object.assign(s,{result:null,option:0,unlock:[],view:"iso",blocked:null,source:"snapshot",problem:"",
-   strategy:"cost",strict:false,sparePct:0,tab:"preview",chat:[],versions:[],anchor:"",draft:false,readOnly:false,reason:"",product:false})
+   strategy:"cost",strict:false,sparePct:0,tab:"preview",chat:[],versions:[],anchor:"",draft:false,readOnly:false,reason:"",product:false,
+   drawing:null,refining:false,moduleFlow:null})
  upload=null
  input.value=""
  resetView()
@@ -116,8 +117,11 @@ async function calculate(settings={},fileData=null) {
  Object.assign(s,cfg,{result,option:0,problem:""})
  upload=fileData
 }
-async function activate(run) {
+async function activate(run,sheet) {
  $("workspace").classList.remove("expanded")
+ s.moduleFlow?.dispose()
+ s.moduleFlow=null
+ s.refining=false
  s.run=run
  s.product=false
  s.moduleQuote=null
@@ -130,7 +134,16 @@ async function activate(run) {
  upload=null
  s.source="snapshot"
  resetView()
- if(run.brief.plan)s.tab="preview"
+ if(run.brief.plan){
+   s.tab="preview"
+   if(sheet){
+     const f=makeFlow("modules")
+     f.plan=sheet.plan;f.parts=sheet.parts
+     f.settle(sheet.result)
+     f.start=null
+     s.moduleFlow=f
+   }
+ }
  else if(!s.draft&&run.brief.status==="ready_for_review") {
   step("筛选器件并核算批量成本")
   try {await calculate()}
@@ -151,7 +164,7 @@ async function openProject({demo="",project=""},revision) {
    const versions=revision?s.versions:data.versions
    Object.assign(s,data,{versions,readOnly:!!revision})
  }else s.readOnly=!!revision&&revision!==s.head
- await activate(data.run)
+ await activate(data.run,data.sheet)
  remember()
 }
 function changeTab(tab) {
@@ -273,15 +286,15 @@ async function submitText(text,unlock,fresh) {
  }
  $("pending").hidden=true
  const continuing=!fresh&&!s.draft&&!data.draft&&data.run.state.revision===rev()
- Object.assign(s,data,{head:data.versions.length})
+ Object.assign(s,data,{head:data.versions.length,refining:false})
  if(continuing){
    s.blocked=null
    renderChat()
  }else await activate(data.run)
  remember()
 }
-async function confirm(){
- if(!s.draft||!last()||s.blocked)return
+async function confirm(draw=false){
+ if((!s.draft&&!draw)||!last()||s.blocked||s.reason||draw&&!s.drawing)return
  if(input.value.trim()||s.unlock.length){
   $("chatError").textContent="先把尚未发送的修改发给我，再确认方案。"
   $("chatError").hidden=false
@@ -290,11 +303,18 @@ async function confirm(){
   return
  }
  await task("正在整理已确认的需求",async()=>{
-   const data=await api("confirm",{project:s.project,anchor:s.anchor})
-   Object.assign(s,data,{head:data.versions.length})
-   await activate(data.run)
-   if(data.run.brief.plan){s.product=true;renderStage()}
+   if(s.draft){
+     const data=await api("confirm",{project:s.project,anchor:s.anchor})
+     Object.assign(s,data,{head:data.versions.length})
+     await activate(data.run)
+   }
    remember()
+   if(draw){
+     if(!s.run.brief.plan&&!opt(s))throw Error(s.problem||"选型未完成，请先核对需求。")
+     s.refining=false
+     return produce(s.run.brief.plan?"modules":"draft")
+   }
+   if(s.run.brief.plan){s.product=true;renderStage()}
    if(s.mode==="agent") {
      const reason=nextStep(s)
      if(!reason){s.building=true;return produce("engineering")}
@@ -406,6 +426,8 @@ function exportsDialog() {
  const files=s.result?.files||{}
  const links=[["report.html","完整选型报告"],["review.csv","采购复核表"],["comparison.csv","全部方案对比"],["changes.csv","改版价差"],["quote-used.json","本次核价数据"],["quote-template.json","空白报价模板"],["selection.json","全部选型数据"]]
  show("导出文件",(s.run?menu("requirements","file","当前版本需求单","requirements.json"):"")+
+   (flowAt(s)?.result?'<a class="menu-item" href="'+h(flowAt(s).result.url)+'" download>'+i("export",19)+'<span>下载当前工程包<small>嘉立创可编辑工程和检查记录</small></span></a>':"")+
+   (s.drawing?.kind==="modules"&&!s.readOnly&&!s.blocked?menu("drawSheet","branch","生成原理图草稿",s.draft?"同时确认当前需求并建立方案版本":"按当前方案的功能模块绘制"):"")+
    (s.result?menu("bill","list","当前方案 BOM","方案 "+(s.option+1)+" · CSV")+
     menu("schematic","board","生成完整工程","嘉立创原理图、双层布线、仿真波形和外壳 STL · 需要联网","engineering")+
     menu("schematic","file","生成嘉立创原理图","使用系统库和桌面客户端复验 · 需要联网","official")+
@@ -517,7 +539,15 @@ const actions={
  close:()=>modal.close(),
  quota:quota.open,
  refreshQuota:()=>quota.refresh(true),
- confirm,
+ confirm:()=>confirm(),
+ drawSheet:()=>{modal.close();return confirm(true)},
+ refine:()=>{s.refining=true;renderAgent(s);input.focus()},
+ showSheet:()=>{
+   const flow=flowAt(s)
+   if(!flow?.result)return
+   s.product=false;s.tab="preview";resetView()
+   flow.select("schematic")
+ },
  batch:()=>{
    if(!input.value.trim()){
      input.value=s.chat.at(-1).questions.slice(0,5).map((_,j)=>(j+1)+". ").join("\n")
@@ -557,11 +587,11 @@ const actions={
    renderStage()
  }),
  help:()=>show("愿板使用指南",`
-   <h3>工程 Agent</h3><p>聊天会自动保存为草稿。可一次回答多项，确认需求后才生成首版。改版也需要确认。工程 Agent 在选型、预算和约束允许时自动生成工程。设计对话模式保留手动导出。</p>
+   <h3>从需求到原理图</h3><p>可一次回答多项，聊天自动保存。看到「是否生成原理图？」后，点击「一键生成原理图」确认草稿并开始绘制。点击「继续完善」可接着聊，保留当前版本。也可以直接说「开始做原理图吧」。</p>
    <h3>从一句想法开始</h3><p>用自己的话描述产品，按 Enter 发送，Shift + Enter 换行。点击输入框下方的模型名可以选择模型与思考深度。项目保存在本机，发送后将由 Codex 结合近期对话分析。</p>
    <h3>查看元件和报价</h3><p>使用滚轮缩放电路板，拖动画布平移。点击元件可查看型号、封装和规格书。在“选型设置”中切换偏好和备料比例，或通过“更新报价”查询商城、读取复核表。</p>
    <h3>生成可编辑工程</h3><p>从项目库打开「刺绣工坊丝线柜」或「文物运输箱」，点「导出 → 生成完整工程」。完成后可在画布查看顶底层、外壳、仿真和原理图。</p>
-   <h3>工作范围</h3><p>当前完整工程适用于 STM32F030F4P6、SHT3x-DIS、Type-C 5 V 的无安装孔双层空气温湿度板。其他品类可核对模块和候选器件。估算不含 PCB、贴片和运费。默认用本地价格快照。</p>
+   <h3>工作范围</h3><p>当前完整工程适用于 STM32F030F4P6、SHT3x-DIS、Type-C 5 V 的无安装孔双层空气温湿度板。其他品类可绘制可编辑的模块草稿，需核对真实引脚与封装，暂不能制板。估算不含 PCB、贴片和运费。默认用本地价格快照。</p>
    <p class="muted">Ctrl + N 新建，Ctrl + O 打开项目库，Ctrl + , 选择模型。需求在 runs/wishes，报价在 runs/parts，工程包在 runs/schematics。桌面版可从顶栏打开项目文件夹。</p>`),
  tab:key=>{modal.close();changeTab(key)},spec:()=>changeTab("spec"),cost:()=>changeTab("cost"),
  compare,choose:value=>{
@@ -600,11 +630,7 @@ const actions={
  bill:()=>download("WishBoard-V"+rev()+"-"+(s.option+1)+"-BOM.csv",s.result.bills[s.option]),
  requirements:()=>download("requirements.json",JSON.stringify(s.run,null,2))
 }
-async function produce(value) {
- s.product=false
- const {result,option}=s
- result.flows??={}
- const previous=result.flows[option]
+function makeFlow(value){
  let currentStage
  const flow=sequence(value,()=>{
   if(flowAt(s)!==flow||s.tab!=="preview")return
@@ -613,7 +639,19 @@ async function produce(value) {
   renderStage()
   renderAgent(s)
  })
- result.flows[option]=flow
+ return flow
+}
+async function produce(value) {
+ s.product=false
+ const {result,option}=s
+ const modules=value==="modules"
+ const request=modules?{kind:"modules",project:s.project,revision:rev(),anchor:s.anchor}:
+   {selection:result.files["selection.json"],index:option,official:value!=="draft",engineering:value==="engineering"}
+ if(!modules)result.flows??={}
+ const previous=flowAt(s)
+ const setFlow=f=>{if(modules)s.moduleFlow=f;else result.flows[option]=f}
+ const flow=makeFlow(value)
+ setFlow(flow)
  $("workspace").inert=false
  $("workspace").classList.add("building")
  document.querySelector("#workspace aside").inert=true
@@ -621,17 +659,18 @@ async function produce(value) {
  changeTab("preview")
  renderAgent(s)
  try{
-  const out=await buildWithProgress({selection:result.files["selection.json"],index:option,
-    official:value!=="draft",engineering:value==="engineering"},flow.push)
+  const out=await buildWithProgress(request,flow.push)
   previous?.dispose()
   step(out.info.engineering?"工程包已保存到项目文件夹":"原理图与检查结果已保存")
   flow.settle(out)
+  if(modules)renderChat()
  }catch(e){
   if(previous?.result){
    flow.dispose()
-   result.flows[option]=previous
+   setFlow(previous)
    resetView()
    renderStage()
+   renderAgent(s)
   }else flow.settle(null,e.message)
   throw e
  }

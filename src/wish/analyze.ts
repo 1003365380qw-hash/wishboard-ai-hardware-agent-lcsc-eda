@@ -227,10 +227,13 @@ export function analyze(prior:State, text:string, model?:Extraction, unlock:Fiel
   for (const key of changed) if(locks.has(key) && prior.fields[key]!==undefined) locked(key);
   const changes=changed.map(key=>({key,before:prior.fields[key]??null,after:fields[key]??null}));
   const blocked=conflicts.size>0;
-  const plan=scopeIssue(fields,text)?concept(fields,model?.advice):undefined;
+  const boardQuestions=questionsFor(fields);
+  const interfaceDraft=model?.advice?.schematicReady&&boardQuestions.length&&
+    model.advice.blocks.some(k=>!["mcu","power","usb","battery"].includes(k));
+  const plan=scopeIssue(fields,text)||interfaceDraft?concept(fields,model?.advice):undefined;
   const initialChoice=!!(plan?.needsPurpose&&!fields.function&&!model?.advice);
   const clarification=initialChoice&&plan?[plan.todo[0]]:[...issues,...(plan?.todo??[])];
-  const questions=blocked?[]:[...new Set([...clarification,...(initialChoice||plan&&model?.advice?[]:questionsFor(fields))])];
+  const questions=blocked?[]:[...new Set([...clarification,...(initialChoice||plan&&model?.advice?[]:boardQuestions)])];
   const state:State=blocked?prior:{...prior,revision:proposed,fields,locks:[...locks],sources};
   return {state,brief:{
     project:state.project,revision:state.revision,text,engine:model?"codex":"local",

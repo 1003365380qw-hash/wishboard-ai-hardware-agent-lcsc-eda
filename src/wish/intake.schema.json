@@ -9,9 +9,10 @@
   "properties": {
     "advice": {
       "type":"object","additionalProperties":false,
-      "required":["summary","questions","blocks","shape","decisions"],
+      "required":["summary","questions","blocks","shape","decisions","schematicReady"],
       "properties":{
         "summary":{"type":"string"},
+        "schematicReady":{"type":"boolean"},
         "questions":{"type":"array","items":{"type":"string"}},
         "decisions":{"type":"array","items":{"type":"string"}},
         "blocks":{"type":"array","items":{"type":"string"}},

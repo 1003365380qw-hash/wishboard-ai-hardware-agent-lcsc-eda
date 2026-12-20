@@ -12,29 +12,34 @@ const num=(n,d=1)=>Number(n).toFixed(d)
 
 // Coordinates come directly from the symbol geometry and wireSheet. The drawing uses simplified bodies.
 // Both the editor and the board use positive Y upwards.
-function symbol(part,frame,at){
+function symbol(part,frame,at,moduleDraft){
  const {id,value,at:[cx,cy]}=part
  const pins=frame?.pins||[],leads=frame?.leads||[]
  const point=([x,y])=>[x-cx,cy-y]
  const pinXY=pins.map(p=>point(p.sheetAt))
  const discrete=/^[RCD]/.test(id)
  const [left,right]=range(pinXY.map(p=>p[0])),[top,bottom]=range(pinXY.map(p=>p[1]))
- const w=pinXY.length&&!discrete?Math.max(30,Math.max(Math.abs(left),Math.abs(right))-10):42
- const height=pinXY.length&&!discrete?Math.max(22,Math.max(Math.abs(top),Math.abs(bottom))+10):24
+ const w=pinXY.length&&!discrete?Math.max(30,Math.max(Math.abs(left),Math.abs(right))-10):moduleDraft?60:42
+ const height=pinXY.length&&!discrete?Math.max(moduleDraft?25:22,Math.max(Math.abs(top),Math.abs(bottom))+10):24
  let body="",tags=""
  if(discrete){
    const [x1,x2]=pinXY.length?[left,right]:[-20,20]
    if(id[0]==="R")body=path(`M${x1} 0H-12M12 0H${x2}M-12 -5h24v10h-24Z`)
    if(id[0]==="C")body=path(`M${x1} 0H-3M3 0H${x2}M-3 -9v18M3 -9v18`)
    if(id[0]==="D")body=path(`M${x1} 0H-7M7 0H${x2}M-7 -8L7 0L-7 8ZM7 -8V8M0 -9l6 -6m0 3v-3h-3m5 7l6 -6m0 3v-3h-3`)
-   tags=label(id,0,-14)+label(value,0,20)
+   tags=label(id,0,-14)+label(value,0,22)
  }else{
    body=`<rect x="${-w}" y="${-height}" width="${w*2}" height="${height*2}" rx="3" fill="#f1faf7"/>`
    tags=label(id,0,-height-7)+text(0,5,value.length>18?value.slice(0,15)+"…":value,`text-anchor="middle" font-size="${Math.min(11,1.65*w/Math.max(1,value.length)*1.65)}"`)
+   if(moduleDraft){
+     tags=text(0,-6,id,'font-size="13" text-anchor="middle" fill="#477481"')+
+       text(0,13,value,'font-size="15" text-anchor="middle"')
+   }
    pins.forEach((pin,k)=>{
     const [x,y]=pinXY[k],side=x<0?-1:1
     body+=path(`M${x} ${y}H${side*w}`)
-    tags+=text(side*(w-3),y+2.7,pin.num,`font-size="7" text-anchor="${side<0?"start":"end"}"`)
+    tags+=moduleDraft?text(x+side*8,y-4,pin.num,'font-size="10" fill="#687a84" text-anchor="middle"'):
+      text(side*(w-3),y+2.7,pin.num,`font-size="7" text-anchor="${side<0?"start":"end"}"`)
     if(pin.net==="NC")body+=path(`M${x-2} ${y-2}l4 4m-4 0l4 -4`,'stroke="#99a9ad"')
    })
  }
@@ -42,23 +47,37 @@ function symbol(part,frame,at){
    const [a,b]=points.map(point),s=Math.sign(b[0]-a[0])||1
    const color=net==="GND"?"#667d85":net.startsWith("V")?"#bd6028":"#008365"
    const t=at+86+j*13
+   const compact=moduleDraft&&id[0]==="R"
+   const x=compact?(a[0]+b[0])/2:b[0]+s*(moduleDraft?6:4)
+   const anchor=compact?"middle":s<0?"end":"start"
    return `<g stroke="${color}">${path("M"+a+"L"+b,ink(t,180))}
     <g ${show(t+120,95)}><circle cx="${b[0]}" cy="${b[1]}" r="1.9" fill="${color}"/>
-    ${text(b[0]+s*4,b[1]+3,net,`stroke="none" fill="${color}" font-size="8.7" text-anchor="${s<0?"end":"start"}"`)}</g></g>`
+    ${text(x,b[1]+(compact?-7:moduleDraft?4:3),net,`stroke="none" fill="${color}" font-size="${moduleDraft?compact?12:14:8.7}" text-anchor="${anchor}"`)}</g></g>`
  }).join("")
- return `<g transform="translate(${cx} ${-cy})" ${show(at)}><g stroke="#17556a">${body}</g><g stroke="none" fill="#1d4356" font-weight="550" font-size="11">${tags}</g>${traces}</g>`
+ return `<g transform="translate(${cx} ${-cy})" ${show(at)}><g stroke="#17556a">${body}</g><g stroke="none" fill="#1d4356" font-weight="550" font-size="${moduleDraft?14:11}">${tags}</g>${traces}</g>`
 }
 
 export function sheet(flow){
  const {plan,parts}=flow,connected=new Map(parts.map((p,j)=>[p.ref,[p,j]]))
  const boxes=plan.official?[[25,555,1115,240,"01   /   USB-C · 电源管理"],[25,200,535,340,"02   /   主控"],[575,200,565,340,"03   /   I²C 采集"],[25,25,535,160,"04   /   接口与指示"]]:[]
- const zones=boxes.map(([x,y,w,d,title])=>`<rect x="${x}" y="${-y-d}" width="${w}" height="${d}" rx="8" stroke="#cedfdd" stroke-width="1.1" stroke-dasharray="5 5" fill="#ffffff" fill-opacity=".76"/>${text(x+16,-y-d+22,title,'fill="#54747b" font-size="13" stroke="none"')}`).join("")
+ const high=Math.max(...plan.parts.map(p=>p.at[1]))
+ if(plan.modules){
+   boxes.push([10,high-53,1360,123,"01    供电与保护"])
+   const columns=["采集与输入","主控与无源器件","执行与输出"]
+   columns.forEach((title,k)=>{
+     const x=10+460*k
+     if(plan.parts.some(p=>p.at[0]>x&&p.at[0]<x+440&&p.at[1]<high))
+       boxes.push([x,40,440,high-107,"0"+(k+2)+"    "+title])
+   })
+ }
+ const zones=boxes.map(([x,y,w,d,title])=>`<rect x="${x}" y="${-y-d}" width="${w}" height="${d}" rx="8" stroke="#cedfdd" stroke-width="1.1" stroke-dasharray="5 5" fill="#ffffff" fill-opacity=".85"/>${text(x+16,-y-d+22,title,'fill="#54747b" font-size="'+(plan.modules?16:13)+'" font-weight="550" stroke="none"')}`).join("")
  const symbols=plan.parts.map((part,j)=>{
    const [frame,k]=connected.get(part.id)||[]
-   return symbol(part,frame,frame?k*185:j*85)
+   return symbol(part,frame,frame?k*185:j*85,plan.modules)
  }).join("")
  let bounds="8 -810 1150 800"
- if(!plan.official){
+ if(plan.modules)bounds=[0,-high-80,1380,high+50].join(" ")
+ else if(!plan.official){
   const coords=[...plan.parts.map(x=>x.at),...parts.flatMap(p=>p.leads.flatMap(l=>l.points))]
   const [left,right]=range(coords.map(p=>p[0])),[low,high]=range(coords.map(p=>p[1]))
   bounds=[left-90,-high-70,right-left+180,high-low+140].join(" ")

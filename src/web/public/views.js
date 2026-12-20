@@ -85,7 +85,9 @@ export function feed(s) {
  if(s.chat?.length){
    result=transcript(s.chat)
    if(c&&!s.draft&&s.chat.at(-1).version) result+=assistant(content)
-   else if(b.plan&&!s.draft&&s.chat.at(-1).version)result+='<p>已整理 '+b.plan.modules.length+' 个候选模块。可在右侧查看结构和成品外观。</p>'
+   else if(b.plan&&!s.draft&&s.chat.at(-1).version)result+=s.moduleFlow?.result?
+     '<p>原理图草稿已保存到本版。右侧可以回放绘制过程、查看检查记录或下载工程包。</p>':
+     '<p>已整理 '+b.plan.modules.length+' 个候选模块。可在右侧查看结构和成品外观。</p>'
    if(s.draft)result+='<div class="conversation-links">'+button("spec","file","查看需求","plain-link")+
      (s.chat.at(-1)?.questions?.length>1?button("batch","edit","一起回答","plain-link"):"")+'</div>'
  }

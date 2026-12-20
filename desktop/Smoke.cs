@@ -60,6 +60,7 @@ internal sealed partial class Workstation
         File.WriteAllText(Log,home.AbsoluteUri + "\n");
         try {
             await Expect("document.body.classList.contains('welcome') && !document.getElementById('files').hidden && document.querySelector('#mode.on')", "desktop");
+            await Expect("document.querySelector('#engine + #quota svg') && !document.querySelector('.topbar #quota')","account ring");
             await Screenshot("welcome");
             await view.ExecuteScriptAsync("document.getElementById('engine').click()");
             await Expect("document.querySelector('#modelMenu:not([hidden]) [data-pick=model]') && !document.getElementById('modal').open","model menu");
@@ -161,8 +162,14 @@ internal sealed partial class Workstation
             await Expect("document.getElementById('taskPanel').hidden","agent responded",200000);
             await Expect("document.getElementById('kind').textContent==='需求草稿' && !document.getElementById('modal').open && document.getElementById('messages').textContent.includes('摄影棚') && document.querySelector('#history:disabled')","unversioned draft");
             await Screenshot("agent");
-            await view.ExecuteScriptAsync("document.querySelector('[data-act=confirm]').click()");
+            await view.ExecuteScriptAsync("if(!document.querySelector('.draw-prompt')){document.getElementById('text').value='開始做原理圖吧';document.getElementById('wish').requestSubmit()}");
+            await Expect("document.querySelector('.draw-prompt [data-act=drawSheet]') && document.getElementById('taskPanel').hidden","schematic offer");
+            await view.ExecuteScriptAsync("document.querySelector('[data-act=refine]').click()");
+            await Expect("document.activeElement.id==='text' && document.getElementById('kind').textContent==='需求草稿'","refine before generating");
+            await view.ExecuteScriptAsync("document.querySelector('[data-act=drawSheet]').click()");
             await Expect("document.getElementById('kind').textContent==='V1' && document.querySelector('.design-mark')","confirmed proposal");
+            await Expect("document.querySelector('.page-schematic .live-sheet') && document.querySelector('.work-state a[download]')","one-click schematic",30000);
+            await Expect("document.querySelector('#timeline').value==='1000'","complete sketch",20000);
             await Screenshot("proposal");
             await view.ExecuteScriptAsync("document.querySelector('[data-act=new]').click()");
         }

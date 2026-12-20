@@ -5,6 +5,7 @@ import {createServer as httpServer, type IncomingMessage, type ServerResponse} f
 import {dirname, extname, join} from "node:path";
 import {fileURLToPath} from "node:url";
 import {RevisionConflict} from "../wish/store.ts";
+import {checkDialog,drawingOffer} from "../wish/dialog.ts";
 import {Worker} from "node:worker_threads";
 import type {buildSchematic} from "../schematic/build.ts";
 import type {Choice} from "../parts/types.ts";
@@ -13,6 +14,7 @@ import {placement} from "../engineering/layout.ts";
 import {defineSchematic} from "../schematic/design.ts";
 import {fork, parts, readApi, RequestError, wish,route,inquire,approve,answer} from "./api.ts";
 import {readQuota} from "./codex-client.ts";
+import {loadSheet,saveSheet,sheetKey} from "./saved-sheet.ts";
 
 const host="127.0.0.1";
 const publicDir=fileURLToPath(new URL("./public/",import.meta.url));
@@ -103,6 +105,11 @@ export function createServer() {
   let job:{id:string,steps:string[]}|undefined;
   // 只记录本次启动后实际生成的报告。请求永远不能提供磁盘路径。
   const reports=new Map<string,{dir:string,name:string}>();
+  function archiveUrl(dir:string){
+    const name="WishBoard-M4.zip",url="/api/files/"+randomUUID()+"/"+name;
+    reports.set(url,{dir,name});
+    return url;
+  }
   const choices=new Map<string,{options:Choice[],spec:BoardSpec}>();
   return httpServer(async (req,res)=>{
     res.setHeader("Cache-Control","no-store");
@@ -135,7 +142,13 @@ export function createServer() {
             throw new RequestError(404,"找不到报告，请重新选型");
           return file(res,entry.dir,entry.name,!["native.png","native.pdf","top.svg","bottom.svg","assembly.svg","assembly.png","waveforms.svg"].includes(entry.name));
         }
-        return sendJson(res,readApi(url));
+        const data=readApi(url);
+        if("drawing" in data&&data.drawing?.kind==="modules"&&!data.draft&&data.run){
+          const saved=loadSheet(data.run,data.drawing.suggested);
+          if(saved)return sendJson(res,{...data,sheet:{plan:saved.plan,parts:saved.parts,
+            result:{info:saved.info,url:archiveUrl(saved.dir)}}});
+        }
+        return sendJson(res,data);
       }
       if(req.method!=="POST") throw new RequestError(405,"请求方法不支持");
       const data=await body(req);
@@ -152,11 +165,25 @@ export function createServer() {
       if(path==="/api/fork") return sendJson(res,fork(data));
       if(path==="/api/schematic") {
         const selection=typeof data.selection==="string"?choices.get(data.selection):undefined;
-        const options=selection?.options;
-        if(!options||typeof data.index!=="number"||!Number.isInteger(data.index)||!options[data.index])
-          throw new RequestError(400,"找不到刚刚选定的物料，重新选型后再试。");
+        let payload;
+        let key="";
+        const frames:unknown[]=[];
+        if(data.kind==="modules"){
+          if(typeof data.project!=="string"||data.official||data.engineering||data.selection)
+            throw new RequestError(400,"模块草稿只能从已确认的项目生成。");
+          const d=checkDialog(data.project,data.anchor);
+          const offer=drawingOffer(d);
+          if(!d.run||d.draft||offer?.kind!=="modules"||d.run.state.revision!==data.revision)
+            throw new RequestError(400,"请先确认当前方案，再生成模块原理图。");
+          payload={modules:d.run,suggested:offer.suggested};
+          key=sheetKey(d.run,offer.suggested);
+        }else{
+          const options=selection?.options;
+          if(!options||typeof data.index!=="number"||!Number.isInteger(data.index)||!options[data.index])
+            throw new RequestError(400,"找不到刚刚选定的物料，重新选型后再试。");
+          payload={choice:options[data.index],official:data.official===true,spec:data.engineering===true?selection?.spec:undefined};
+        }
         if(generating)throw new RequestError(409,"上一份工程仍在生成中，请稍后重试。");
-        const choice=options[data.index],official=data.official===true,spec=data.engineering===true?selection?.spec:undefined;
         const id=typeof data.job==="string"&&/^[a-zA-Z0-9-]{12,64}$/.test(data.job)?data.job:"";
         job=id?{id,steps:[]}:undefined;
         const streaming=req.headers.accept==="application/x-ndjson";
@@ -166,9 +193,10 @@ export function createServer() {
         }
         generating=true;
         const {dir,info}=await new Promise<ReturnType<typeof buildSchematic>>((resolve,reject)=>{
-          const worker=new Worker(new URL("./schematic.ts",import.meta.url),{workerData:{choice,official,spec}});
+          const worker=new Worker(new URL("./schematic.ts",import.meta.url),{workerData:payload});
           worker.on("message",v=>{
             if(typeof v.stage==="string") {
+              if(key&&["plan","part"].includes(v.frame?.kind))frames.push(v.frame);
               if(v.stage&&job?.id===id)job.steps.push(v.stage);
               if(streaming&&!res.destroyed)res.write(JSON.stringify({stage:v.stage,frame:v.frame})+"\n");
               return;
@@ -178,8 +206,8 @@ export function createServer() {
           worker.once("error",reject);
           worker.once("exit",()=>reject(Error("原理图生成未完成。")));
         }).finally(()=>{generating=false});
-        const name="WishBoard-M4.zip",url="/api/files/"+randomUUID()+"/"+name;
-        reports.set(url,{dir,name});
+        if(key)saveSheet(key,dir,frames);
+        const url=archiveUrl(dir);
         function preview(name:"native.png"|"native.pdf"|"top.svg"|"bottom.svg"|"assembly.svg"|"assembly.png"|"waveforms.svg"){
           if(!info.nativeVerified||!existsSync(join(dir,name)))return;
           const link="/api/files/"+randomUUID()+"/"+name;

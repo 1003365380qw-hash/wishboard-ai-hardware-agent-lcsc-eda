@@ -2,7 +2,7 @@ import type {Choice} from "../parts/types.ts";
 
 type At=[number,number];
 type Position=[number,number,number];
-type Part={id:string,name?:string,ic?:string,lcsc?:string,footprint?:string,symbol?:string|{name:string,designator:string,pins:string[],pitch:number,halfW:number},value:string,
+type Part={id:string,name?:string,ic?:string,lcsc?:string,footprint?:string,symbol?:string|{name:string,designator:string,pins:string[],groups?:{name:string,pins:string[]}[],pitch:number,halfW:number},value:string,
   pins:Record<string,string>,pinoutSource?:string,polarity?:Record<string,string>};
 type Wire={net:string,points:At[],label:boolean};
 type Terminal={net:string,at:At,kind:string,dir?:{x:number,y:number}};
@@ -83,7 +83,7 @@ export function defineSchematic(choice:Choice,official=false){
  return {name:"WishBoard-M4",pcb:false,parts,sheetNames:[official?"01_ENVIRONMENT":"P1"],powers:{GND:"down",VBUS:"up",VCC3V3:"up"},
   sch:{place,wires:[] as Wire[],flags:[] as Terminal[],ports:[] as Terminal[]}};
 }
-export type Diagram=ReturnType<typeof defineSchematic>;
+export type Diagram=Omit<ReturnType<typeof defineSchematic>,"powers">&{powers:Record<string,string>};
 
 // 版面中所有符号均使用零度放置。短引线按功能区域限制在左右或上下，不跨过器件本体。
 export function wireSheet(design:Diagram,geom:Geometry,onPart?:(ref:string,pins:Geometry["parts"][number]["pins"],leads:Wire[])=>void){

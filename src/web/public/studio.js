@@ -4,7 +4,7 @@ import {sheet,plots,pcb} from "./drawings.js"
 import {productPage} from "./product.js"
 
 const stages=[["concept","概念"],["schematic","原理图"],["sim","仿真"],["pcb","PCB 布线"],["shell","外壳"],["check","复验"]]
-export const flowAt=s=>s.result?.flows?.[s.option]
+export const flowAt=s=>s.run?.brief.plan?s.moduleFlow:s.result?.flows?.[s.option]
 const time=()=>performance.now()
 const viewOf=f=>f?.pin||f?.stage||"concept"
 const reduced=()=>matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -93,8 +93,9 @@ export function sequence(kind,refresh){
    f.live=false;f.ended=time();f.result=result;f.failure=error||""
    f.status=error?"生成中断":result.info.engineering?"工程已生成":result.info.nativeVerified?"原理图已生成":"离线草稿已生成"
    for(const [k,v] of Object.entries({schematic:f.plan,sim:f.estimate,pcb:f.layout,shell:f.shell,check:result||f.checking}))if(v)f.seen.add(k)
-   f.stage=error?[...f.seen].at(-1):"check"
-   if(!f.pin){f.start=null;f.paused=null}
+   const drawing=result&&!result.info.engineering&&!result.info.nativeVerified&&f.plan
+   f.stage=error?[...f.seen].at(-1):drawing?"schematic":"check"
+   if(!f.pin){f.start=drawing&&!reduced()?f.start??time():null;f.paused=null}
    if(result)f.gates.add("archive")
    refresh()
  }
@@ -130,6 +131,7 @@ function player(f){
    if(final?.png&&k!=="check")options=setting("symbol","simple","绘制",!real)+setting("symbol","native","原图",!!real)
    key=real?"嘉立创原图":f.parts.length?"引脚与网络":"符号放置"
    detail=real?"原生导出":f.parts.length?"简化符号 · 工程坐标":"正在读取封装与引脚"
+   if(f.plan?.modules){key="模块原理图草稿";detail="逻辑端口 · 引脚与封装待核对"}
    source=link(final?.pdf||final?.png,final?.pdf?"PDF":"原图")
  }else if(k==="sim"){
    const both=f.seen.has("pcb")&&f.simulation,after=both&&f.after
@@ -178,7 +180,8 @@ function inspector(f){
  }else{
    body=metric("元件",info?.parts??f.plan?.parts.length??"—","个")+metric("网络",info?.nets??new Set(f.parts.flatMap(p=>p.leads.map(l=>l.net))).size,"组")+
    metric("引线",info?.wires??f.parts.reduce((a,p)=>a+p.leads.length,0),"段")+
-   metric("电气规则",info?info.ercErrors+" 错误":"待复验","",info&&!info.ercErrors?"pass":"")
+   (info?.modules?metric("待绑定封装",info.parts,"项","warn"):
+     metric("电气规则",info?info.ercErrors+" 错误":"待复验","",info&&!info.ercErrors?"pass":""))
  }
  return `<section class="studio-summary">
   <div class="work-state">${f.live?'<i class="spin"></i>':i(f.failure?"alert":"ok",17)}<strong role="status">${h(f.status)}</strong><time id="buildTime"></time>
@@ -248,7 +251,8 @@ export function report(f){
  return `<div class="audit">
  <h3>原理图</h3><dl>
  ${row("网络与引脚",info.nets+" 个网络 · "+info.wires+" 段引线"+(info.readback?" · 回读 "+info.readback.pins+" 个引脚":""))}
- ${row("电气检查",info.ercErrors+" 个错误 · "+info.ercWarnings+" 个警告",info.ercWarnings)}
+ ${row(info.modules?"离线电气检查":"电气检查",info.ercErrors+" 个错误 · "+info.ercWarnings+" 个警告",info.ercWarnings)}
+ ${info.modules?row("器件封装",info.parts+" 个逻辑符号待绑定封装，暂不能制板。",true):""}
  ${row("图面检查",info.drawing?info.drawing.errors+" 个错误 · "+info.drawing.warnings+" 个警告":"未运行")}
  </dl>${link(png,"原理图") + link(pdf,"PDF")}
  ${e?`<h3>布线与制造</h3><dl>${row("布线复验",e.traces+" 段 · "+e.vias+" 个过孔 · "+e.rats+" 条飞线")}

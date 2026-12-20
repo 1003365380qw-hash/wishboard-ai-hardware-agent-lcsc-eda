@@ -3,7 +3,7 @@ import {button,h,opt} from "./views.js"
 import {flowAt} from "./studio.js"
 
 const $=id=>document.getElementById(id)
-export const desktop=!!window.chrome?.webview?.postMessage
+export const desktop=!!globalThis.window?.chrome?.webview?.postMessage
 export const native=message=>{if(desktop)window.chrome.webview.postMessage(message)}
 export const initialMode=()=>localStorage.getItem("wb.mode")|| (desktop?"agent":"chat")
 const label=mode=>mode==="agent"?"工程 Agent":"设计对话"
@@ -30,7 +30,7 @@ export function nextStep(s) {
  if(s.blocked)return "还有冲突，请先确认锁定的要求"
  if(s.problem)return "选型未完成，请核对需求"
  if(s.draft)return s.reason||"核对需求后即可生成方案"
- if(s.run?.brief.plan)return "目前可做概念设计与候选器件核对"
+ if(s.run?.brief.plan)return s.drawing?"可以生成可编辑的模块原理图草稿":"请补充主要功能与接口"
  const c=opt(s)
  if(!c)return s.result?"暂无匹配方案，请调整选型条件":"等待补充需求"
  if(s.result.engineeringBlocks[s.option])return s.result.engineeringBlocks[s.option]
@@ -38,6 +38,29 @@ export function nextStep(s) {
  if(c.short.length)return "器件库存不足，请先更换方案"
  if(c.marginMicros<0)return "元件超出预算，请调整方案"
  return ""
+}
+export function drawingPrompt(s){
+ const offer=s.drawing
+ if(!offer||s.demo||s.readOnly||s.blocked||s.reason||s.problem||!s.run)return ""
+ if(!s.draft&&offer.kind==="board"&&!opt(s))return ""
+ const flow=flowAt(s)
+ if(flow?.live)return ""
+ if(flow?.result){
+   if(flow.result.info.engineering)return ""
+   return i("ok",16)+'<span>原理图'+(flow.result.info.nativeVerified?"":"草稿")+'已生成</span>'+
+     button("showSheet","","查看图纸","bare")+
+     (!nextStep(s)?button("schematic","","生成完整工程","bare",'data-value="engineering"'):"")
+ }
+ if(s.refining)return '<span>继续补充需求，或随时生成</span>'+button("drawSheet","","生成原理图","bare")
+ if(!offer.ready)return ""
+ const voltage=s.run.state.fields.voltageV||offer.suggested
+ const detail=[s.draft?"确认 V"+(s.versions.length+1):"使用 V"+s.run.state.revision,
+   voltage?(offer.suggested?"暂按 ":"输入 ")+voltage+" V":"",
+   offer.kind==="modules"?"可编辑模块草稿":"按选定器件绘制草稿"].filter(Boolean).join(" · ")
+ return '<section class="draw-prompt" aria-label="生成原理图">'+
+   '<strong>'+i("branch",17)+(flow?.failure?"原理图生成中断，是否重试？":"是否生成原理图？")+'</strong>'+
+   '<p>'+h(detail)+'</p><div>'+button("refine","","继续完善","bare")+
+   button("drawSheet","bolt","一键生成原理图","primary")+'</div></section>'
 }
 export function renderAgent(s) {
  $("files").hidden=!desktop
@@ -49,6 +72,8 @@ export function renderAgent(s) {
  const next=$("nextAction")
  next.innerHTML=""
  if(!s.run||s.readOnly)return
+ const prompt=drawingPrompt(s)
+ if(prompt){next.innerHTML=prompt;return}
  if(s.draft&&!s.blocked){
    const ver=s.versions.length
    next.innerHTML=s.reason?i("edit",16)+'<span title="'+h(s.reason)+'">'+h(s.reason)+'</span>'+button("spec","","查看需求","bare"):

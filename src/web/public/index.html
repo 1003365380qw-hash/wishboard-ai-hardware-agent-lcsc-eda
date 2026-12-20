@@ -19,7 +19,6 @@
   <span id="kind" class="badge">示例</span>
   <div class="grow"></div>
   <span class="local" id="status"><i></i>Codex 设计对话</span>
-  <button id="quota" class="bare" data-act="quota" title="Codex 剩余额度">额度读取中</button>
   <button id="mode" class="bare" data-act="mode" title="工作模式与任务记录"></button>
   <button id="files" class="bare" data-act="files" title="打开本机项目文件夹（Ctrl + Shift + O）" hidden><i data-ico="layers"></i><span>项目文件</span></button>
   <button data-act="projects" class="bare" title="项目库" aria-label="项目库"><i data-ico="folder"></i><span>项目库</span></button>
@@ -55,6 +54,7 @@
         <textarea rows="2" aria-label="硬件需求" id="text" maxlength="2000" placeholder="描述你的硬件想法，或继续修改需求…" required></textarea>
         <div class="composer-tools">
           <button type="button" id="engine" class="bare" data-act="engine"></button>
+          <button type="button" id="quota" class="bare" data-act="quota" aria-label="Codex 剩余额度" aria-haspopup="dialog"></button>
           <button type="button" id="locks" class="bare" data-act="locks"></button>
           <div class="grow"></div>
           <button class="primary square" id="send" title="发送需求（Enter）" aria-label="发送需求"><i data-ico="up" data-size="21"></i></button>

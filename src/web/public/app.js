@@ -639,7 +639,7 @@ async function produce(value) {
 document.addEventListener("click",e=>{
  const el=e.target.closest("[data-act]")
  if(!el||el.disabled)return
- if(working&&!(flowAt(s)?.live&&["phase","follow","layer","simulation","play","fit","minus","plus","rotate","expand","labels","iso","top"].includes(el.dataset.act)))return
+ if(working&&!["quota","refreshQuota","close"].includes(el.dataset.act)&&!(flowAt(s)?.live&&["phase","follow","layer","simulation","play","fit","minus","plus","rotate","expand","labels","iso","top"].includes(el.dataset.act)))return
  try {actions[el.dataset.act]?.(el.dataset.value,el)}
  catch(error){reportError(error)}
 })

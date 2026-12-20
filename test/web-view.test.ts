@@ -9,6 +9,15 @@ const dir=new URL("../src/web/public/",import.meta.url);
 const {boardSvg}=await import(new URL("board.js",dir).href);
 const view=await import(new URL("views.js",dir).href);
 
+test("额度圆环分别显示两个周期，单周期用整圈，零额度和未返回时不显示剩余进度",async()=>{
+ const {quotaRing}=await import(new URL("quota.js",dir).href);
+ const ring=quotaRing([{remaining:34},{remaining:90}]);
+ assert.match(ring,/stroke-dasharray="34 100".*stroke-dasharray="90 100"/);
+ assert.equal(quotaRing([{remaining:85}]).match(/stroke-dasharray/g)?.length,1);
+ assert.doesNotMatch(quotaRing([{remaining:0}]),/stroke-dasharray/);
+ assert.doesNotMatch(quotaRing([]),/stroke-dasharray|NaN|undefined/);
+});
+
 test("历史对话逐条显示，转义用户及模型文本，保留完整问题和版本分界",()=>{
  const chat=Array.from({length:22},(_,j)=>({user:"问题"+j,reply:"答复 <script>",questions:["供电？","安装？","批量？"]}));
  const markup=view.transcript([...chat,{version:1,reply:"计时器"}]);

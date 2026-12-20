@@ -10,12 +10,12 @@ export type Geometry={parts:{ref:string,pins:{num:string,net:string,rotation:num
 
 // 固定功能分区，采用原理图坐标。未使用的引脚明确标成 NC，禁止按针脚编号猜测连线。
 const locations:Record<string,Position>={
- J1:[260,880,0],R1:[510,930,0],R2:[510,810,0],U4:[790,880,0],
- C5:[1050,930,0],C6:[1050,810,0],C8:[1280,880,0],
- U3:[400,480,0],C1:[140,590,0],C2:[140,470,0],R5:[140,350,0],
- C7:[140,230,0],C9:[140,110,0],J2:[410,150,0],R6:[670,150,0],D1:[890,150,0],
- R3:[730,660,0],R4:[990,660,0],U1:[770,420,0],U2:[1160,420,0],
- C3:[770,250,0],C4:[1160,250,0]
+ J1:[250,920,0],R1:[560,980,0],R2:[560,880,0],U4:[980,920,0],
+ C5:[1270,980,0],C6:[1270,880,0],C8:[1530,920,0],
+ U3:[540,410,0],C1:[210,660,0],C2:[210,530,0],R5:[210,400,0],
+ C7:[210,270,0],C9:[210,140,0],J2:[1070,150,0],R6:[1470,210,0],D1:[1470,110,0],
+ R3:[1050,675,0],R4:[1480,675,0],U1:[1050,510,0],U2:[1480,510,0],
+ C3:[1050,390,0],C4:[1480,390,0]
 };
 const v="VCC3V3", g="GND", nc="NC", bus=["SDA","SCL"];
 // 客户端库符号使用 A4 单页。离线逻辑符号引脚间距更大，单独使用宽幅画布。
@@ -99,10 +99,13 @@ export function wireSheet(design:Diagram,geom:Geometry,onPart?:(ref:string,pins:
      if(pin.net===nc)continue;
      const [x,y]=pin.sheetAt;
      const native=design.sheetNames[0]!=="P1";
-     const len=native?(model.ic?25:20):p.id==="U3"?70:50;
+     const len=native?(model.ic?25:20):p.id==="U3"&&!design.powers.VIO?70:50;
      const end:Record<number,At>={0:[x-len,y],180:[x+len,y],90:[x,y-len],270:[x,y+len]};
      if(!end[pin.rotation])throw Error("不支持的引脚方向");
      const at=model.ic?[x+Math.sign(x-design.sch.place[p.id][0])*len,y] as At:end[pin.rotation],net=pin.net;
+     // Leave room for the port name between the stub and its section boundary.
+     if(native&&(p.id==="C2"||p.id==="R5")&&at[0]<x)at[0]+=10;
+     if(native&&(p.id==="U3"||p.id==="R6")&&at[0]>x&&!design.powers[net])at[0]-=10;
      // 电源符号与端口交错引出，避免相邻引脚的标注重叠。
      const kind=design.powers[net as keyof typeof design.powers];
      if(kind){

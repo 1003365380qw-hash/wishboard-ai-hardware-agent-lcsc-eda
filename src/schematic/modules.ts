@@ -1,5 +1,6 @@
 import type {Run} from "../wish/store.ts";
 import type {Diagram} from "./design.ts";
+import {addSection,type Section} from "./sections.ts";
 import {csv} from "../parts/csv.ts";
 
 // Port numbers below belong to the module boundary, never to an unverified IC.
@@ -19,7 +20,6 @@ const channels:Record<string,string[]>={
 };
 const actuators=new Set(["motor","servo","drive","vibration"]);
 const base=new Set(["mcu","power","battery","usb","charge"]);
-const outputs=new Set(["motor","servo","drive","vibration","display","led","buzzer","uart","sound","audio","wireless","comm","hid"]);
 type Module={id:string,title:string,nets:string[]};
 const pins=(nets:string[])=>Object.fromEntries(nets.map((n,j)=>[String(j+1),n]));
 
@@ -34,7 +34,7 @@ export function moduleDesign(run:Run,suggested?:number) {
   if(/(?:定[时時]|[时時]段|[鬧闹][钟鐘])/.test(text)&&!keys.has("clock")&&!keys.has("timer"))keys.set("clock","定时接口");
   const input=f.voltageV??(typeof suggested==="number"&&Number.isFinite(suggested)&&suggested>0?suggested:undefined);
   const vin=typeof input==="number"&&input>0&&input<=1000?"VIN"+String(input).replace(".","P"):"VIN";
-  const left:Module[]=[],right:Module[]=[];
+  const groups=new Map<string,Module[]>();
   const signals=new Set<string>();
   let u=2,j=1;
   const moduleKeys=[...keys.keys()].filter(key=>!base.has(key)).sort();
@@ -43,7 +43,8 @@ export function moduleDesign(run:Run,suggested?:number) {
   for(const key of moduleKeys){
     const io=key==="led"&&/三色|RGB/i.test(text)?["LED_R","LED_G","LED_B"]:channels[key];
     if(!io)throw Error("请先核对模块接口。");
-    const column=outputs.has(key)?right:left;
+    const column:Module[]=[];
+    groups.set(key,column);
     const extra=key==="scale"?["EXC_P","EXC_N","BR_P","BR_N"]:key==="motor"?["MOT_A","MOT_B"]:[];
     const supply=actuators.has(key)?[logic,load,g]:[logic,g];
     const title=key==="scale"?"称重采集接口":key==="oxygen"?"溶氧调理接口":keys.get(key)!;
@@ -54,39 +55,92 @@ export function moduleDesign(run:Run,suggested?:number) {
   const design:Diagram={name:"WishBoard-M4",pcb:false,sheetNames:["P1"],
     powers:{GND:"down",VIO:"up",VACT:"up"},parts:[],sch:{place:{},wires:[],flags:[],ports:[]}};
   const names:Record<string,string>={};
-  function add({id,title,nets}:Module,x:number,y:number){
+  function add({id,title,nets}:Module){
     names[id]=title;
-    design.sch.place[id]=[x,y,0];
     const ports=nets.map((n,k)=>(k+1)+":"+n+":P:"+(k<Math.ceil(nets.length/2)?"L":"R"));
     design.parts.push({id,name:title,value:title,pins:pins(nets),pinoutSource:"WishBoard logical module ports only",
       symbol:{name:"WB_PORT_"+id,designator:id[0],pitch:200,halfW:500,pins:ports,groups:[{name:"",pins:ports}]}});
   }
-  const passive=(id:string,value:string,nets:string[],x:number,y:number)=>{
-    design.sch.place[id]=[x,y,0];names[id]=value;
+  const passive=(id:string,value:string,nets:string[])=>{
+    names[id]=value;
     design.parts.push({id,name:value,value,symbol:id[0]==="R"?"RES":"CAP",pins:pins(nets)});
   };
-  // Explicit zones: sources at the top, sensing on the left, load drivers on
-  // the right and controller with its pull-ups and bypass in the middle.
   const pulls=[...signals].filter(n=>["TEMP_DQ","SDA","SCL","KEY_IN"].includes(n));
-  const rows=Math.max(3,left.length,right.length,Math.ceil((signals.size+2)/10)+Math.ceil(pulls.length/2)+1);
-  const top=rows*120+100;
-  const source=keys.has("usb")?"USB 供电":keys.has("battery")&&!keys.has("charge")?"电池输入":"电源输入";
-  add({id:"J1",title:source+(input?" "+input+" V":""),nets:[vin,g]},230,top);
+  const supply=String(f.power??"");
+  const source=/Type[ -]?C/i.test(supply)?"Type-C 供电":/USB/i.test(supply)||keys.has("usb")?"USB 供电":
+    (/电池|電池/.test(supply)||keys.has("battery"))&&!keys.has("charge")?"电池输入":"电源输入";
+  add({id:"J1",title:source+(input?" "+input+" V":""),nets:[vin,g]});
   add({id:"U2",title:keys.has("charge")?"充电及稳压":"输入保护与稳压",
-    nets:[g,vin,logic,...(hasLoad?[load]:[]),...(keys.has("charge")?["VBAT"]:[])]},690,top);
-  if(keys.has("charge"))add({id:"J"+(++j),title:"电池接口",nets:["VBAT",g]},1150,top);
-  else passive("C2","CIN_TBD",[vin,g],1150,top);
-  const n=Math.ceil((signals.size+2)/2);
-  add({id:"U1",title:"主控接口",nets:[logic,g,...signals]},690,top-130-Math.max(0,n-2)*10);
-  left.forEach((m,k)=>add(m,230,top-120*(k+1)));
-  right.forEach((m,k)=>add(m,1150,top-120*(k+1)));
-  passive("C1","CDEC_TBD",[logic,g],690,100);
-  pulls.forEach((net,k)=>passive("R"+(k+1),"RPU_TBD",[logic,net],k%2?820:560,190+Math.floor(k/2)*100));
+    nets:[g,vin,logic,...(hasLoad?[load]:[]),...(keys.has("charge")?["VBAT"]:[])]});
+  if(keys.has("charge"))add({id:"J"+(++j),title:"电池接口",nets:["VBAT",g]});
+  else passive("C2","CIN_TBD",[vin,g]);
+  const power=design.parts.map(p=>p.id);
+  add({id:"U1",title:"主控接口",nets:[logic,g,...signals]});
+  for(const column of groups.values())column.forEach(add);
+  passive("C1","CDEC_TBD",[logic,g]);
+  pulls.forEach((net,k)=>passive("R"+(k+1),"RPU_TBD",[logic,net]));
+  const sections=arrange(design,groups,power,keys.has("charge"));
   const bom=csv([["位号","功能","网络","核对状态"],...design.parts.map(p=>[p.id,names[p.id],Object.values(p.pins).join(" / "),"逻辑草稿，待选型"])]);
   const notes=["仅表示模块端口，编号不对应芯片管脚。接口协议、上拉与去耦为待核对的设计假设。",
     input?(suggested?"暂按建议输入 ":"输入 ")+input+" V。":"输入电压待定。",
     "VIO 为逻辑电源，电压及电平转换待核对。",...(hasLoad?["VACT 为独立负载电源，额定电压、启动电流和保护待选型。"]:[]),
     ...(signals.has("O2_ADC")?["溶氧探头经调理后接入模拟采集口，量程及校准待核对。"]:[]),
     ...(signals.has("SDA")?["共享 I²C 接口的电压、地址和上拉阻值待校核。"]:[])];
-  return {design,bom,notes};
+  return {design,bom,notes,sections};
+}
+
+// Group by purpose before placing any symbol. Keep a sensor bridge or motor
+// connector beside its interface, even when the set of other modules changes.
+function arrange(design:Diagram,groups:Map<string,Module[]>,power:string[],charge:boolean){
+  const sections:Section[]=[],place=design.sch.place;
+  const gap=20,margin=70,header=40,bottom=230;
+  const block=(title:string,rows:string[][])=>{
+    const items=rows.map(refs=>{
+      const pins=Object.keys(design.parts.find(p=>p.id===refs[0])!.pins).length;
+      return {refs,height:90+20*(Math.ceil(pins/2)-1)};
+    });
+    return {title,items,height:header+items.reduce((h,item)=>h+item.height,0)};
+  };
+  const group=(title:string,...keys:string[])=>{
+    const modules=keys.flatMap(k=>groups.get(k)??[]);
+    return block(modules.length===1?modules[0].title:title,modules.map(m=>[m.id]));
+  };
+  const pulls=design.parts.filter(p=>p.id.startsWith("R")).map(p=>p.id);
+  const columns=[
+    [group("水温与溶氧监测","probe","oxygen"),group("称重采集与桥路","scale"),
+     group("环境监测","env","light","baro","gas","soil","pressure","level"),
+     group("运动与位置检测","motion","hall","ir","range"),group("信号采集","signal","adc","mic")],
+    [block("主控与去耦",[["U1"],["C1"]]),group("时钟与存储","clock","timer","memory","slot"),
+     block("信号上拉",pulls.filter((_,i)=>i%2===0).map((_,i)=>pulls.slice(2*i,2*i+2)))],
+    [group("人机交互与提示","button","dial","touch","display","led","buzzer"),
+     group("电机驱动与执行","motor","servo","drive","vibration"),group("音频输出","audio","sound"),
+     group("通信与外设","wireless","comm","uart","hid","scanner","rfid")]
+  ].map(column=>column.filter(b=>b.items.length)).filter(column=>column.length);
+  const width=columns.length===3?500:columns.length===2?760:1540;
+  const right=margin+columns.length*(width+gap)-gap;
+  const heights=columns.map(col=>col.reduce((h,b)=>h+b.height+gap,-gap));
+  const body=Math.max(...heights);
+  const supply=bottom+body+gap;
+  addSection(sections,charge?"电源输入与充电管理":"电源输入与稳压",power,margin,supply,right,supply+150);
+  power.forEach((ref,i)=>place[ref]=[margin+Math.round((right-margin)*(i+.5)/power.length/10)*10,supply+60,0]);
+  columns.forEach((col,index)=>{
+    const left=margin+index*(width+gap);
+    const count=col.reduce((n,b)=>n+b.items.length,0);
+    const extra=(body-heights[index])/count;
+    let y=bottom+body;
+    for(const b of col){
+      const top=y;
+      y-=header;
+      for(const {refs,height} of b.items){
+        const h=height+extra;
+        // A right-facing port and its net name extend farther than the power
+        // flag on the left. Leave that space inside the pull-up section.
+        refs.forEach((ref,i)=>place[ref]=[left+width/2+(refs.length===1?0:i?80:-150),Math.round((y-h/2)/10)*10,0]);
+        y-=h;
+      }
+      addSection(sections,b.title,b.items.flatMap(r=>r.refs),left,Math.round(y),left+width,Math.round(top));
+      y-=gap;
+    }
+  });
+  return sections;
 }

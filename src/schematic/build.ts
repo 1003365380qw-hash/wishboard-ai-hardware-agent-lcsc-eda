@@ -9,11 +9,13 @@ import type {Run} from "../wish/store.ts";
 import type {Choice} from "../parts/types.ts";
 import {bill} from "../parts/csv.ts";
 import {inspectSchematic} from "../eda.ts";
-import {compareNative,regions} from "./check.ts";
+import {compareNative} from "./check.ts";
+import {checkSectionFile,checkSections,environmentSections,type Section} from "./sections.ts";
 import {checkDrawing} from "../inspection.ts";
 import {randomBytes} from "node:crypto";
 import {legend,placement,type BoardSpec} from "../engineering/layout.ts";
 import {generate,verify,readCopper,type Progress} from "../engineering/generate.ts";
+import {policy} from "../../skills/wishboard-hardware/scripts/protocol.ts";
 
 const scripts=fileURLToPath(new URL("../../.agents/skills/easyeda-eprj3/scripts/",import.meta.url));
 export const available=()=>existsSync(join(scripts,"build.js"));
@@ -27,11 +29,14 @@ function run(script:string,...args:string[]){
 }
 
 // 仅适用于新建工程，修整 2.2.13 模板的空图框和兼容字段。
-export function normalize(file:string,io?:string,leftPorts=new Set<string>(),labels?:ReturnType<typeof legend>,logical=false){
+export function normalize(file:string,sections?:Section[],leftPorts=new Set<string>(),labels?:ReturnType<typeof legend>,
+    draft?:{title:string,revision:number,notes:string[]}){
  const rows=readFileSync(file,"utf8").trimEnd().split(/\r?\n/),out:string[]=[];
  const wires=new Set<string>();
  const wireNets=new Map<string,string>();
  const reversed=new Map<string,number>();
+ const width=Math.max(draft?1680:0,...(sections??[]).map(s=>s.right+35));
+ const height=Math.max(draft?1170:0,...(sections??[]).map(s=>s.top+35));
  let page=false,ticket=0;
  const records=rows.map(line=>{
    const cut=line.indexOf("||");
@@ -48,13 +53,27 @@ export function normalize(file:string,io?:string,leftPorts=new Set<string>(),lab
  page=false;
  for(const [j,{head,data}] of records.entries()){
    if(head.type==="DOCHEAD")page=data.docType==="SCH_PAGE";
-   // 自动图框按引线端点计算，模块图还需给右侧的端口名称留出空间。
-   if(logical){
-     const attrs=head.type==="META"&&data?.attributes;
-     if(attrs?.Border&&Number(attrs.Width)<1420)attrs.Width="1420";
-     if(page&&head.type==="ATTR"&&data?.key==="Width"&&Number(data.value)<1420)data.value="1420";
+   // Local power symbols already use the native three-bar ground geometry.
+   // Match the EDA library name without changing the GND network or labels.
+   if(sections&&head.type==="META"&&data?.title==="GND"&&(data.docType===18||data.attributes?.["Global Net Name"]==="GND")){
+     data.title="Ground-GND";
+     if(data.attributes?.SymbolName){
+       const symbol=JSON.parse(data.attributes.SymbolName);
+       data.attributes.SymbolName=JSON.stringify({...symbol,name:data.title});
+     }
    }
-   if(page&&(io!==undefined||logical)&&data){
+   // The toolkit sizes the page from wire endpoints, excluding the section
+   // headings and margins. Extend both the frame definition and its instance.
+   if(sections){
+     const attrs=head.type==="META"&&data?.attributes;
+     if(attrs?.Border){
+       if(Number(attrs.Width)<width)attrs.Width=String(width);
+       if(Number(attrs.Height)<height)attrs.Height=String(height);
+     }
+     if(page&&head.type==="ATTR"&&data?.key==="Width"&&Number(data.value)<width)data.value=String(width);
+     if(page&&head.type==="ATTR"&&data?.key==="Height"&&Number(data.value)<height)data.value=String(height);
+   }
+   if(page&&sections&&data){
      if(head.type==="COMPONENT"&&reversed.has(head.id))data.rotation=180;
      if(head.type==="ATTR"&&reversed.has(data.parentId)&&["Name","Global Net Name"].includes(data.key)){
        data.x=reversed.get(data.parentId)!-45;
@@ -62,7 +81,7 @@ export function normalize(file:string,io?:string,leftPorts=new Set<string>(),lab
      }
      // 每段引线已有独立的网络端口或电源符号，避免叠画第二个网络名。
      if(head.type==="ATTR"&&wires.has(data.parentId)&&data.key==="NET")continue;
-     if(head.type==="LINE"&&["VBUS","VCC3V3","GND"].includes(wireNets.get(data.lineGroup)||""))
+     if(head.type==="LINE"&&/^(?:VBUS|VCC3V3|GND|VIN[0-9P]*|VIO|VACT|VBAT)$/.test(wireNets.get(data.lineGroup)||""))
        Object.assign(data,{strokeColor:"#D90000",strokeWidth:2});
    }
    if(head.type==="OBJ"&&data?.content==="blob:56eab000776c877d1322f55b5cf782d47e0f458623dfd2bbcc2fb4c34ddd8233")continue;
@@ -77,15 +96,27 @@ export function normalize(file:string,io?:string,leftPorts=new Set<string>(),lab
    if(head.type==="DOCHEAD"&&data.docType==="SCH_PAGE"&&records[j+1]?.head.type!=="CANVAS")
      out.push('{"type":"CANVAS","ticket":2,"id":"CANVAS"}||{"originX":0,"originY":0,"yAxisDirection":"up"}|');
  }
- if(page&&io!==undefined){
+ if(page&&sections){
    const put=(type:string,body:object)=>{
      const head={type,ticket:++ticket,id:randomBytes(8).toString("hex")};
      out.push(JSON.stringify(head)+"||"+JSON.stringify({groupId:"",locked:false,zIndex:ticket,rotation:0,yAxisDirection:"up",fillColor:null,...body})+"|");
    };
-   for(const [value,dotX1,dotY1,dotX2,dotY2] of regions(io)){
+   for(const {title:value,left:dotX1,bottom:dotY1,right:dotX2,top:dotY2} of sections){
      put("RECT",{dotX1,dotY1,dotX2,dotY2,radiusX:6,radiusY:6,strokeColor:"#4A7EBB",strokeStyle:"SHORT_DASH",strokeWidth:1,fillStyle:"NONE"});
      put("TEXT",{value,x:dotX1+12,y:dotY2-18,color:"#1F4E79",fontFamily:null,fontSize:12,fontWeight:true,
        italic:null,underline:null,strikeout:null,align:"LEFT_MIDDLE"});
+   }
+   if(draft){
+     // Keep the section index and limitations legible in a standalone PDF.
+     const note=(value:string,x:number,y:number)=>put("TEXT",{value,x,y,color:"#1F4E79",fontFamily:null,
+       fontSize:12,fontWeight:true,italic:null,underline:null,strikeout:null,align:"LEFT_MIDDLE"});
+     const name=Array.from(draft.title.replace(/[\p{Cc}|]/gu," ")).slice(0,23).join("");
+     note("WishBoard    /    "+name+"    /    V"+draft.revision,82,182);
+     note("模块原理图草稿    ·    "+sections.length+" 个功能区    ·    "+sections.flatMap(s=>s.refs).length+" 个符号",82,152);
+     note("端口编号仅表示逻辑连接，封装和实际引脚待核对。",82,110);
+     note("选型、接口和供电参数确认前，请勿用于制板。",82,82);
+     const rows=Math.ceil(sections.length/2);
+     sections.forEach(({title,refs},k)=>note(title+"     /     "+refs.join("  "),610+Math.floor(k/rows)*505,182-k%rows*24));
    }
  }
  writeFileSync(file,out.join("\n")+"\n");
@@ -112,13 +143,14 @@ function archive(dir:string,names:string[]){
  return Buffer.concat([...bodies,table,footer]);
 }
 export function buildSchematic(choice:Choice,official=false,spec?:BoardSpec,progress:Progress=()=>{}) {
- return buildProject(defineSchematic(choice,official),bill(choice),official,spec,progress);
+ const design=defineSchematic(choice,official);
+ return buildProject(design,bill(choice),environmentSections(design.parts.map(p=>p.id),official),official,spec,progress);
 }
 export function buildModuleSheet(run:Run,suggested?:number,progress:Progress=()=>{}) {
- const {design,bom,notes}=moduleDesign(run,suggested);
- return buildProject(design,bom,false,undefined,progress,{revision:run.state.revision,title:run.brief.plan!.title,notes});
+ const {design,bom,notes,sections}=moduleDesign(run,suggested);
+ return buildProject(design,bom,sections,false,undefined,progress,{revision:run.state.revision,title:run.brief.plan!.title,notes});
 }
-function buildProject(design:Diagram,bom:string,official:boolean,spec:BoardSpec|undefined,progress:Progress,
+function buildProject(design:Diagram,bom:string,sections:Section[],official:boolean,spec:BoardSpec|undefined,progress:Progress,
  modules?:{revision:number,title:string,notes:string[]}) {
  progress("核对器件与原理图连接");
  if(spec&&!official)throw Error("工程布线需要嘉立创专业版系统库");
@@ -131,7 +163,9 @@ function buildProject(design:Diagram,bom:string,official:boolean,spec:BoardSpec|
  const source=join(dir,"design.json"),report=join(dir,"build.json"),audit=join(dir,"audit.json");
  const args=["--design",source,"--dir",project,...(spec?[]:["--schematic-only"])];
  const layout=spec?placement(design,spec):null;
- progress("放置原理图符号",{kind:"plan",parts:design.parts.map(({id,value})=>({id,value,at:design.sch.place[id]})),official,modules});
+ const parts=design.parts.map(({id,value})=>({id,value,at:design.sch.place[id]}));
+ checkSections(sections,parts);
+ progress("按功能分区放置原理图符号",{kind:"plan",parts,official,modules,sections});
  const sheet="sch/Schematic1/"+design.sheetNames[0]+".esch2";
  const ids=design.parts.map(p=>p.id);
  const save=()=>writeFileSync(source,JSON.stringify({...design,...layout},null,2)+"\n");
@@ -153,9 +187,10 @@ function buildProject(design:Diagram,bom:string,official:boolean,spec:BoardSpec|
    }
    throw error;
  }
- const io=[ids.includes("J2")?"UART":"",ids.includes("D1")?"LED":""].filter(Boolean).join("   /   ");
  const left=new Set(design.sch.ports.filter(t=>t.dir?.x===-1).map(t=>t.at.join(",")));
- normalize(join(project,sheet),official?io:undefined,left,undefined,!!modules);
+ normalize(join(project,sheet),sections,left,undefined,modules);
+ progress("核对功能分区、标题、元件和引线");
+ checkSectionFile(join(project,sheet),sections,design);
  const pcbFile=join(project,"pcb","PCB1.epcb2");
  progress("检查工程文件",{kind:"gate",key:"files"});
  let copper;
@@ -191,7 +226,7 @@ function buildProject(design:Diagram,bom:string,official:boolean,spec:BoardSpec|
    outputs!.files.push("routed-drc.json");
  }
  const engineering=layout&&outputs&&copper?{...verify(dir,project,layout,outputs,result,run("padcheck","--dir",project,"--json")),copper}:null;
- const info={parts:design.parts.length,nets:Object.keys(nets).length,wires:design.sch.wires.length,modules,
+ const info={policy,parts:design.parts.length,nets:Object.keys(nets).length,wires:design.sch.wires.length,modules,sections,
    ercErrors:result.erc.errors.length,ercWarnings:result.erc.warnings.length,layoutScore:result.lint.score,netMatch:check.ok,
    nativeVerified:!!native?.passed,readback,drawing,
    engineering,

@@ -5,11 +5,14 @@ import {example} from "../src/parts/command.ts";
 import snapshot from "../src/parts/snapshot.json" with {type:"json"};
 import {defineSchematic} from "../src/schematic/design.ts";
 import {moduleDesign} from "../src/schematic/modules.ts";
+import {checkSections,checkSectionFile,environmentSections} from "../src/schematic/sections.ts";
+import {modelPrompt} from "../src/wish/codex.ts";
 import {concept} from "../src/wish/ideas.ts";
 import {compareNative} from "../src/schematic/check.ts";
 import {assessGerber} from "../src/inspection.ts";
 import {available,buildSchematic} from "../src/schematic/build.ts";
-import {readFileSync} from "node:fs";
+import {mkdtempSync,readFileSync,writeFileSync,rmSync} from "node:fs";
+import {tmpdir} from "node:os";
 import {join} from "node:path";
 
 test("模块原理图按本项目的输入与执行机构布网，区分逻辑电源、执行机构电源与输入",()=>{
@@ -33,6 +36,57 @@ test("模块原理图按本项目的输入与执行机构布网，区分逻辑�
  }
 });
 
+test("Agent 强制按功能分区，喂食器的八个区覆盖全部位号且关键接口归属正确",()=>{
+ const r=example("auto");
+ assert.match(modelPrompt("请接着画",r.state),/原理图必须按功能分区/);
+ r.brief.fields={function:"鱼缸自动喂食、检测水温与溶氧并定时按克投喂"};
+ r.brief.plan=concept(r.brief.fields,{blocks:["button","display","clock","motor","scale","probe","oxygen","buzzer"],shape:"wide",question:"",summary:""});
+ const {sections,design}=moduleDesign(r);
+ const parts=design.parts.map(({id})=>({id,at:design.sch.place[id]}));
+ const owners=checkSections(sections,parts);
+ assert.equal(sections.length,8);
+ assert.equal(owners.size,parts.length);
+ const byValue=(value:string)=>owners.get(design.parts.find(p=>p.value===value)!.id);
+ assert.equal(byValue("电机驱动"),byValue("电机接口"));
+ assert.equal(byValue("称重桥接口"),byValue("称重采集接口"));
+ assert.notEqual(byValue("称重桥接口"),byValue("溶氧调理接口"));
+ assert.equal(byValue("外接温度探头"),byValue("溶氧调理接口"));
+ for(const edit of [
+   (s:typeof sections)=>s[2].refs.pop(),
+   (s:typeof sections)=>s[2].refs.push(s[1].refs[0]),
+   (s:typeof sections)=>s[1].top=s[0].bottom+10,
+   (s:typeof sections)=>s[1].title="01   重复编号",
+   (s:typeof sections)=>s[2].refs=[]
+ ]){
+   const copy=structuredClone(sections);
+   edit(copy);
+   assert.throws(()=>checkSections(copy,parts),/分区检查未通过/);
+ }
+});
+
+test("原生页缺区框、缺标题、符号错区或引线越界时禁止导出",{skip:!available()},t=>{
+ const choice=select(example("dual"),snapshot).options[0];
+ const {dir,info}=buildSchematic(choice);
+ const design=JSON.parse(readFileSync(join(dir,"design.json"),"utf8"));
+ const original=readFileSync(join(dir,"WishBoard-M4/sch/Schematic1/P1.esch2"),"utf8");
+ const tmp=mkdtempSync(join(tmpdir(),"wishboard-sections-"));
+ t.after(()=>rmSync(tmp,{recursive:true,force:true}));
+ const file=join(tmp,"P1.esch2");
+ const page=original.lastIndexOf('"docType":"SCH_PAGE"');
+ assert.ok(page>0);
+ const src=original.slice(page);
+ for(const [bad,error] of [
+   [src.replace('"type":"RECT"','"type":"REMOVED"'),/缺失区框或标题/],
+   [src.replace(info.sections[0].title,""),/缺失区框或标题/],
+   [src.replace('"x":250,"y":920,','"x":970,"y":920,'),/不在指定区域/],
+   [src.replace(/"endX":[\d.]+/,'"endX":0'),/引线穿过/]
+ ] as const){
+   assert.notEqual(src,bad);
+   writeFileSync(file,original.slice(0,page)+bad);
+   assert.throws(()=>checkSectionFile(file,info.sections,design),error);
+ }
+});
+
 test("安装工程技能后，离线生成空属性齐全的单、双测点工程和 ZIP",{skip:!available()},()=>{
  for(const name of ["single","dual"]){
    const choice=select(example(name),snapshot).options[0];
@@ -52,6 +106,14 @@ test("单、双测点方案的位号、地址脚、串口与指示灯均来自�
    const req=example(name);
    for(const choice of select(req,snapshot).options){
      const design=defineSchematic(choice);
+     const ids=design.parts.map(p=>p.id);
+     for(const native of [false,true]){
+       if(native&&choice.usb!=="C7507408")continue;
+       const d=defineSchematic(choice,native);
+       const sections=environmentSections(ids,native);
+       assert.equal(checkSections(sections,ids.map(id=>({id,at:d.sch.place[id]}))).size,ids.length);
+       assert.equal(sections.length,ids.includes("D1")||ids.includes("J2")?5:4);
+     }
      assert.deepEqual(design.parts.map(p=>p.id).sort(),choice.rows.flatMap(r=>r.refs).sort());
      const get=(key:string)=>design.parts.find(p=>p.id===key);
      assert.equal(get("U1")?.pins[2],"GND");

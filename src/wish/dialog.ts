@@ -4,6 +4,7 @@ import {analyze,emptyState,validValue} from "./analyze.ts";
 import {directory,readRevision,writeRun,publish,RevisionConflict,type Run} from "./store.ts";
 import {isField,keys,type Extraction,type Field,type State} from "./types.ts";
 import type {Turn} from "./codex.ts";
+import {isReadOnly} from "../../skills/wishboard-hardware/scripts/protocol.ts";
 
 type Message=Turn&{version?:number};
 type Mark={version:number,title:string,at:number};
@@ -63,6 +64,12 @@ function add(d:Dialog,record:RecordItem,legacy=false) {
   const ver=d.versions.length+Number(confirmed);
   const mapped={...run,state:{...s,revision:ver},brief:{...b,revision:ver}};
   if(!confirmed||legacy)d.chat.push(message(run));
+  // A review can mention a different voltage or size. Keep the previous design
+  // and its pending questions intact, including any unconfirmed draft.
+  if(!confirmed&&isReadOnly(b.advice?.intent)){
+    d.run??=mapped;
+    return;
+  }
   if(confirmed){
     const title=String(s.fields.product||s.fields.function||s.project);
     d.versions.push({version:ver,title,at:d.chat.length});

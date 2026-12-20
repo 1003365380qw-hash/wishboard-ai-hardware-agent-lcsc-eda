@@ -19,14 +19,3 @@ export function compareNative(netlist:string,refs:string[],expected:Record<strin
      !isDeepStrictEqual(sorted(result),sorted(expected)))throw Error("客户端读回的元件或网表与设计不一致，已停止导出。");
  return {parts:ids.length,nets:Object.keys(result).length,pins:Object.values(result).flat().length};
 }
-
-export function regions(io:string){
- const rows:[string,number,number,number,number][]=[
-  ["01   USB-C   /   5 V",35,580,455,785],
-  ["02   3.3 V    /    LDO",470,580,1135,785],
-  ["03   MCU    /    STM32",35,230,555,565],
-  ["04   I2C    /    SHT3x",570,230,1135,565],
- ];
- if(io)rows.push(["05   "+io,35,35,455,215]);
- return rows;
-}

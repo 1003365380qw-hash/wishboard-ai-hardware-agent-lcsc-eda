@@ -8,6 +8,10 @@
 
 [桌面工作台指南](docs/desktop.md) · [目标验收表](docs/acceptance.md) · [立项说明](docs/proposal.md)
 
+## 在不同模型中使用同一套工程规则
+
+工作站、命令行与外部模型共用 [WishBoard 硬件 Skill](skills/wishboard-hardware/SKILL.md)。它区分咨询、设计、改版、绘图、审查和导出。每次绘图都要回读原生图纸，核对功能分区、位号与引线。查看[接入与验收方法](docs/agent.md)及[三种模型的交叉实测](docs/agent-validation.md)。
+
 开发环境为 Node.js 24，使用原生 TypeScript 支持。真实工程测试还需要带 CLI 的嘉立创 EDA 专业版桌面客户端。运行数据与本机配置应分别放在 `runs/` 和 `.local/`。
 
 ## 在桌面上试用愿板
@@ -23,6 +27,8 @@ Windows x64 在项目根目录运行一次 `./desktop/build.ps1 -Shortcut`，然
 ![双测点板的桌面装配预览](docs/engineering-desktop.png)
 
 ## M4 · 从原理图到试装样壳
+
+所有原理图按[工程 Agent 规则](AGENTS.md)进行功能分区。工作站、嘉立创可编辑图纸与原生导出共用编号、中文标题和分区框。点「检查记录」可核对各区位号。
 
 从「项目库」打开「刺绣工坊丝线柜」或「文物运输箱」，点「运行工程」或「导出 → 生成完整工程」。右侧画布跟随任务显示概念、原理图、仿真、PCB 布线、外壳和复验。可以暂停或拖动绘图回放，切换顶底层，核对嘉立创导出的原图。下载 ZIP 并保留目录结构。参阅[原理图与依赖](docs/m4.md)及[工程范围、复现命令与异常测试](docs/engineering.md)。请在制板前复审电路和装配。
 

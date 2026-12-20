@@ -10,7 +10,7 @@ const forms = new Map(("溫温 濕湿 電电 傳传 測测 點点 個个 顆颗 
   "幫帮 飲饮 庫库 倉仓 貓猫 餵喂 糧粮 稱称 檯台 鍵键 錄录 儲储 門门 鈴铃 鐘钟 語语 靜静 " +
   "會会 麥麦 體体 劑剂 運运 載载 換换 懶懒 觸触 車车 動动 擴扩 線线 檢检 騎骑 氣气 應应 廚厨 " +
   "鬧闹 為为 蓋盖 體体 閥阀 轉转 溫温 繼继 熱热 視视 櫃柜 應应 隔隔 無无 潤润 務务 錶表 認认 " +
-  "餘余 樣样 種种 濃浓 營营 換换 幣币 續续 膠胶 後后 於于 顏颜 麵面 髮发 發发 場场 選选 齊齐").split(" ").map(s=>[s[0],s[1]] as const));
+  "餘余 樣样 種种 濃浓 營营 換换 幣币 續续 膠胶 後后 於于 顏颜 麵面 髮发 發发 場场 選选 齊齐 鳴鸣 復复").split(" ").map(s=>[s[0],s[1]] as const));
 
 export function simplify(s:string) {
   return s.replace(/[！-～]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xfee0)).replace(/./gu,c=>forms.get(c) ?? c);
@@ -40,7 +40,7 @@ export function moving(evidence:string) {
   const text=simplify(evidence);
   return !keep.test(text) && movement.test(text);
 }
-const excludes = /(?:不要|无需|不需要|不用|取消|去掉|关闭|不使用|不带|不加|别用|移除|禁止使用|不做|不选)(?:再|改用|使用|添加|增加|加装|带|用)?\s*$/;
+const excludes = /(?:不要|无需|不需要|不用|取消|去掉|关闭|不使用|不带|不加|别用|移除|禁止|不做|不选)(?:再|改用|使用|添加|增加|加装|带|用)?\s*$/;
 const outputs: [RegExp,string][]=[
   [/UART|串口|串行口/i,"串口"],[/OLED/i,"OLED"],[/LCD/i,"LCD"],
   [/蓝牙|BLE\b/i,"蓝牙"],[/Wi-?Fi/i,"Wi-Fi"],[/RS[\s-]?485/i,"RS-485"],
@@ -144,6 +144,15 @@ export function extractLocal(raw:string, prior:State):Extraction {
     }
     if(!/OLED|LCD/i.test(s) && /显示屏|屏幕|数码管/.test(s))
       add(wanted(/显示屏|屏幕|数码管/)?"outputs":"excludeOutputs","本地显示");
+    // An explicit exclusion can share a sentence with an unrelated positive output.
+    // Preserve both across subsequent turns, including lists like “不要屏幕和无线”.
+    for(const [pattern,label] of [[/蜂鸣器/,"蜂鸣器"],[/无线(?:通信)?/,"无线通信"]] as const){
+      const at=s.search(pattern);
+      if(at<0)continue;
+      const before=s.slice(0,at).replace(/(?:(?:显示屏|屏幕|本地显示|无线通信|无线|蜂鸣器|OLED|LCD|蓝牙|串口|Wi-?Fi)\s*(?:、|和|或|与)\s*)+$/i,"");
+      if(excludes.test(before))add("excludeOutputs",label);
+      else if(String(prior.fields.excludeOutputs??"").split("、").includes(label)&&/恢复|重新|改用|改回|加回/.test(before))add("outputs",label);
+    }
     if(!freeze && /小灯|指示灯|灯光|(?<!O)LED/i.test(s) && /闪|亮|提示|提醒|报警|告警|指示/.test(s))
       add(wanted(/小灯|指示灯|灯光|(?<!O)LED/i)?"outputs":"excludeOutputs","灯光提示");
     if(wanted(/不需要输出|无需输出|不需要显示也不通信/)) add("outputs","无需输出");

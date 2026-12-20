@@ -1,0 +1,4 @@
+interface:
+  display_name: "WishBoard 愿板"
+  short_description: "把产品需求转成按功能分区的硬件方案，保留锁定要求并复核每次改版"
+  default_prompt: "使用 $wishboard-hardware 分析本次硬件任务，核对原有约束和功能分区，并交付可复验的设计结果。"

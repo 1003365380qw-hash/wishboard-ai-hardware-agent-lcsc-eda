@@ -3,6 +3,7 @@ import {join} from "node:path";
 import {Worker} from "node:worker_threads";
 import {copyProject, latest, readRevision, submit} from "../wish/store.ts";
 import {isField, type Field} from "../wish/types.ts";
+import {lockedEdit} from "../wish/analyze.ts";
 import {example, runParts} from "../parts/command.ts";
 import {bill} from "../parts/csv.ts";
 import {modelList,agentArgs,type AgentOptions} from "../wish/codex.ts";
@@ -129,7 +130,10 @@ export async function answer(input:Input,notify?:Progress){
   const d=checkDialog(project,input.anchor);
   if(d.run&&!unlock.length&&wantsSheet(text))return requestSheet(d,text);
   const {prior,history}=context(d,project);
-  const {extraction,...metrics}=await discuss(text,prior,{model:input.model,effort:input.effort} as AgentOptions,history,notify);
+  const blocked=lockedEdit(prior,text,unlock);
+  if(blocked)return {saved:false,run:blocked};
+  const active={...prior,locks:prior.locks.filter(k=>!unlock.includes(k))};
+  const {extraction,...metrics}=await discuss(text,active,{model:input.model,effort:input.effort} as AgentOptions,history,notify);
   notify?.("正在保存对话");
   return saveAnswer(d,prior,text,unlock,extraction,metrics);
 }

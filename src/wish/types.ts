@@ -1,4 +1,5 @@
 import type { planAddresses } from "../address.ts";
+import type {Intent} from "../../skills/wishboard-hardware/scripts/protocol.ts";
 
 export const labels = {
   product: "应用场景", function: "核心功能", mcu: "主控", sensor: "传感器",
@@ -13,7 +14,7 @@ export const labels = {
 export type Field = keyof typeof labels;
 export type Fields = Partial<Record<Field, string | number>>;
 export type Fact = { key: Field | "delta" | "lock", value: number | string, evidence: string };
-export type Advice={summary:string,question:string,questions?:string[],blocks:string[],shape:string,decisions?:string[],schematicReady?:boolean};
+export type Advice={intent?:Intent,summary:string,question:string,questions?:string[],blocks:string[],shape:string,decisions?:string[],schematicReady?:boolean};
 export type Extraction = { facts:Fact[], issues:string[], advice?:Advice };
 export type Brief = {
   advice?:Advice;

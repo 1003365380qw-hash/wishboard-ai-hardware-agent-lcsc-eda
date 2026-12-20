@@ -59,29 +59,17 @@ function symbol(part,frame,at,moduleDraft){
 
 export function sheet(flow){
  const {plan,parts}=flow,connected=new Map(parts.map((p,j)=>[p.ref,[p,j]]))
- const boxes=plan.official?[[25,555,1115,240,"01   /   USB-C · 电源管理"],[25,200,535,340,"02   /   主控"],[575,200,565,340,"03   /   I²C 采集"],[25,25,535,160,"04   /   接口与指示"]]:[]
- const high=Math.max(...plan.parts.map(p=>p.at[1]))
- if(plan.modules){
-   boxes.push([10,high-53,1360,123,"01    供电与保护"])
-   const columns=["采集与输入","主控与无源器件","执行与输出"]
-   columns.forEach((title,k)=>{
-     const x=10+460*k
-     if(plan.parts.some(p=>p.at[0]>x&&p.at[0]<x+440&&p.at[1]<high))
-       boxes.push([x,40,440,high-107,"0"+(k+2)+"    "+title])
-   })
- }
- const zones=boxes.map(([x,y,w,d,title])=>`<rect x="${x}" y="${-y-d}" width="${w}" height="${d}" rx="8" stroke="#cedfdd" stroke-width="1.1" stroke-dasharray="5 5" fill="#ffffff" fill-opacity=".85"/>${text(x+16,-y-d+22,title,'fill="#54747b" font-size="'+(plan.modules?16:13)+'" font-weight="550" stroke="none"')}`).join("")
+ const boxes=plan.sections
+ const zones=boxes.map(({left,bottom,right,top,title,refs})=>
+   `<g class="sheet-section"><title>${h(title+" · "+refs.join(" / "))}</title>
+    <rect x="${left}" y="${-top}" width="${right-left}" height="${top-bottom}" rx="7" stroke="#84aeaf" stroke-width="1.5" stroke-dasharray="6 5" fill="#fff" fill-opacity=".92"/>
+    ${text(left+14,-top+25,title,'fill="#165768" font-size="'+(plan.official?14:18)+'" font-weight="650" stroke="none"')}</g>`).join("")
  const symbols=plan.parts.map((part,j)=>{
    const [frame,k]=connected.get(part.id)||[]
    return symbol(part,frame,frame?k*185:j*85,plan.modules)
  }).join("")
- let bounds="8 -810 1150 800"
- if(plan.modules)bounds=[0,-high-80,1380,high+50].join(" ")
- else if(!plan.official){
-  const coords=[...plan.parts.map(x=>x.at),...parts.flatMap(p=>p.leads.flatMap(l=>l.points))]
-  const [left,right]=range(coords.map(p=>p[0])),[low,high]=range(coords.map(p=>p[1]))
-  bounds=[left-90,-high-70,right-left+180,high-low+140].join(" ")
- }
+ const [left,right]=range(boxes.flatMap(s=>[s.left,s.right])),[low,high]=range(boxes.flatMap(s=>[s.bottom,s.top]))
+ const bounds=[left-10,-high-10,right-left+20,high-low+20].join(" ")
  return svg(bounds,`<g stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="1.55">${zones}${symbols}</g>`,"live-sheet")
 }
 

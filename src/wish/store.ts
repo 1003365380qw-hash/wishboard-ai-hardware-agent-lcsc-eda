@@ -1,6 +1,7 @@
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { analyze, emptyState, validValue } from "./analyze.ts";
+import { analyze, emptyState, lockedEdit, validValue } from "./analyze.ts";
+import {isReadOnly} from "../../skills/wishboard-hardware/scripts/protocol.ts";
 import { renderBrief } from "./brief.ts";
 import { withCodex, type AgentOptions, type Turn } from "./codex.ts";
 import { startsProduct, concept, scopeIssue, detectProduct } from "./ideas.ts";
@@ -136,11 +137,14 @@ export function submit(project:string,text:string,engine:Brief["engine"],unlock:
   if(!text.trim() || text.length>2000) throw Error("请提供 1 至 2000 个字符的硬件需求");
   let run:Run;
   if(engine==="codex") {
-    const {extraction,...metrics}=withCodex(text,prior,options,conversation(prior));
+    const blocked=lockedEdit(prior,text,unlock);
+    if(blocked)return {run:blocked,dir:null};
+    const active={...prior,locks:prior.locks.filter(k=>!unlock.includes(k))};
+    const {extraction,...metrics}=withCodex(text,active,options,conversation(prior));
     run={...analyze(prior,text,extraction,unlock),metrics,unlocked:unlock};
   } else {
     run={...analyze(prior,text,undefined,unlock),unlocked:unlock};
   }
-  const dir=run.brief.status==="blocked" ? null : save(run);
+  const dir=run.brief.status==="blocked"||isReadOnly(run.brief.advice?.intent) ? null : save(run);
   return {run,dir};
 }

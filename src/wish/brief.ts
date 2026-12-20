@@ -1,5 +1,6 @@
 import { stripVTControlCharacters } from "node:util";
 import { keys, labels, type Brief, type Field } from "./types.ts";
+import {isReadOnly} from "../../skills/wishboard-hardware/scripts/protocol.ts";
 
 const units: Partial<Record<Field, string>> = {
   points: "个", voltageV: "V", layers: "层", holes: "个", batch: "块", budgetCny: "元/板",
@@ -23,7 +24,8 @@ export function renderBrief(b: Brief, markdown = false): string {
     return show(String(value)) + (units[key] ? " " + units[key] : "");
   };
   const blocked = b.status === "blocked";
-  const status = blocked ? "存在冲突，本次未写入" :
+  const readOnly=isReadOnly(b.advice?.intent);
+  const status = blocked ? "存在冲突，本次未写入" : readOnly?"只读答复，原设计未改动":
     b.status === "needs_input" ? "待补充" : "需求待复核";
   const version = b.revision ? "第 " + b.revision + " 版" : "尚未建档";
   const lines = [
@@ -38,7 +40,7 @@ export function renderBrief(b: Brief, markdown = false): string {
   }
 
   if(b.advice){
-    section("本轮方案",[show(b.advice.summary)]);
+    section(readOnly?"本轮答复":"本轮方案",[show(b.advice.summary)]);
     section("已确认的要求",(b.advice.decisions??[]).map(show));
   }
   const addr = b.addresses;

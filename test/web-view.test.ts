@@ -69,7 +69,10 @@ test("同一画布按工序展示，未生成的阶段禁用，图内值按文�
  assert.match(markup,/概念.*原理图.*仿真.*PCB 布线.*外壳.*复验/);
  assert.match(markup,/data-value="pcb"[^>]+disabled/);
  const parts=[{id:"C1",at:[140,500,0],value:"<b>"}];
- const drawing=sheet({plan:{parts,official:true},parts:[{ref:"C1",pins:[{sheetAt:[120,500]},{sheetAt:[160,500]}],leads:[{net:"<script>",points:[[120,500],[100,500]]}]}]});
+ const sections=[{title:"01   主控与去耦",refs:["C1"],left:35,bottom:230,right:555,top:565}];
+ const drawing=sheet({plan:{parts,official:true,sections},parts:[{ref:"C1",pins:[{sheetAt:[120,500]},{sheetAt:[160,500]}],leads:[{net:"<script>",points:[[120,500],[100,500]]}]}]});
+ assert.match(drawing,/01   主控与去耦/);
+ assert.match(drawing,/x="35" y="-565" width="520" height="335"/);
  assert.match(drawing,/&lt;script&gt;/);
  assert.doesNotMatch(drawing,/NaN|undefined|<script>|<b>/);
  assert.match(drawing,/data-draw=/);

@@ -2,6 +2,7 @@ import { isShtDis, planAddresses } from "../address.ts";
 import { extractLocal, moving, simplify } from "./local.ts";
 import {concept, extraFacts, scopeIssue, startsProduct} from "./ideas.ts";
 import { isField, keys, labels, numbers, type Brief, type Extraction, type Fact, type Field, type Fields, type State } from "./types.ts";
+import {isReadOnly} from "../../skills/wishboard-hardware/scripts/protocol.ts";
 
 export function emptyState(project:string):State {
   return {schema:"wishboard-intake/v1",project,revision:0,fields:{},locks:[],sources:{}};
@@ -113,9 +114,29 @@ function collect(text:string, prior:State, model?:Extraction) {
   return {facts,issues};
 }
 
+// Explicit edits to known quantities can be blocked before spending model quota.
+// Leave suggestions, questions and ambiguous wording to the normal dialogue.
+export function lockedEdit(prior:State,text:string,unlock:Field[]=[]){
+  if(!prior.locks.length||unlock.length)return;
+  const s=simplify(text);
+  if(!/改[成为為到]|调整[为到]|换[为成]|設為|设为/.test(s)||
+    /[?？]|如果|假[如设設]|可否|建议|建議|能否|怎么|怎麼|如何|影响|影響|是否|可以|吗|嗎|不[要改]|别|別|保持|先看/.test(s))return;
+  const edits=extractLocal(text,prior).facts.filter(f=>isField(f.key)&&prior.locks.includes(f.key)&&
+    (numbers.has(f.key)||f.key==="boardMm")&&prior.fields[f.key]!==undefined&&prior.fields[f.key]!==f.value);
+  if(!edits.length)return;
+  const run=analyze(prior,text);
+  if(run.brief.status==="blocked"&&run.brief.conflicts.some(c=>c.includes("已锁定")))return {...run,unlocked:[] as Field[]};
+}
+
 export function analyze(prior:State, text:string, model?:Extraction, unlock:Field[]=[]):
     {brief:Brief,state:State} {
   if (!text.trim() || text.length>2000) throw Error("请提供 1 至 2000 个字符的硬件需求");
+  if(model?.advice&&isReadOnly(model.advice.intent)){
+    if(unlock.length||model.facts.length)throw Error("只读请求不能修改或解锁需求");
+    return {state:structuredClone(prior),brief:{project:prior.project,revision:prior.revision,text,engine:"codex",
+      advice:model.advice,fields:prior.fields,locks:prior.locks,changes:[],status:"needs_input",
+      conflicts:[],suggestions:[],questions:[]}};
+  }
   const {facts,issues}=collect(text,prior,model);
   const conflicts=new Set<string>(), suggestions=new Set<string>();
   const fields:Fields={...prior.fields};
@@ -185,8 +206,9 @@ export function analyze(prior:State, text:string, model?:Extraction, unlock:Fiel
   }
 
   function locked(key:Field) {
-    conflicts.add(labels[key]+"已锁定，不能按本次要求改动。");
-    suggestions.add("需要改动"+labels[key]+"时，请显式使用 --unlock "+key+"。");
+    const old=prior.fields[key];
+    conflicts.add(labels[key]+"已锁定"+(old!==undefined?"为 "+old:"")+"，不能按本次要求改动。");
+    suggestions.add("若确实需要修改，请在对话框的「约束」中勾选"+labels[key]+"后重试。命令行可用 --unlock "+key+"。");
   }
   // “不要 OLED”移除已选显示；后续重新指定 OLED 则撤销排除。同行自相矛盾时整轮拒绝。
   for(const [from,to] of [["outputs","excludeOutputs"],["excludeOutputs","outputs"],
@@ -206,6 +228,11 @@ export function analyze(prior:State, text:string, model?:Extraction, unlock:Fiel
   }
   if (String(fields.outputs).includes("无需输出、") || String(fields.outputs).includes("、无需输出"))
     conflicts.add("同时要求输出和无需输出，请确认。");
+  const excluded=new Set(String(fields.excludeOutputs??"").split("、"));
+  for(const [label,key] of [["蜂鸣器","buzzer"],["无线通信","wireless"],["本地显示","display"],["灯光提示","led"],["串口","uart"]]){
+    if(excluded.has(label)&&model?.advice?.blocks.includes(key))
+      conflicts.add("候选方案包含已排除的"+label+"，已停止改动。");
+  }
   if(fields.holes===0 && fields.mounting) {
     if(inputs.has("mounting") || locks.has("mounting")) conflicts.add("无安装孔与现有孔位要求冲突。");
     else { delete fields.mounting; delete sources.mounting; }

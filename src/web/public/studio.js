@@ -132,6 +132,7 @@ function player(f){
    key=real?"嘉立创原图":f.parts.length?"引脚与网络":"符号放置"
    detail=real?"原生导出":f.parts.length?"简化符号 · 工程坐标":"正在读取封装与引脚"
    if(f.plan?.modules){key="模块原理图草稿";detail="逻辑端口 · 引脚与封装待核对"}
+   if(f.plan?.sections?.length)key+=" · "+f.plan.sections.length+" 个功能区"
    source=link(final?.pdf||final?.png,final?.pdf?"PDF":"原图")
  }else if(k==="sim"){
    const both=f.seen.has("pcb")&&f.simulation,after=both&&f.after
@@ -250,11 +251,14 @@ export function report(f){
  const row=(title,text,warn=false)=>`<div class="audit-row"><dt>${h(title)}</dt><dd class="${warn?"warn":""}">${h(text)}</dd></div>`
  return `<div class="audit">
  <h3>原理图</h3><dl>
+ ${info.policy?row("工程 Agent 规则",info.policy.name+" · v"+info.policy.version+" · "+info.policy.digest.slice(0,10)):""}
  ${row("网络与引脚",info.nets+" 个网络 · "+info.wires+" 段引线"+(info.readback?" · 回读 "+info.readback.pins+" 个引脚":""))}
  ${row(info.modules?"离线电气检查":"电气检查",info.ercErrors+" 个错误 · "+info.ercWarnings+" 个警告",info.ercWarnings)}
  ${info.modules?row("器件封装",info.parts+" 个逻辑符号待绑定封装，暂不能制板。",true):""}
- ${row("图面检查",info.drawing?info.drawing.errors+" 个错误 · "+info.drawing.warnings+" 个警告":"未运行")}
+ ${info.sections?row("功能分区检查",info.sections.length+" 个区 · "+info.parts+" 个元件均已归属"):""}
+ ${row("A4 图面检查",info.drawing?info.drawing.errors+" 个错误 · "+info.drawing.warnings+" 个警告":info.nativeVerified?"未运行":"宽幅草稿不适用",info.drawing?.warnings)}
  </dl>${link(png,"原理图") + link(pdf,"PDF")}
+ ${info.sections?.length?`<h3>功能分区 · ${info.sections.length} 区</h3><dl class="section-index">${info.sections.map(s=>row(s.title,s.refs.join("、"))).join("")}</dl>`:""}
  ${e?`<h3>布线与制造</h3><dl>${row("布线复验",e.traces+" 段 · "+e.vias+" 个过孔 · "+e.rats+" 条飞线")}
  ${row("警告","布线 "+e.warnings+" 项 · 焊盘 "+e.padWarnings+" 项",e.warnings+e.padWarnings)}
  ${row("底层地铜",e.copper.filled?"已回读":"待确认")}${row("USB-C 槽孔","按实际方向复算最小环宽 "+e.copper.slotMinMil+" mil，保留圆孔算法警告")}

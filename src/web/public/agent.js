@@ -56,7 +56,7 @@ export function drawingPrompt(s){
  const voltage=s.run.state.fields.voltageV||offer.suggested
  const detail=[s.draft?"确认 V"+(s.versions.length+1):"使用 V"+s.run.state.revision,
    voltage?(offer.suggested?"暂按 ":"输入 ")+voltage+" V":"",
-   offer.kind==="modules"?"可编辑模块草稿":"按选定器件绘制草稿"].filter(Boolean).join(" · ")
+   offer.kind==="modules"?"可编辑模块草稿":"按选定器件绘制草稿","按功能分区"].filter(Boolean).join(" · ")
  return '<section class="draw-prompt" aria-label="生成原理图">'+
    '<strong>'+i("branch",17)+(flow?.failure?"原理图生成中断，是否重试？":"是否生成原理图？")+'</strong>'+
    '<p>'+h(detail)+'</p><div>'+button("refine","","继续完善","bare")+

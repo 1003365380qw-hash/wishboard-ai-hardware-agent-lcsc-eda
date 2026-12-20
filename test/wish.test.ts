@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { analyze,emptyState } from "../src/wish/analyze.ts";
 import { decodeModel, readEvents } from "../src/wish/codex.ts";
 import {keys} from "../src/wish/types.ts";
-import schema from "../src/wish/intake.schema.json" with {type:"json"};
+import schema from "../skills/wishboard-hardware/references/intake.schema.json" with {type:"json"};
 
 const original="我想给现有的 3D 打印耗材干燥盒加个温湿度监测功能，不改外壳，单板元器件成本控制在 50 元以内。";
 const reply="板框60x35 mm，沒有安裝孔，雙層，Type-C 5V供電，首批100片，串口輸出，1 顆 SHT31-DIS，I2C1，鎖定板框。";

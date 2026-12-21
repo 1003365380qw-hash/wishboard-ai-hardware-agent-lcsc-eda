@@ -1,5 +1,9 @@
 # WishBoard 工程 Agent 规则
 
+## 每一代 Agent 用本机 Git 保存
+
+在 WishBoard 自己的仓库工作。开发时分步提交，每次发布新一代 Agent 要递增 `skills/wishboard-hardware/SKILL.md` 的版本，记录问题、变更、测试及未验证项。执行适用复验，检查差异，按文件提交。不要提交用户的工程、聊天、密钥或本机配置。发布提交完成后运行 `node scripts/save-agent.ts`，以 `agent-v主.次.修订` 标记，并核对该标签指向的提交。已配置本地 `local-archive` 时一并保存并核对同名标签和分支。不得覆盖旧标签、强推、改写历史或擅自上传到网络。备份失败要说明本地提交与备份各自的状态。用户项目的 V1、V2 与 Agent 版本各自独立。
+
 所有模型在需求分析、生成、改版、检查、恢复和导出前，先运行 `node skills/wishboard-hardware/scripts/experience.ts` 查本机失败记录，并按 [复验规则](skills/wishboard-hardware/references/regression.md) 执行适用项目。首次遇到的问题也要登记、隔离复现、补回归、重跑原题和对照题。不能以换题、删功能、放宽阈值或只看预览代替修复。未能复验的条目保持待验。
 
 所有模型、所有项目先执行 [WishBoard 通用硬件规则](skills/wishboard-hardware/SKILL.md)。需求、改版、检查、导出按本轮任务选阶段。使用同一份模型协议与分区检查程序，禁止为某个模型或示例放宽验收条件。以下为原理图的强制要求。

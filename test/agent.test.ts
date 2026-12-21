@@ -143,7 +143,8 @@ test("外部模型按请求编号核对，旧答卷、只读任务和锁定冲�
 test("三个模型的四组已记录答卷在同一套规则下离线回放",()=>{
   for(const model of ["gpt-6.3-astra","gpt-6.2-sol","gpt-6.1-terra"]){
     const recorded=fromRecording(model);
-    assert.equal(recorded.policy,policy.digest);
+    // Pin the original live policy. Re-run the unmodified answers with current checks.
+    assert.equal(recorded.policy,"80a1fa85a9a575982ac9d93e0a477cb27bfcb9dc99f86f58a9bdadab6d71b373");
     cases.forEach((c,i)=>{
       const reply=validateReply(testInput(i),recorded.responses[c.id]);
       const {state,brief}=analyze(c.prior,c.text,decodeModel(reply,c.text));

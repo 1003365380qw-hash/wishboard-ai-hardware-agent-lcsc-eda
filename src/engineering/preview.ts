@@ -5,24 +5,27 @@ function wrap(w:number,h:number,items:string){
  return `<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="${Math.round(h*1600/w)}" viewBox="0 0 ${w} ${h}" font-family="Arial, sans-serif"><rect width="100%" height="100%" fill="#f4f8f7"/>${items}</svg>`;
 }
 
-export function copper(layout:Layout,footprints:Footprint[],side:1|2){
+export function copper(layout:Layout,footprints:Footprint[],side:number){
  const {width:w,height:h}=layout.board;
+ const layer=side===1?"L1   /   TOP":side===2?"L"+layout.board.layers+"   /   BOTTOM":"L"+(side-13)+"   /   INNER "+(side-14);
+ const header=footprints.some(f=>f.ref==="J1"&&f.pads.length<=3);
  const lines=layout.pcb.tracks.filter(t=>t.layer===side).map(t=>
    `<polyline points="${t.points.join(" ")}" fill="none" stroke="${t.net==="GND"?"#60bdab":t.net.startsWith("V")?"#f6ba64":"#e5efb6"}" stroke-width="${t.width}" stroke-linecap="round" stroke-linejoin="round"/>`);
  const vias=layout.pcb.vias.map(v=>`<circle cx="${v.at[0]}" cy="${v.at[1]}" r="${v.diameter/2}" fill="#0c3034" stroke="#f2d38a" stroke-width="6"/>`);
  const pads=footprints.map(f=>{
    const [x,y,a]=layout.pcb.place[f.ref];
-   return `<g transform="translate(${x} ${y}) rotate(${a})" fill="#ffdb90">${f.pads.filter(p=>side===1||p.layer===12||f.ref==="J2"||f.ref==="J1"&&p.num==="7").map(p=>
+   return `<g transform="translate(${x} ${y}) rotate(${a})" fill="#ffdb90">${f.pads.filter(p=>side===1||p.layer===12||header&&f.ref.startsWith("J")||f.ref==="J2"||f.ref==="J1"&&p.num==="7").map(p=>
     `<rect x="${p.at[0]-p.width/2}" y="${p.at[1]-p.height/2}" width="${p.width}" height="${p.height}" rx="3"/>`).join("")}</g>`;
  }).join("");
  const labels=Object.entries(layout.pcb.place).map(([ref,[x,y]])=>{
-   const dy=ref==="J1"?-110:ref==="J2"?70:ref==="U3"?0:ref[0]==="U"?87:ref==="R4"?-46:ref==="C7"?-46:ref==="R6"||ref==="D1"?0:47;
-   const dx=["R6","D1"].includes(ref)?65:0;
+   const dy=header?(ref[0]==="J"?0:50):ref==="J1"?-110:ref==="J2"?70:ref==="U3"?0:ref[0]==="U"?87:ref==="R4"?-46:ref==="C7"?-46:ref==="R6"||ref==="D1"?0:47;
+   const dx=header?(ref[0]==="J"?-75:0):["R6","D1"].includes(ref)?65:0;
    return `<text x="${x+dx}" y="${h-y-dy+10}" font-size="29" text-anchor="middle" font-weight="600" fill="white" stroke="#08574f" stroke-width="7" paint-order="stroke">${ref}</text>`;
  }).join("");
  return wrap(w+130,h+188,`<g transform="translate(65 58)"><g transform="translate(0 ${h}) scale(1 -1)">
  <rect width="${w}" height="${h}" fill="${side===1?"#075047":"#16435d"}"/>${lines.join("")}${pads}${vias.join("")}</g>${side===1?labels:""}
- <text y="${h+82}" fill="#174642" font-size="39" font-weight="bold">${side===1?"L1   /   TOP":"L2   /   BOTTOM   (top view, fill hidden)"}     ·     ${+(w*mm).toFixed(3)} × ${+(h*mm).toFixed(3)} mm</text></g>`);
+ <text y="${h+82}" fill="#174642" font-size="${Math.min(39,w/26)}" font-weight="bold">${layer}     ·     ${+(w*mm).toFixed(3)} × ${+(h*mm).toFixed(3)} mm</text>
+ <text y="${h+118}" font-size="22" fill="#417375">Top view / copper fills hidden</text></g>`);
 }
 
 export function exploded(layout:Layout,shell:ReturnType<typeof enclosure>){

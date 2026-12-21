@@ -59,10 +59,10 @@ export function inspectSchematic(root:string,sheet="sch/Schematic1/P1.esch2") {
 }
 
 // 只操作本程序新建的隔离工程。先验证嵌套的 value.ok，再开会话。
-export function inspectBoard(root: string, reportDir: string,exportGerber=false,engineering=false) {
+export function inspectBoard(root: string, reportDir: string,exportGerber=false,engineering=false,sheet=engineering?"01_ENVIRONMENT":"P1") {
   const eda = doctor();
   if (!eda.ok) throw new Error("EDA 桥接服务不可用或版本不一致");
-  const format = [engineering?"sch/Schematic1/01_ENVIRONMENT.esch2":"sch/Schematic1/P1.esch2", "pcb/PCB1.epcb2"].map(file => {
+  const format = ["sch/Schematic1/"+sheet+".esch2", "pcb/PCB1.epcb2"].map(file => {
     const result = call("format", "validate", "--file", clean(join(root, file)));
     if (!result.ok) throw new Error(file + ": " + JSON.stringify(result.problems.slice(0, 5)));
     return {file, ...result.summary};

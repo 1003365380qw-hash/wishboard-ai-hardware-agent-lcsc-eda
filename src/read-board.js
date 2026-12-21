@@ -21,6 +21,7 @@ if (!(await eda.sch_Document.waitForAllDocsConsistent()).ok) throw Error("原理
 const schPass = await eda.sch_Drc.check(true, false, false);
 const schProblems = schPass ? [] : await eda.sch_Drc.check(true, false, true);
 const tab = await activate(boards[0]);
+const copperLayers=(await eda.pcb_Layer.getAllLayers()).filter(l=>l.type==="SIGNAL"&&l.layerStatus===1).map(l=>({id:l.id,name:l.name}));
 const pcbPass = await eda.pcb_Drc.check(true, false, false);
 const pcbProblems = pcbPass ? [] : await eda.pcb_Drc.check(true, false, true);
 const parts = (await eda.pcb_PrimitiveComponent.getAll()).map(c=>({
@@ -51,4 +52,4 @@ if(__CLI__.args.exportGerber && schPass===true && pcbPass===true) {
   for(let i=0;i<data.length;i+=16384)s+=String.fromCharCode(...data.subarray(i,i+16384));
   gerber=btoa(s);
 }
-return {schPass,pcbPass,schProblems,pcbProblems,parts,traces,png,gerber};
+return {schPass,pcbPass,schProblems,pcbProblems,parts,traces,png,gerber,copperLayers};

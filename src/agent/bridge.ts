@@ -6,6 +6,7 @@ import {analyze,emptyState,lockedEdit,validValue} from "../wish/analyze.ts";
 import {decodeModel} from "../wish/codex.ts";
 import {isField} from "../wish/types.ts";
 import {buildModuleSheet} from "../schematic/build.ts";
+import {digestOf,journal,noteFailure} from "../../skills/wishboard-hardware/scripts/experience.ts";
 
 // The caller owns the input and keeps the original request ID. Never trust an
 // endpoint, action, model identity, output path or project ID from a completion.
@@ -28,9 +29,15 @@ export function handle(mode:string,packet:Packet){
   if(blocked)return {id,policy,status:"blocked",conflicts:blocked.brief.conflicts,fields:prior.fields};
   if(mode==="request")return request;
   if(id!==packet.id)throw Error("规则或任务已变化，拒绝套用旧答卷");
-  const extraction=decodeModel(validateReply(input,packet.response),input.request);
+  const task=digestOf([input.existing,input.locks,input.request,input.history]);
+  let extraction;
+  try{extraction=decodeModel(validateReply(input,packet.response),input.request)}
+  catch(error){noteFailure("intake",error,task,policy.digest);throw error}
   const {state,brief}=analyze(prior,input.request,extraction);
   const {fields,changes,locks,advice,questions,conflicts}=brief;
+  const mismatch=questions.find(q=>q.includes("解析结果不一致"));
+  if(mismatch)noteFailure("intake",mismatch,task,policy.digest);
+  else if(brief.status==="ready_for_review")journal.retested(task,policy.digest,["response","quantity"]);
   const readOnly=isReadOnly(advice?.intent);
   const status=readOnly?"read_only":brief.status;
   const result={id,policy,status,fields,locks,changes,questions,conflicts,advice};

@@ -1,5 +1,13 @@
 # 在不同 Agent 中使用
 
+## 本机复验入口
+
+- 执行前运行 `node skills/wishboard-hardware/scripts/experience.ts`。它按阶段和复发记录列出应优先检查的项目。在工作站中由宿主自动执行。失败时检查原题、修法和变体。记录中不存用户原文。
+- 在 WishBoard 仓库运行 `node src/agent/native-board.ts "目录/项目.eprj3"`，或直接指定一份 `.epcb2`。只读盘点文件夹工程内所有 PCB 的实际铜层、走线、过孔、封装和板框记录。任意板型均可尝试，特殊层、曲线、异形框和材料需要在原生编辑器复核。盘点不代表可以自动生成同类电路。
+- 已生成的工程目录可运行 `node skills/wishboard-hardware/scripts/evidence.ts "runs/schematics/design-…"`，回读分区、网表、板层、等效计算及检查结果。缺少工程文件时不能宣称已验证。
+- 对有制造包的完整工程运行 `python -B -I -X utf8 examples/engineering/inspect_package.py "目录/WishBoard-M4.zip"`。验证器会在内存副本删除铜层、移动走线、破坏过孔和飞针记录。多层板另测缺失内层与缺失铺铜。曾出现相关问题时，工作站在打包前自动运行并保存 `regression.json`。
+- 检查命令不代表授权变更已存在的用户工程。不得将模型未验证的纠正建议写入可执行程序或放宽交付要求。
+
 ## 有 Skill 加载能力的宿主
 
 保留整个 wishboard-hardware 目录，把 SKILL.md 设为入口。不同任务读取同一套工程规范，按任务选择阶段。不要将用户产品描述拼入系统规则。只有宿主提供了相应的工程、授权和检查工具，才能执行实际设计操作。

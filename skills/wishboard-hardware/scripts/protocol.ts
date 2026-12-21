@@ -1,6 +1,7 @@
 import {createHash} from "node:crypto";
 import {readFileSync} from "node:fs";
 import {pathToFileURL} from "node:url";
+import {journal} from "./experience.ts";
 import catalog from "../references/catalog.json" with {type:"json"};
 import schema from "../references/intake.schema.json" with {type:"json"};
 
@@ -15,12 +16,14 @@ if(!version)throw Error("硬件规则缺少版本号");
 const instructions=[
   "你是愿板硬件设计顾问，当前仅执行需求提取模式。按下列规则审阅用户资料，禁止调用工具。",
   guide.slice(guide.indexOf("# WishBoard"),guide.indexOf("## 调用方式")).trim(),
+  read("../references/regression.md").split("## 本机记录")[0].trim(),
   read("../references/intake.md"),JSON.stringify(catalog),
 ].join("\n\n");
 // Keep a reproducible identifier for the exact instructions, schema and gates.
 // Normalize line endings so the same checkout works on Windows and Unix.
 export const policy={name:"wishboard-hardware",version,digest:createHash("sha256")
-  .update(JSON.stringify([instructions,schema,read("./protocol.ts"),read("./sections.ts")])).digest("hex")};
+  .update(JSON.stringify([instructions,schema,read("./protocol.ts"),read("./sections.ts"),read("./experience.ts"),
+    read("./evidence.ts"),read("./limits.ts"),read("../references/regression.md")])).digest("hex")};
 
 function requireTrue(condition:unknown,message:string):asserts condition {
   if(!condition)throw Error(message);
@@ -35,7 +38,9 @@ export function requestFor(input:Input) {
   requireTrue(Array.isArray(locks)&&locks.every(field),"锁定字段无效");
   requireTrue(Array.isArray(history)&&history.every(t=>plain(t)&&typeof t.user==="string"&&Array.isArray(t.questions)&&
     (t.decisions===undefined||Array.isArray(t.decisions)&&t.decisions.every(s=>typeof s==="string"))),"对话记录无效");
-  return {policy,instructions,input:{existing,locks,history,request},schema};
+  const reminders=journal.recall(["intake"]).filter(r=>r.check!=="unknown").map(r=>r.action);
+  const notice=reminders.length?"\n根据本机历史失误，优先复核以下事项。\n"+reminders.join("\n"):"";
+  return {policy,instructions:instructions+notice,input:{existing,locks,history,request},schema};
 }
 
 // The schema intentionally uses only this subset for compatibility with model APIs.

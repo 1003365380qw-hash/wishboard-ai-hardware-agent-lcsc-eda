@@ -1,4 +1,4 @@
-"""Compare WishBoard's two-layer copper contract with an LCEDA Pro 4.1.128 export.
+"""Compare all active copper layers with an LCEDA Pro 4.1.128 export.
 
 This deliberately recognizes only the subset the client emits for these boards.
 Unsupported commands in a track section prevent release of the fabrication ZIP.
@@ -36,8 +36,12 @@ def take(items, predicate, reason):
     raise ValueError(reason)
 
 
-def segments(raw):
+def segments(raw, plane=False):
     require("%FSLAX45Y45*%" in raw and "%MOMM*%" in raw, "Gerber 单位或精度不匹配")
+    if plane:
+        require(re.search(r"G04 Copper Start\*.*?G36\*.*?G37\*.*?G04 Copper End\*", raw, re.S), "缺少地铜区域")
+    if not any(x in raw for x in ("G04 Track Start*", "G04 Track End*")) and plane:
+        return []
     require(raw.count("G04 Track Start*") == raw.count("G04 Track End*") == 1, "缺少直线区")
     block = raw.split("G04 Track Start*")[1].split("G04 Track End*")[0]
     tools = dict(re.findall(r"%ADD(\d+)C,([\d.]+)\*%", raw))
@@ -72,8 +76,14 @@ def check(design, path):
         require(len(poly) == 5 and all(same(a, b) for a, b in zip(poly, [(0,0),(0,h),(w,h),(w,0),(0,0)])),
                 "板框尺寸或原点不一致")
         counts = []
-        for layer, name in enumerate(["Gerber_TopLayer.GTL", "Gerber_BottomLayer.GBL"], 1):
-            actual = segments(text(name))
+        n = board["layers"]
+        require(n in range(2,33,2), "无效铜层数")
+        layers = {1:"Gerber_TopLayer.GTL", 2:"Gerber_BottomLayer.GBL"}
+        layers.update({14+i:f"Gerber_InnerLayer{i}.G{i}" for i in range(1,n-1)})
+        require({name for name in names if re.search(r"\.G(TL|BL|\d+)$",name,re.I)}==set(layers.values()), "铜层集合不符")
+        require(all(t["layer"] in layers for t in pcb["tracks"]), "布线层不在板叠内")
+        for layer, name in layers.items():
+            actual = segments(text(name), layer != 1)
             counts.append(len(actual))
             for track in pcb["tracks"]:
                 if track["layer"] != layer:
@@ -83,11 +93,13 @@ def check(design, path):
                     take(actual, lambda s: abs(s[2]-track["width"]*MM) < EPS and
                          ((same(a,s[0]) and same(b,s[1])) or (same(a,s[1]) and same(b,s[0]))),
                          "L%d 走线坐标或线宽不符 %s" % (layer,track["net"]))
-            require(counts[-1] and not actual, "缺铜或多余走线")
-        via_file = text("Drill_PTH_Through_Via.DRL")
-        require("METRIC,LZ,0000.00000" in via_file and "G90" in via_file, "过孔坐标格式变化")
-        require(len(re.findall(r"(?m)^T\d+C", via_file)) == 1, "过孔钻头定义有变化")
-        drill = float(re.search(r"(?m)^T\d+C([\d.]+)",via_file)[1])
+            require(not actual, "缺铜或多余走线")
+        via_name = "Drill_PTH_Through_Via.DRL"
+        via_file = text(via_name) if pcb["vias"] or via_name in names else ""
+        if via_file:
+            require("METRIC,LZ,0000.00000" in via_file and "G90" in via_file, "过孔坐标格式变化")
+            require(len(re.findall(r"(?m)^T\d+C", via_file)) == 1, "过孔钻头定义有变化")
+            drill = float(re.search(r"(?m)^T\d+C([\d.]+)",via_file)[1])
         hits = [(float(x),float(y)) for x,y in re.findall(r"(?m)^X([\d.]+)Y([\d.]+)\s*$",via_file)]
         require(len(hits) == len([s for s in via_file.splitlines() if s.startswith("X")]), "过孔文件有未知指令")
         for via in pcb["vias"]:
@@ -110,12 +122,15 @@ def check(design, path):
                 require(pins[pin]==net,"飞针网络不符 "+pin)
             observed[pin]+=1
         # 每只镀通脚有顶、底两个记录。四只固定脚使用同一编号。
+        through = {p["id"]+"_"+n for p in design["parts"] if p.get("ic") in
+                   ("KH-2.54PH180-1X3P-L11.5", "KH-2.54PH180-1X2P-L11.5") for n in p["pins"]}
+        env = design["sheetNames"] == ["01_ENVIRONMENT"]
         for pin in pins:
-            expected=8 if pin=="J1_7" else 2 if pin.startswith("J2_") else 1
+            expected=8 if env and pin=="J1_7" else 2 if pin in through else 1
             require(observed[pin]==expected,"飞针引脚记录不完整 "+pin)
-    return {"passed":True,"segmentsByLayer":counts,"vias":len(pcb["vias"]),
+    return {"passed":True,"segmentsByLayer":counts,"layerFiles":list(layers.values()),"vias":len(pcb["vias"]),
             "components":len(pcb["place"]),"connectedPins":len(pins)-len(islands),"isolatedPins":len(islands),
-            "scope":"核对矩形板框、两层走线端点和线宽、过孔、贴装位置、飞针网络。未比对全部填铜多边形、阻焊与钢网。"}
+            "scope":"核对矩形板框、各铜层走线端点和线宽、地铜存在性、过孔、贴装位置、飞针网络。未比对全部填铜多边形、阻焊与钢网。"}
 
 
 if __name__=="__main__":

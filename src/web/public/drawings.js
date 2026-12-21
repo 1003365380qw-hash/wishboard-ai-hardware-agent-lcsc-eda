@@ -81,10 +81,11 @@ export function pcb(flow){
  const side=Number(layer)||0
  const labels=[],solder=pads.map(({ref,pads:lands})=>{
   const [x,y,a]=place[ref]
-  const dx=ref==="R6"||ref==="D1"?70:0
-  const dy=({J1:-108,J2:76,U3:0,R4:-45,C7:-48,R6:0,D1:0})[ref]??(ref[0]==="U"?90:47)
-  if(side!==2)labels.push(label(ref,x+dx,ht-y-dy+9))
-  return `<g transform="translate(${x} ${y}) rotate(${a})">`+lands.filter(p=>side!==2||p.layer===12||ref==="J2"||ref==="J1"&&p.num==="7").map(({at:[u,v],width:b,height:d})=>
+  const channel=!!flow.plan?.channel
+  const dx=channel?(ref[0]==="J"?-84:88):ref==="R6"||ref==="D1"?70:0
+  const dy=channel?0:({J1:-108,J2:76,U3:0,R4:-45,C7:-48,R6:0,D1:0})[ref]??(ref[0]==="U"?90:47)
+  if(side<=1)labels.push(label(ref,x+dx,ht-y-dy+9))
+  return `<g transform="translate(${x} ${y}) rotate(${a})">`+lands.filter(p=>side<=1||p.layer===12||(channel?ref[0]==="J":ref==="J2"||ref==="J1"&&p.num==="7")).map(({at:[u,v],width:b,height:d})=>
      `<rect x="${u-b/2}" y="${v-d/2}" width="${b}" height="${d}" rx="3"/>`).join("")+"</g>"
  }).join("")
  const paths=[],holes=[]
@@ -109,6 +110,19 @@ export function pcb(flow){
 }
 
 export function plots(data){
+ if(data.channel){
+   const {sweep,channel:r}=data
+   const [xmax,ymax]=sweep.at(-1)
+   const grid=Array.from({length:5},(_,i)=>{
+     const x=86+182*i,y=82+64*i
+     return path(`M${x} 82V338 M86 ${y}H814`,'stroke="#cde2df" stroke-width="1"')+
+       label(num(xmax*i/4,3),x,360)+label(num(ymax*(1-i/4),3),72,y+5,"end")
+   }).join("")
+   const d=sweep.map(([x,y],j)=>(j?"L":"M")+num(86+x*728/xmax,2)+" "+num(338-y*256/ymax,2)).join("")
+   return svg("0 0 900 420",text(86,38,r.summary,'font-size="21" font-weight="600" fill="#103b39"')+
+     '<g font-size="14" fill="#57716e">'+grid+label(r.yAxis,87,68,"start")+label(r.xAxis,814,388,"end")+'</g>'+
+     path(d,`fill="none" stroke="#00856e" stroke-width="3.5" ${ink(100,1600)}`),"live-plots")
+ }
  const {report:r,wave}=data
  const draw=(y,title,col,limits,series,unit)=>{
    const [min,max]=limits

@@ -5,7 +5,7 @@ import {spawnSync} from "node:child_process";
 import {inspectBoard} from "../eda.ts";
 import {checkLayout,layoutToolsAvailable} from "../inspection.ts";
 import type {Diagram} from "../schematic/design.ts";
-import {type BoardSpec,type Footprint,type Layout,type Point,route,mm} from "./layout.ts";
+import {type BoardSpec,type Footprint,type Layout,type Point,route,mm,copperIds} from "./layout.ts";
 import {enclosure,solid} from "./enclosure.ts";
 import {simulate} from "./simulate.ts";
 import {copper,exploded} from "./preview.ts";
@@ -35,12 +35,16 @@ export function readCopper(file:string,id:string){
 }
 
 export type Progress=(stage:string,frame?:{kind:string,[key:string]:unknown})=>void;
+export function renderLayers(layout:Layout,footprints:Footprint[]){
+ return Object.fromEntries(copperIds(layout.board.layers).map(id=>[
+   id===1?"top.svg":id===2?"bottom.svg":"inner-"+(id-14)+".svg",copper(layout,footprints,id)]));
+}
 export function generate(dir:string,design:Diagram,spec:BoardSpec,layout:Layout,footprints:Footprint[],progress?:Progress){
  // 首先只计入器件与输入电容。走线完成后再按真实线长、过孔复算，只有复算值进入交付文件。
  if(progress){
    const before=simulate(design,layout,0,"placed");
    progress("布线前总线与电源仿真",{kind:"estimate",report:before.report,wave:before.wave});
-   progress("按焊盘连接双层铜线",{kind:"layout",board:layout.board,place:layout.pcb.place,
+   progress("按焊盘连接 "+layout.board.layers+" 层板铜线",{kind:"layout",board:layout.board,place:layout.pcb.place,
      pads:footprints.map(({ref,pads})=>({ref,pads:pads.map(({at,width,height,num,layer})=>({at,width,height,num,layer}))}))});
  }
  route(layout,footprints,event=>progress?.("",event));
@@ -51,7 +55,7 @@ export function generate(dir:string,design:Diagram,spec:BoardSpec,layout:Layout,
  progress?.("生成底座与上盖",{kind:"shell",assembly,metrics:shell.metrics,
    tray:shell.tray.faces.map(f=>f.points.flat()),lid:shell.cover.faces.map(f=>f.points.flat())});
  const files:Record<string,string|Buffer>={
-   "top.svg":copper(layout,footprints,1),"bottom.svg":copper(layout,footprints,2),"assembly.svg":assembly,
+   ...renderLayers(layout,footprints),"assembly.svg":assembly,
    "waveforms.svg":sim.svg,"waveforms.csv":sim.csv,"bus.cir":sim.spice,"simulation.json":JSON.stringify(sim.report,null,2),
    "base.stl":shell.tray.bytes,"lid.stl":shell.cover.bytes,"enclosure.scad":shell.scad,
    "enclosure.json":JSON.stringify(shell.metrics,null,2),
@@ -94,21 +98,32 @@ export function matchTraces(layout:Layout,actual:Trace[]){
 
 export function verify(dir:string,project:string,layout:Layout,outputs:ReturnType<typeof generate>,
     local:{pcb:{rats:number},drc:{errors:number,warnings:number},netcheck:{match:boolean}},padReport:string){
+ const {files,enclosure:caseData,simulation}=outputs;
+ const solids=["base.stl","lid.stl"].map((name,i)=>solid(readFileSync(join(dir,name)),caseData.volumeMm3[i]));
+ if(!solids.every(Boolean))throw Error("工程外壳网格不闭合或体积不一致");
+ if(!simulation.passed)throw Error("工程仿真不满足器件要求的 "+simulation.timing.limitNs+" ns 上升时间或最低供电目标，请检查 simulation.json");
+ const board=verifyRouting(dir,project,layout,files,local,padReport,"01_ENVIRONMENT");
+ const rendered=renderAssembly(dir,files);
+ return {...board,solids,rendered,simulation,enclosure:caseData};
+}
+
+export function verifyRouting(dir:string,project:string,layout:Layout,files:string[],
+    local:{pcb:{rats:number},drc:{errors:number,warnings:number},netcheck:{match:boolean}},padReport:string,sheet:string){
  if(!local.netcheck.match||local.pcb.rats!==0||local.drc.errors!==0)throw Error("工程离线布线检查未通过");
  const pad=JSON.parse(padReport);
  writeFileSync(join(dir,"pads.json"),padReport);
  if(pad.errors.length||!pad.counts.pads||pad.counts.vias!==layout.pcb.vias.length)throw Error("工程焊盘或过孔检查不一致");
- const native=inspectBoard(project,dir,true,true);
+ const native=inspectBoard(project,dir,true,true,sheet);
  writeFileSync(join(dir,"board-readback.json"),JSON.stringify(native,null,2));
- if(native.schPass!==true||native.pcbPass!==true)throw Error("工程原生 DRC 未通过，详见 board-readback.json");
+ if(native.schPass!==true||native.pcbPass!==true){
+   if(JSON.stringify(native.pcbProblems??[]).includes("Netlist Error"))throw Error("工程原生网表导入差异，请核对客户端封装及同步记录");
+   throw Error("工程原生 DRC 未通过，详见 board-readback.json");
+ }
+ verifyLayers(layout.board.layers,native.copperLayers);
  const aligned=Object.entries(layout.pcb.place).every(([id,[x,y,a]])=>native.parts.some(
    (p:{ref:string,x:number,y:number,angle:number})=>p.ref===id&&near([x,y],[p.x,p.y])&&(p.angle-a)%360===0));
  if(!aligned||native.parts.length!==Object.keys(layout.pcb.place).length||!matchTraces(layout,native.traces))
    throw Error("工程客户端回读的器件位置或铜线与设计不符");
- const {files,enclosure:caseData,simulation}=outputs;
- const solids=["base.stl","lid.stl"].map((name,i)=>solid(readFileSync(join(dir,name)),caseData.volumeMm3[i]));
- if(!solids.every(Boolean))throw Error("工程外壳网格不闭合或体积不一致");
- if(!simulation.passed)throw Error("工程仿真不满足 100 kHz 或电源最低目标，请检查 simulation.json");
  files.push("pads.json","board-readback.json");
  const gerber=join(dir,"Gerber.zip");
  if(!existsSync(gerber))throw Error("工程缺少 Gerber");
@@ -127,7 +142,7 @@ export function verify(dir:string,project:string,layout:Layout,outputs:ReturnTyp
  const processResult=spawnSync("python",["-I","-X","utf8",script,join(dir,"design.json"),gerber],
    {encoding:"utf8",timeout:30000,windowsHide:true});
  const fabrication=processResult.status===0?JSON.parse(processResult.stdout):null;
- if(fabrication?.passed===true&&fabrication.segmentsByLayer[0]+fabrication.segmentsByLayer[1]===native.traces.length){
+ if(fabrication?.passed===true&&fabrication.segmentsByLayer.reduce((s:number,n:number)=>s+n,0)===native.traces.length){
    writeFileSync(join(dir,"fabrication.json"),processResult.stdout);
    files.push("fabrication.json");
  }else if(!processResult.error){
@@ -137,8 +152,13 @@ export function verify(dir:string,project:string,layout:Layout,outputs:ReturnTyp
  const verified=fabrication?.passed===true&&(!audit||audit.gerber?.verified===true);
  if(verified)files.push("Gerber.zip");
  if(existsSync(join(dir,"pcb.png")))files.push("pcb.png");
- const rendered=renderAssembly(dir,files);
- return {traces:native.traces.length as number,vias:pad.counts.vias as number,rats:local.pcb.rats,
-  nativeDrc:true,warnings:local.drc.warnings,padWarnings:pad.warnings.length as number,aligned,solids,rendered,
-  simulation,enclosure:caseData,fabrication,gerber:{...audit?.gerber,verified},routeCost:audit?.score??null};
+ return {layers:layout.board.layers,traces:native.traces.length as number,vias:pad.counts.vias as number,rats:local.pcb.rats,
+  nativeDrc:true,warnings:local.drc.warnings,padWarnings:pad.warnings.length as number,aligned,
+  fabrication,gerber:{...audit?.gerber,verified},routeCost:audit?.score??null};
+}
+
+export function verifyLayers(count:number,observed:{id:number}[]){
+ const expected=copperIds(count);
+ if(!observed||observed.length!==count||!expected.every(layer=>observed.some(l=>l.id===layer)))
+   throw Error("工程原生有效铜层与设计不一致");
 }

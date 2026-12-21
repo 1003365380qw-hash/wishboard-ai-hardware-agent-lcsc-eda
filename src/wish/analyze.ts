@@ -44,7 +44,7 @@ function questionsFor(f:Fields) {
     if(!given.includes("location")) questions.push("请说明孔位坐标、孔距或对应的结构图纸。");
   }
   if (!f.layers) questions.push("能用双层板吗？可回复“双层板”。");
-  else if (f.layers!==2) questions.push("首版仅面向双层板。能否调整层数？");
+  else if (Number(f.layers)<2||Number(f.layers)>32||Number(f.layers)%2) questions.push("嘉立创原生铜层配置支持 2 至 32 的偶数层，请确认叠层。");
   if (!f.batch) questions.push("首批计划采购多少块板？例如首批 100 片。");
   if (!f.budgetCny) questions.push("单板元器件预算上限是多少元？不含制板和贴装。");
   if (isShtDis(f.sensor) && Number(f.points)>1 && !f.bus)

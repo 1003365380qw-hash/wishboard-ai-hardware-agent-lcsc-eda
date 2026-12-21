@@ -15,6 +15,7 @@ import {defineSchematic} from "../schematic/design.ts";
 import {fork, parts, readApi, RequestError, wish,route,inquire,approve,answer} from "./api.ts";
 import {readQuota} from "./codex-client.ts";
 import {loadSheet,saveSheet,sheetKey} from "./saved-sheet.ts";
+import {historySnapshot} from "../agent/history.ts";
 
 const host="127.0.0.1";
 const publicDir=fileURLToPath(new URL("./public/",import.meta.url));
@@ -110,6 +111,18 @@ export function createServer() {
     reports.set(url,{dir,name});
     return url;
   }
+  function artifacts(dir:string,info:ReturnType<typeof buildSchematic>["info"]){
+    const preview=(name:string)=>{
+      if(!info.nativeVerified||!existsSync(join(dir,name)))return;
+      const link="/api/files/"+randomUUID()+"/"+name;
+      reports.set(link,{dir,name});
+      return link;
+    };
+    const layers=info.engineering?.layers??info.channelBoard?.layers??2;
+    return {info,url:archiveUrl(dir),png:preview("native.png"),pdf:preview("native.pdf"),
+      top:preview("top.svg"),bottom:preview("bottom.svg"),assembly:preview(info.engineering?.rendered?"assembly.png":"assembly.svg"),
+      wave:preview("waveforms.svg"),inners:Array.from({length:Math.min(30,layers-2)},(_,i)=>preview("inner-"+(i+1)+".svg"))};
+  }
   const choices=new Map<string,{options:Choice[],spec:BoardSpec}>();
   return httpServer(async (req,res)=>{
     res.setHeader("Cache-Control","no-store");
@@ -126,6 +139,7 @@ export function createServer() {
         if(assets.test(path)) return file(res,publicDir,path.slice(1));
         if(path==="/api/connection" && process.env.WISHBOARD_DESKTOP==="1")
           return sendJson(res,{codex:await connection()});
+        if(path==="/api/experience")return sendJson(res,historySnapshot());
         if(path==="/api/quota"){
           if(!quota||Date.now()-checked>30000||url.searchParams.has("refresh")&&Date.now()-checked>2000){
             checked=Date.now();quota=readQuota();
@@ -140,13 +154,14 @@ export function createServer() {
               !lstatSync("runs",{throwIfNoEntry:false})?.isDirectory() ||
               !lstatSync(dirname(entry.dir),{throwIfNoEntry:false})?.isDirectory())
             throw new RequestError(404,"找不到报告，请重新选型");
-          return file(res,entry.dir,entry.name,!["native.png","native.pdf","top.svg","bottom.svg","assembly.svg","assembly.png","waveforms.svg"].includes(entry.name));
+          return file(res,entry.dir,entry.name,!/^inner-\d{1,2}\.svg$/.test(entry.name)&&
+            !["native.png","native.pdf","top.svg","bottom.svg","assembly.svg","assembly.png","waveforms.svg"].includes(entry.name));
         }
         const data=readApi(url);
         if("drawing" in data&&data.drawing?.kind==="modules"&&!data.draft&&data.run){
           const saved=loadSheet(data.run,data.drawing.suggested);
           if(saved)return sendJson(res,{...data,sheet:{plan:saved.plan,parts:saved.parts,
-            result:{info:saved.info,url:archiveUrl(saved.dir)}}});
+              frames:saved.frames,result:artifacts(saved.dir,saved.info)}});
         }
         return sendJson(res,data);
       }
@@ -196,7 +211,7 @@ export function createServer() {
           const worker=new Worker(new URL("./schematic.ts",import.meta.url),{workerData:payload});
           worker.on("message",v=>{
             if(typeof v.stage==="string") {
-              if(key&&["plan","part"].includes(v.frame?.kind))frames.push(v.frame);
+              if(key&&["plan","part","estimate","layout","track","via"].includes(v.frame?.kind))frames.push(v.frame);
               if(v.stage&&job?.id===id)job.steps.push(v.stage);
               if(streaming&&!res.destroyed)res.write(JSON.stringify({stage:v.stage,frame:v.frame})+"\n");
               return;
@@ -207,15 +222,7 @@ export function createServer() {
           worker.once("exit",()=>reject(Error("原理图生成未完成。")));
         }).finally(()=>{generating=false});
         if(key)saveSheet(key,dir,frames);
-        const url=archiveUrl(dir);
-        function preview(name:"native.png"|"native.pdf"|"top.svg"|"bottom.svg"|"assembly.svg"|"assembly.png"|"waveforms.svg"){
-          if(!info.nativeVerified||!existsSync(join(dir,name)))return;
-          const link="/api/files/"+randomUUID()+"/"+name;
-          reports.set(link,{dir,name});
-          return link;
-        }
-        const result={info,url,steps:job?.steps,png:preview("native.png"),pdf:preview("native.pdf"),
-          top:preview("top.svg"),bottom:preview("bottom.svg"),assembly:preview(info.engineering?.rendered?"assembly.png":"assembly.svg"),wave:preview("waveforms.svg")};
+        const result={...artifacts(dir,info),steps:job?.steps};
         if(streaming)return res.end(JSON.stringify({result})+"\n");
         return sendJson(res,result);
       }

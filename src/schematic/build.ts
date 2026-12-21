@@ -13,15 +13,20 @@ import {compareNative} from "./check.ts";
 import {checkSectionFile,checkSections,environmentSections,type Section} from "./sections.ts";
 import {checkDrawing} from "../inspection.ts";
 import {randomBytes} from "node:crypto";
-import {legend,placement,type BoardSpec} from "../engineering/layout.ts";
-import {generate,verify,readCopper,type Progress} from "../engineering/generate.ts";
+import {legend,placement,type BoardSpec,copperIds} from "../engineering/layout.ts";
+import {generate,verify,verifyRouting,readCopper,renderLayers,type Progress} from "../engineering/generate.ts";
+import {channelPlan,channelSpec,connectChannels} from "../engineering/channels.ts";
+import {channelSimulation} from "../engineering/channel-simulation.ts";
 import {policy} from "../../skills/wishboard-hardware/scripts/protocol.ts";
+import {journal,digestOf,noteFailure,type Stage} from "../../skills/wishboard-hardware/scripts/experience.ts";
+import {evidence} from "../../skills/wishboard-hardware/scripts/evidence.ts";
+import {compareBoard} from "../agent/native-board.ts";
 
 const scripts=fileURLToPath(new URL("../../.agents/skills/easyeda-eprj3/scripts/",import.meta.url));
 export const available=()=>existsSync(join(scripts,"build.js"));
 const entry="WishBoard-M4.eprj3";
 const json=(file:string)=>JSON.parse(readFileSync(file,"utf8"));
-function run(script:string,...args:string[]){
+export function run(script:string,...args:string[]){
  const result=spawnSync(process.execPath,[join(scripts,script+".js"),...args],{encoding:"utf8",windowsHide:true,
    timeout:300000,maxBuffer:8*1024*1024});
  if(result.status!==0||result.error)throw Error("原理图生成或校验未通过。"+(result.stderr||"请检查 easyeda-eprj3 依赖。").trim().slice(-170));
@@ -123,7 +128,7 @@ export function normalize(file:string,sections?:Section[],leftPorts=new Set<stri
 }
 
 // 固定的 ASCII 文件清单，保留原生文件夹工程的相对路径，不接收用户路径。
-function archive(dir:string,names:string[]){
+export function archive(dir:string,names:string[]){
  const bodies:Buffer[]=[],entries:Buffer[]=[];
  let offset=0;
  for(const name of names){
@@ -142,16 +147,47 @@ function archive(dir:string,names:string[]){
  footer.writeUInt32LE(table.length,12);footer.writeUInt32LE(offset,16);
  return Buffer.concat([...bodies,table,footer]);
 }
+export const boardTask=(choice:Choice,official:boolean,spec?:BoardSpec)=>digestOf(["board",choice.rows.map(r=>[r.refs,r.part.code]),official,spec?.fields,spec?.locks]);
+export const moduleTask=(run:Run,suggested?:number)=>digestOf(["modules",run.state.fields,run.state.locks,run.brief.text,suggested]);
+function monitored<T>(task:string,progress:Progress,build:(notify:Progress,task:string)=>T){
+ let stage:Stage="schematic";
+ const notify:Progress=(message,data)=>{
+   if(data?.kind==="estimate"||message.includes("仿真"))stage="simulation";
+   if(data?.kind==="layout"||message.includes("铺地"))stage="pcb";
+   if(data?.kind==="shell")stage="enclosure";
+   if(data?.kind==="checking")stage="schematic";
+   if(message.includes("制板文件")||message.includes("工程包"))stage="export";
+   progress(message,data);
+ };
+ try{
+   const prior=journal.recall(["schematic","simulation","pcb","export","enclosure"],task);
+   if(prior.length)progress("复查历史问题 · "+prior.length+" 类",{kind:"lessons",prior});
+   return build(notify,task);
+ }catch(error){
+   const action=noteFailure(stage,error,task,policy.digest);
+   progress("复查建议 · "+action);
+   throw error;
+ }
+}
 export function buildSchematic(choice:Choice,official=false,spec?:BoardSpec,progress:Progress=()=>{}) {
- const design=defineSchematic(choice,official);
- return buildProject(design,bill(choice),environmentSections(design.parts.map(p=>p.id),official),official,spec,progress);
+ return monitored(boardTask(choice,official,spec),progress,(notify,task)=>{
+   const design=defineSchematic(choice,official);
+   return buildProject(task,design,bill(choice),environmentSections(design.parts.map(p=>p.id),official),official,spec,notify);
+ });
 }
-export function buildModuleSheet(run:Run,suggested?:number,progress:Progress=()=>{}) {
+export function buildModuleSheet(run:Run,suggested?:number,notify:Progress=()=>{}) {
+ return monitored(moduleTask(run,suggested),notify,(progress,task)=>{
+ const spec=channelSpec(run);
+ if(spec){
+   const plan=channelPlan(spec);
+   return buildProject(task,plan.design,plan.bom,plan.sections,true,undefined,progress,undefined,plan);
+ }
  const {design,bom,notes,sections}=moduleDesign(run,suggested);
- return buildProject(design,bom,sections,false,undefined,progress,{revision:run.state.revision,title:run.brief.plan!.title,notes});
+ return buildProject(task,design,bom,sections,false,undefined,progress,{revision:run.state.revision,title:run.brief.plan!.title,notes});
+ });
 }
-function buildProject(design:Diagram,bom:string,sections:Section[],official:boolean,spec:BoardSpec|undefined,progress:Progress,
- modules?:{revision:number,title:string,notes:string[]}) {
+function buildProject(task:string,design:Diagram,bom:string,sections:Section[],official:boolean,spec:BoardSpec|undefined,progress:Progress,
+ modules?:{revision:number,title:string,notes:string[]},channel?:ReturnType<typeof channelPlan>) {
  progress("核对器件与原理图连接");
  if(spec&&!official)throw Error("工程布线需要嘉立创专业版系统库");
  if(!available())throw Error("未发现 easyeda-eprj3 工程技能，请按工作台指南安装。");
@@ -161,11 +197,11 @@ function buildProject(design:Diagram,bom:string,sections:Section[],official:bool
  }
  const dir=mkdtempSync(join("runs","schematics","design-")), project=join(dir,"WishBoard-M4");
  const source=join(dir,"design.json"),report=join(dir,"build.json"),audit=join(dir,"audit.json");
- const args=["--design",source,"--dir",project,...(spec?[]:["--schematic-only"])];
- const layout=spec?placement(design,spec):null;
+ const layout=channel?.layout??(spec?placement(design,spec):null);
+ const args=["--design",source,"--dir",project,...(layout?[]:["--schematic-only"])];
  const parts=design.parts.map(({id,value})=>({id,value,at:design.sch.place[id]}));
  checkSections(sections,parts);
- progress("按功能分区放置原理图符号",{kind:"plan",parts,official,modules,sections});
+ progress("按功能分区放置原理图符号",{kind:"plan",parts,official,modules,sections,channel:channel?.spec});
  const sheet="sch/Schematic1/"+design.sheetNames[0]+".esch2";
  const ids=design.parts.map(p=>p.id);
  const save=()=>writeFileSync(source,JSON.stringify({...design,...layout},null,2)+"\n");
@@ -175,6 +211,16 @@ function buildProject(design:Diagram,bom:string,sections:Section[],official:bool
  const nets=wireSheet(design,geo,(ref,pins,leads)=>progress("",{kind:"part",ref,leads,
    pins:pins.map(({num,net,rotation,sheetAt})=>({num,net,rotation,sheetAt}))}));
  const outputs=spec&&layout?generate(dir,design,spec,layout,geo.footprints,progress):null;
+ const files=outputs?.files??[];
+ const sweep=channel?channelSimulation(channel.spec):null;
+ if(channel&&sweep&&layout){
+   progress(sweep.report.summary,{kind:"estimate",channel:sweep.report,sweep:sweep.sweep});
+   progress("按实际焊盘布线 · "+layout.board.layers+" 层",{kind:"layout",board:layout.board,place:layout.pcb.place,pads:geo.footprints});
+   connectChannels(channel,geo.footprints,progress);
+   const diagrams={...renderLayers(layout,geo.footprints),"waveforms.svg":sweep.svg,"waveforms.csv":sweep.csv,
+     "simulation.json":JSON.stringify(sweep.report,null,2)};
+   for(const [name,body] of Object.entries(diagrams)){writeFileSync(join(dir,name),body);files.push(name)}
+ }
  save();
  progress("写入嘉立创可编辑工程",{kind:"checking",parts:ids.length,nets:Object.keys(nets).length,wires:design.sch.wires.length});
  run("build",...args,"--plan");
@@ -193,19 +239,22 @@ function buildProject(design:Diagram,bom:string,sections:Section[],official:bool
  checkSectionFile(join(project,sheet),sections,design);
  const pcbFile=join(project,"pcb","PCB1.epcb2");
  progress("检查工程文件",{kind:"gate",key:"files"});
- let copper;
+ let copper,planes;
  if(layout){
-   progress("底层铺铜与网络回读");
+   progress("按实际铜层铺地与网络回读");
    normalize(pcbFile);
-   const script=fileURLToPath(new URL("../engineering/pour.js",import.meta.url));
-   const pour=JSON.parse(run("eda","run","--dir",project,"--pcb","--file",script,"--args",JSON.stringify(layout.board)));
-   if(!pour.ok||!pour.value?.id)throw Error("工程未能完成底层铺铜");
-   normalize(pcbFile,undefined,new Set(),legend(layout));
-   copper=readCopper(pcbFile,pour.value.id);
+   planes=fillLayers(project,layout.board);
+   const silk=channel?Object.fromEntries(Object.entries(layout.pcb.place).map(([ref,[x,y]])=>[ref,
+     {x:x+(ref[0]==="J"?-115:65),y:y-14,fontSize:28,strokeWidth:5,angle:0,origin:"LEFT_BOTTOM"}])):legend(layout);
+   normalize(pcbFile,undefined,new Set(),silk);
+   const physical=compareBoard(pcbFile,design,layout);
+   writeFileSync(join(dir,"native-pcb.json"),JSON.stringify(physical,null,2)+"\n");
+   files.push("native-pcb.json");
+   if(!channel)copper={...readCopper(pcbFile,planes[0].id),planes};
    progress("地铜回读完成",{kind:"gate",key:"copper"});
  }
  progress(official?"复验图面、网表与电气规则":"复核草稿网表");
- const drawing=official?checkDrawing(join(project,sheet),dir):null;
+ const drawing=official&&!channel?checkDrawing(join(project,sheet),dir):null;
  run("netlist","--dir",project,"--design",source,"--audit",audit);
  const result=json(report),check=json(audit).mechanical;
  // 无极性器件的方案没有 intent 报告，存在极性标记时必须检查。
@@ -223,25 +272,71 @@ function buildProject(design:Diagram,bom:string,sections:Section[],official:bool
    const drc=run("drc","--dir",project,"--routed","--design",source,"--json");
    writeFileSync(join(dir,"routed-drc.json"),drc);
    result.drc=JSON.parse(drc);
-   outputs!.files.push("routed-drc.json");
+   files.push("routed-drc.json");
  }
  const engineering=layout&&outputs&&copper?{...verify(dir,project,layout,outputs,result,run("padcheck","--dir",project,"--json")),copper}:null;
+ const channelBoard=channel&&layout&&sweep?{...verifyRouting(dir,project,layout,files,result,
+   run("padcheck","--dir",project,"--json"),design.sheetNames[0]),simulation:sweep.report,planes}:null;
  const info={policy,parts:design.parts.length,nets:Object.keys(nets).length,wires:design.sch.wires.length,modules,sections,
    ercErrors:result.erc.errors.length,ercWarnings:result.erc.warnings.length,layoutScore:result.lint.score,netMatch:check.ok,
    nativeVerified:!!native?.passed,readback,drawing,
-   engineering,
-   pending:engineering?[...(engineering.gerber?.verified?[]:["Gerber 与钻孔比对"]),"完整器件模型与实测波形","外壳实物试装","回流与可制造性复审"]:
+   engineering,channelBoard,
+   pending:channelBoard?[...(channelBoard.gerber.verified?[]:["Gerber 与钻孔比对"]),"物料与封装实物匹配","额定值及容差","负载和实测波形","可制造性复审"]:
+     engineering?[...(engineering.gerber?.verified?[]:["Gerber 与钻孔比对"]),"完整器件模型与实测波形","外壳实物试装","回流与可制造性复审"]:
      [...(modules?["器件选型与真实引脚核对","封装匹配"]:[]),"电路仿真","PCB 布局布线与连通性","PCB DRC","Gerber 与钻孔比对","外壳配合","实物测试"],
-   manufacturingReady:false,scope:engineering?"所有测点均在板上，底层已铺地。走线图隐藏铜面。坐标表按顶层封装原点生成，需复核贴装旋转。"+engineering.enclosure.scope:
+   manufacturingReady:false,scope:channelBoard?"独立通道共地，通用 0603 与 2.54 mm 排针封装，未绑定下单料号。"+channelBoard.simulation.note:
+     engineering?"所有测点均在板上，底层及内层已铺地。走线图隐藏铜面。坐标表按顶层封装原点生成，需复核贴装旋转。"+engineering.enclosure.scope:
      official?"已通过本机原理图检查。未生成 PCB 或制造文件，未做实物验证。":
      modules?"模块级原理图草稿。"+modules.notes.join("")+"尚未绑定封装，无 PCB 或制造文件。":
      "离线原理图草稿，芯片和接口为逻辑符号，未绑定完整封装。无 PCB 或制造文件。"};
  progress("整理工程包与检查记录",{kind:"gate",key:"board"});
  writeFileSync(join(dir,"summary.json"),JSON.stringify({info,nets},null,2)+"\n");
  writeFileSync(join(dir,"BOM.csv"),bom);
+ const reviewed=evidence(dir);
+ writeFileSync(join(dir,"checks.json"),JSON.stringify({policy,...reviewed},null,2)+"\n");
  const names=[entry,sheet,"sch/Schematic1/Schematic1.ecfg","sch/Schematic1/Schematic1.evar"].map(n=>"WishBoard-M4/"+n);
- if(outputs)names.push("WishBoard-M4/pcb/PCB1.epcb2",...outputs.files);
- writeFileSync(join(dir,"WishBoard-M4.zip"),archive(dir,[...names,"design.json","summary.json","BOM.csv",...(drawing?["drawing.txt"]:[]),
-   ...(native?["native.json","native.net","native.png",...(existsSync(join(dir,"native.pdf"))?["native.pdf"]:[])]:[])]));
+ if(layout)names.push("WishBoard-M4/pcb/PCB1.epcb2",...files);
+ const bundle=[...names,"design.json","summary.json","checks.json","BOM.csv",...(drawing?["drawing.txt"]:[]),
+   ...(native?["native.json","native.net","native.png",...(existsSync(join(dir,"native.pdf"))?["native.pdf"]:[])]:[])];
+ const archiveBytes=archive(dir,bundle);
+ const triggers=journal.recall(["pcb","export"],task).filter(r=>["copper","pinout","route","fabrication","netlist"].includes(r.check));
+ if(reviewed.passed.includes("fabrication")&&triggers.length){
+   progress("历史故障复查 · 对副本注入缺层、错线和钻孔错误");
+   const rejected=probeArchive(archiveBytes,layout!.board.layers);
+   writeFileSync(join(dir,"regression.json"),JSON.stringify({checks:triggers.map(t=>t.check),rejected},null,2));
+   writeFileSync(join(dir,"WishBoard-M4.zip"),archive(dir,[...bundle,"regression.json"]));
+ }else writeFileSync(join(dir,"WishBoard-M4.zip"),archiveBytes);
+ journal.retested(task,policy.digest,reviewed.passed);
  return {dir,project,info,nets};
+}
+
+export function probeArchive(bytes:Buffer,layers:number):string[]{
+ const script=fileURLToPath(new URL("../engineering/package_check.py",import.meta.url));
+ const result=spawnSync("python",["-B","-I","-X","utf8",script],{input:bytes,encoding:"utf8",timeout:45000,windowsHide:true});
+ if(result.status!==0)throw Error("工程光绘故障复查未完成，停止打包");
+ const test=JSON.parse(result.stdout);
+ if(!test.clean?.passed||test.rejected?.length!==(layers>2?7:5))throw Error("工程光绘故障漏检，停止打包");
+ return test.rejected;
+}
+
+export function fillLayers(project:string,board:{layers:number,width:number,height:number}){
+ const layers=copperIds(board.layers).slice(1);
+ const script=fileURLToPath(new URL("../engineering/pour.js",import.meta.url));
+ const result=JSON.parse(run("eda","run","--dir",project,"--pcb","--file",script,"--args",JSON.stringify(board),"--timeout","180000"));
+ const planes:{layer:number,id:string}[]=result.value?.pours;
+ if(!result.ok||!planes||planes.length!==layers.length)throw Error("工程未完成指定层铺铜");
+ const regions=new Map<string,number>(),filled=new Set<string>();
+ for(const row of readFileSync(join(project,"pcb","PCB1.epcb2"),"utf8").trim().split(/\r?\n/)){
+   const cut=row.indexOf("||"),h=JSON.parse(row.slice(0,cut));
+   if(!["POUR","POURED"].includes(h.type))continue;
+   const v=JSON.parse(row.slice(cut+2).replace(/\|$/,"")||"null");
+   if(h.type==="POUR"&&v.netName==="GND")regions.set(h.id,v.layerId);
+   if(h.type==="POURED"&&v.pourFill?.some((p:{fill:boolean,path:unknown[][]})=>p.fill&&p.path?.[0]?.length>=8))
+     filled.add(h.id);
+ }
+ for(const layer of layers){
+   const p=planes.find(t=>t.layer===layer);
+   if(!p||regions.get(p.id)!==layer||!filled.has(JSON.stringify(["POURED",p.id])))throw Error("工程未读到图层 "+layer+" 的有效地铜");
+ }
+ return planes;
 }

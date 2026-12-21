@@ -4,7 +4,7 @@ type Fact = { key: Key; value: number | string; evidence: string };
 // 仅做等长替换，匹配位置可直接回指原文。
 const forms = new Map(("兩两 雙双 單单 萬万 層层 塊块 錢钱 幣币 預预 總总 價价 計计 購购 個个 顆颗 測测 點点 " +
   "溫温 濕湿 傳传 減减 刪删 無无 開开 裝装 樣样 數数 徑径 絲丝 處处 額额 約约 過过 訂订 歐欧 " +
-  "貼贴 費费 運运 產产 檢检 監监 頭头 調调 設设 為为 號号 體体 機机 臺台 殼壳 螢荧 別别").split(" ").map(pair => [pair[0], pair[1]] as const));
+  "貼贴 費费 運运 產产 檢检 監监 頭头 調调 設设 為为 號号 體体 機机 臺台 殼壳 螢荧 別别 載载 濾滤 壓压 獨独").split(" ").map(pair => [pair[0], pair[1]] as const));
 const numberPattern = /(?<![0-9.])(?:[0-9]{1,3}(?:,[0-9]{3})+(?!\d)|[0-9]+(?:\.[0-9]+)?|[零〇一二两三四五六七八九十百千万]+|单|双)/g;
 const measures = /^(?:毫米|厘米|公分|mm|cm)/i;
 
@@ -115,7 +115,8 @@ export function extractQuantities(raw: string): { facts: Fact[]; issues: string[
     const operation = left.match(/(?:再|另|多)?(?:增加|添加|新增|加装|增设|加上|加|减少|减去|减掉|减|移除|去掉|删掉|删除)\s*$/)?.[0];
     const ordinal = left.match(/第\s*$/)?.[0];
     const pointPrefix = left.match(/(?:测点|传感器|SHT3[015](?:-DIS(?:-[A-Z0-9.]+)?)?)(?:数(?:量)?)?\s*(?:改[成为]|设置为|调整为|增加至|增加到|设为|设成|共|为|:)?\s*$/i)?.[0];
-    const point = right.match(/^\s*(?:个|颗|只|枚|路|片)?\s*(?:温湿度|湿度|温度)?(?:测点|监测点|检测点|采集点|传感器|感测器|探头|SHT3[015](?:-DIS(?:-[A-Z0-9.]+)?)?(?![0-9])|同型(?:号)?)/i);
+    const point = right.match(/^\s*(?:个|颗|只|枚|路|片)?\s*(?:板载|外接|独立)?\s*(?:温湿度|湿度|温度)?(?:测点|监测点|检测点|采集点|传感器|感测器|探头|SHT3[015](?:-DIS(?:-[A-Z0-9.]+)?)?(?![0-9])|同型(?:号)?)/i)
+      ??right.match(/^\s*(?:个通道|路|通道)(?=\s*(?:独立)?(?:RC|低通|分压|电阻分压|LED|干接点|按键|信号采集))/i);
     const short = right.match(/^\s*(?:颗|个)(?=[\s,。;、!?]|$)/);
     if (point || (pointPrefix && /^\s*(?:颗|个|[,。;!?]|$)/.test(right)) || ((operation || ordinal) && short)) {
       const suffix = point?.[0] ?? short?.[0] ?? "";

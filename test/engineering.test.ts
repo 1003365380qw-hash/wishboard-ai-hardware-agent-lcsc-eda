@@ -67,6 +67,10 @@ test("原理图和走线长度共同改变仿真，附加电容和断线能拦�
  assert.equal(s.csv.trim().split("\n").length,302);
  assert.ok(s.spice.includes("RSDA VCC SDA 4700"));
  assert.equal(simulate(design,layout,300).report.passed,false);
+ const loaded=simulate(design,layout,50).report;
+ assert.equal(loaded.timing.limitNs,300);
+ assert.ok(loaded.lines.every(l=>l.standard&&!l.meetsDevice));
+ assert.equal(loaded.passed,false);
  design.parts.find(p=>p.id==="R3")!.value="10k";
  assert.ok(simulate(design,layout).report.lines[0].riseNs>s.report.lines[0].riseNs*2);
  layout.pcb.tracks.pop();

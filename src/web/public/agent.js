@@ -30,7 +30,7 @@ export function nextStep(s) {
  if(s.blocked)return "还有冲突，请先确认锁定的要求"
  if(s.problem)return "选型未完成，请核对需求"
  if(s.draft)return s.reason||"核对需求后即可生成方案"
- if(s.run?.brief.plan)return s.drawing?"可以生成可编辑的模块原理图草稿":"请补充主要功能与接口"
+ if(s.run?.brief.plan)return s.drawing?.channel?"可生成分区原理图、支路仿真与 PCB":s.drawing?"可以生成可编辑的模块原理图草稿":"请补充主要功能与接口"
  const c=opt(s)
  if(!c)return s.result?"暂无匹配方案，请调整选型条件":"等待补充需求"
  if(s.result.engineeringBlocks[s.option])return s.result.engineeringBlocks[s.option]
@@ -56,7 +56,7 @@ export function drawingPrompt(s){
  const voltage=s.run.state.fields.voltageV||offer.suggested
  const detail=[s.draft?"确认 V"+(s.versions.length+1):"使用 V"+s.run.state.revision,
    voltage?(offer.suggested?"暂按 ":"输入 ")+voltage+" V":"",
-   offer.kind==="modules"?"可编辑模块草稿":"按选定器件绘制草稿","按功能分区"].filter(Boolean).join(" · ")
+   offer.channel?"接口板仿真与布线":offer.kind==="modules"?"可编辑模块草稿":"按选定器件绘制草稿","按功能分区"].filter(Boolean).join(" · ")
  return '<section class="draw-prompt" aria-label="生成原理图">'+
    '<strong>'+i("branch",17)+(flow?.failure?"原理图生成中断，是否重试？":"是否生成原理图？")+'</strong>'+
    '<p>'+h(detail)+'</p><div>'+button("refine","","继续完善","bare")+
@@ -156,7 +156,8 @@ export function modeDialog(s,menu) {
  return choose("agent","bolt","确认方案后自动选型，符合条件时调用嘉立创生成工程并复验。需要联网，不会下单。")+
    choose("chat","chat","整理需求、跟进修改与选型，工程由你手动生成。")+
    (next?"<h3>当前项目</h3><p>"+h(next)+"</p>":"")+
-   '<p class="muted">完整工程支持 STM32F030F4P6、SHT3x-DIS 和 Type-C 供电的双层空气温湿度板。</p>'+
+   '<p class="muted">支持温湿度采集、低通、分压、指示灯与触点接口板。按实际电路检查封装、层数与布线条件。</p>'+
    menu("engine","spark",s.model||"Codex 默认模型",(connectionText[connection]||"Codex")+" · 设置模型与思考深度")+
+   menu("lessons","history","经验与复验","查看本机历史问题、复验结果与下次检查项")+
    (lastJob?'<h3>上次任务 · '+lastJob.duration+' 秒</h3><ol class="trail">'+rows(lastJob.steps,false,lastJob.failed)+"</ol>":"")
 }

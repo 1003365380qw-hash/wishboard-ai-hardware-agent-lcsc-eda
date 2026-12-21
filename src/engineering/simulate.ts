@@ -1,5 +1,6 @@
 import type {Diagram} from "../schematic/design.ts";
 import {mm,type Layout} from "./layout.ts";
+import {riseLimit} from "../../skills/wishboard-hardware/scripts/limits.ts";
 
 const round=(x:number)=>Number(x.toFixed(5));
 const scales:Record<string,number>={"":1,k:1e3,n:1e-9,u:1e-6,p:1e-12};
@@ -32,6 +33,7 @@ export function simulate(design:Diagram,layout:Layout,extraPf=0,phase:"placed"|"
  const capF=caps.reduce((s,p)=>s+value(p.value,"F"),0);
  if(!capF||!caps.some(p=>p.id==="C6")||!sensors.length||sensors.some((p,i)=>p.pins[2]!==[ground,rail][i]))
     throw Error("仿真需要输出去耦和已核对的传感器地址脚");
+ const timing=riseLimit(sensors,100);
  const lines=["SDA","SCL"].map((net,i)=>{
    const ohm=pair("R"+(i+3),rail,net);
    if(phase==="routed"&&!nets[net])throw Error("仿真缺少总线铜线 "+net);
@@ -41,7 +43,8 @@ export function simulate(design:Diagram,layout:Layout,extraPf=0,phase:"placed"|"
    // TI SLVA689 的 I²C 30% 至 70% 上升时间，另算 +5% R 和 +30% C 的组合。
    const tauNs=ohm*pf/1000,riseNs=Math.log(7/3)*tauNs,worstNs=riseNs*1.05*1.3;
    return {net,ohm,mm:round(length),viaCount,pF:round(pf),tauNs:round(tauNs),
-     riseNs:round(riseNs),worstNs:round(worstNs),standard:worstNs<=1000,fast:worstNs<=300};
+     riseNs:round(riseNs),worstNs:round(worstNs),standard:worstNs<=1000,fast:worstNs<=300,
+     marginNs:round(timing.limitNs-worstNs),meetsDevice:worstNs<=timing.limitNs};
  });
  const baseA=.008,stepA=.040,responseUs=12,r=.45;
  // 负载上升后 12 µs 内按调节器尚未补偿的恒流差计算，之后用等效输出阻抗恢复。
@@ -61,10 +64,10 @@ export function simulate(design:Diagram,layout:Layout,extraPf=0,phase:"placed"|"
  const low=output(17,worstC);
  const assumptions={railV:supply,loadMa:[8,48],regulatorDelayUs:responseUs,outputOhm:r,capacitanceMinRatio:.6,
    inputPf:10,sensorPf:8,tracePfMm:.18,viaPf:.5,extraPf,ledVf:1.9,minimumTargetV:3.0,busTargetKHz:100};
- const report={model:"lumped-rc/v1",phase,assumptions,lines,outputCaps:caps.map(p=>p.id),capUf:round(capF*1e6),
+ const report={model:"lumped-rc/v2",phase,assumptions,timing,lines,outputCaps:caps.map(p=>p.id),capUf:round(capF*1e6),
    minV:round(output(17,capF)),worstV:round(low),ledMa:led,
-   passed:low>=assumptions.minimumTargetV&&lines.every(l=>l.standard),
-   scope:(phase==="placed"?"布线前估算，未计走线和过孔电容。":"")+"默认目标为 100 kHz。400 kHz 只作参考。等效 RC 和假设负载，未使用芯片宏模型，未验证固件、EMC 或温升。",
+   passed:low>=assumptions.minimumTargetV&&lines.every(l=>l.meetsDevice),
+   scope:(phase==="placed"?"布线前估算，未计走线和过孔电容。":"")+"目标 100 kHz，按 SHT3x-DIS 要求用 Fast-mode 的 300 ns 验收。等效 RC 和假设负载，未使用芯片宏模型，未验证固件、EMC 或温升。",
    reference:"https://www.ti.com/lit/an/slva689/slva689.pdf"};
  const csv="t_ns,SDA_V,SCL_V,t_us,VCC_V,VCC_derated_V\n"+wave.map(w=>w.join(",")).join("\n")+"\n";
  const spice=["* WishBoard I2C release, lumped RC only","V1 VCC 0 3.3",

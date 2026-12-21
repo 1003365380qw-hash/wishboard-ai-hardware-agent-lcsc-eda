@@ -33,7 +33,7 @@ export function blockers(run:Run) {
   if(![1,2].includes(Number(f.points))) errors.push("请选择一或两个测点。三颗 SHT3x-DIS 不能共用同一条直连总线。");
   if(f.bus && !/^I[2²]C1?$/i.test(String(f.bus))) errors.push("本版引脚方案只支持 I2C1。");
   if(f.voltageV!==5 || !/^Type-C$/i.test(String(f.power))) errors.push("已核对的供电方案为 Type-C 5 V 输入，暂不支持其他电源。");
-  if(f.layers!==2) errors.push("目前仅支持双层板。");
+  if(!Number.isSafeInteger(f.layers)||Number(f.layers)<2||Number(f.layers)>32||Number(f.layers)%2) errors.push("请明确双层板或 4 至 32 层的偶数铜层叠层。");
   if(!f.outputs || String(f.outputs).split("、").some(o=>!["串口","UART","灯光提示","无需输出"].includes(o)))
     errors.push("本版可选串口、灯光提示或无需输出，未计入屏幕和无线模块。");
   if(!Number.isSafeInteger(f.batch) || Number(f.batch)<1 || !Number.isFinite(f.budgetCny) || Number(f.budgetCny)<=0)

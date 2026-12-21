@@ -1,3 +1,4 @@
+import {channelSpec} from "../engineering/channels.ts";
 import {existsSync,lstatSync,mkdirSync,mkdtempSync,readFileSync,readdirSync,writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {analyze,emptyState,validValue} from "./analyze.ts";
@@ -137,7 +138,7 @@ export function drawingOffer(d:Dialog){
   const delegated=/(?:你|您|自行|自己|幫我|帮我).{0,8}(?:決定|决定|選|选|安排|看著|看着)/.test(b.text);
   const suggested=b.fields.voltageV||b.locks.includes("voltageV")?undefined:
     b.proposedInputV??(delegated?proposedInput(b.advice?.summary??""):undefined);
-  return {kind:p?"modules":"board",suggested,
+  return {kind:p?"modules":"board",suggested,...(p&&d.run&&channelSpec(d.run)?{channel:true}:{}),
     ready:!d.draft||requested||!p||!!suggested||!!b.advice?.schematicReady||!b.questions.length};
 }
 export function requestSheet(d:Dialog,text:string) {

@@ -4,6 +4,9 @@ import {basename,join} from "node:path";
 import type {Run} from "../wish/store.ts";
 import {checkSections,checkSectionFile} from "../schematic/sections.ts";
 import {policy} from "../../skills/wishboard-hardware/scripts/protocol.ts";
+import {evidence} from "../../skills/wishboard-hardware/scripts/evidence.ts";
+import {digestOf,journal,noteFailure,type Check} from "../../skills/wishboard-hardware/scripts/experience.ts";
+import {channelSpec} from "../engineering/channels.ts";
 
 // A drawing belongs to one confirmed module design. Follow-up questions leave
 // that identity intact. Drafts and other revisions never inherit a drawing.
@@ -26,33 +29,68 @@ export function saveSheet(key:string,dir:string,frames:unknown[]) {
 }
 
 export function loadSheet(run:Run,suggested?:number){
-  const path=index(sheetKey(run,suggested));
+  const key=sheetKey(run,suggested),path=index(key);
+  // A restore is a different operation from generating a new board. Only a
+  // successful readback of this exact revision can clear its recovery issues.
+  const task=digestOf(["restore",key]);
+  let check:Check="fabrication";
+  function invalid(reason:string):never{throw Error(reason)}
   try{
     if(!directory("runs")||!directory(root)||!file(path))return;
     const {name,digest,archive}=JSON.parse(readFileSync(path,"utf8"));
-    if(typeof name!=="string"||!/^design-[A-Za-z0-9]{6}$/.test(name))return;
+    if(typeof name!=="string"||!/^design-[A-Za-z0-9]{6}$/.test(name))invalid("恢复索引异常");
     const dir=join(root,name);
-    if(!directory(dir)||!["frames.json","summary.json","design.json","WishBoard-M4.zip"].every(f=>file(join(dir,f))))return;
-    const bytes=readFileSync(join(dir,"frames.json"));
-    if(createHash("sha256").update(bytes).digest("hex")!==digest)return;
-    const [plan,...parts]=JSON.parse(bytes.toString("utf8"));
+    if(!directory(dir)||!["frames.json","summary.json","design.json","WishBoard-M4.zip"].every(f=>file(join(dir,f))))invalid("恢复工程缺少文件");
     const {info}=JSON.parse(readFileSync(join(dir,"summary.json"),"utf8"));
-    if(plan?.kind!=="plan"||!plan.modules||info?.modules?.revision!==run.state.revision||
-       !info.netMatch||info.ercErrors!==0||parts.length!==info.parts||plan.parts.length!==parts.length)return;
+    // Superseded formats require regeneration and are not new failures.
+    if(info.policy?.digest!==policy.digest)return;
+    const bytes=readFileSync(join(dir,"frames.json"));
+    if(createHash("sha256").update(bytes).digest("hex")!==digest)invalid("恢复图纸帧校验失败");
+    if(archiveDigest(dir)!==archive)invalid("恢复工程包校验失败");
+    check="netlist";
+    const [plan,...rest]=JSON.parse(bytes.toString("utf8"));
+    const parts=rest.filter((r:{kind:string})=>r.kind==="part"),frames=rest.filter((r:{kind:string})=>r.kind!=="part");
+    const channel=!!info.channelBoard;
+    if(plan?.kind!=="plan"||(!channel&&(!plan.modules||info?.modules?.revision!==run.state.revision))||
+       !info.netMatch||info.ercErrors!==0||parts.length!==info.parts||plan.parts.length!==parts.length)invalid("恢复图纸网表或元件数量不符");
     // Only local geometry goes into the renderer. No saved HTML, URLs or file paths.
     const xy=(v:unknown)=>Array.isArray(v)&&v.length===2&&v.every(Number.isFinite);
-    if(!plan.parts.every((p:{at:number[]})=>xy(p.at.slice(0,2))))return;
-    // Leave legacy archives in place. A drawing without native zones needs a fresh export.
-    if(!Array.isArray(plan.sections)||JSON.stringify(plan.sections)!==JSON.stringify(info.sections))return;
-    if(info.policy?.digest!==policy.digest||archiveDigest(dir)!==archive)return;
+    check="sections";
+    if(!plan.parts.every((p:{at:number[]})=>xy(p.at.slice(0,2))))invalid("恢复图纸元件位置无效");
+    if(!Array.isArray(plan.sections)||JSON.stringify(plan.sections)!==JSON.stringify(info.sections))invalid("恢复图纸分区不一致");
     checkSections(plan.sections,plan.parts);
-    const sheet=join(dir,"WishBoard-M4","sch","Schematic1","P1.esch2");
-    if(!file(sheet))return;
+    const sheet=join(dir,"WishBoard-M4","sch","Schematic1",channel?"01_CHANNELS.esch2":"P1.esch2");
+    if(!file(sheet))invalid("恢复图纸缺失");
     checkSectionFile(sheet,info.sections,JSON.parse(readFileSync(join(dir,"design.json"),"utf8")));
     for(const item of parts){
-      if(item.kind!=="part"||!item.pins.every((pin:{sheetAt:unknown})=>xy(pin.sheetAt)))return;
-      for(const wire of item.leads)if(wire.points.length!==2||!wire.points.every(xy))return;
+      if(item.kind!=="part"||!item.pins.every((pin:{sheetAt:unknown})=>xy(pin.sheetAt)))invalid("恢复图纸引脚位置无效");
+      for(const wire of item.leads)if(wire.points.length!==2||!wire.points.every(xy))invalid("恢复图纸引线无效");
     }
-    return {dir,info,plan,parts};
-  }catch{return;} // A missing or incomplete preview must never prevent opening the conversation.
+    const passed:Check[]=["fabrication","netlist","sections"];
+    if(channel){
+      check="constraints";
+      if(!plan.channel||JSON.stringify(plan.channel)!==JSON.stringify(channelSpec(run)))invalid("恢复支路参数不符");
+      check="fabrication";
+      const report=evidence(dir);
+      if(report.level!=="board-review")invalid("恢复工程证据不全");
+      const [estimate,layout,...tracks]=frames;
+      const d=JSON.parse(readFileSync(join(dir,"design.json"),"utf8"));
+      check="simulation";
+      if(estimate?.kind!=="estimate"||!estimate.sweep?.length||!estimate.sweep.every(xy)||
+         JSON.stringify(estimate.channel)!==JSON.stringify(info.channelBoard.simulation))invalid("恢复仿真记录不符");
+      check="route";
+      if(layout?.kind!=="layout"||
+         JSON.stringify(layout.place)!==JSON.stringify(d.pcb.place)||JSON.stringify(layout.board)!==JSON.stringify(d.board)||
+         !layout.pads.every((f:{ref:string,pads:{at:number[],width:number,height:number}[]})=>Object.hasOwn(layout.place,f.ref)&&
+           f.pads.every(p=>xy(p.at)&&Number.isFinite(p.width)&&Number.isFinite(p.height)))||
+         tracks.some((t:{kind:string})=>t.kind!=="track")||JSON.stringify(tracks.map((t:{track:unknown})=>t.track))!==JSON.stringify(d.pcb.tracks))invalid("恢复板框或走线不符");
+      passed.push("constraints",...report.passed);
+      for(const key of ["files","copper","netlist","board"])frames.push({kind:"gate",key});
+    }else if(frames.length)invalid("恢复图纸含未知绘制步骤");
+    try{journal.retested(task,policy.digest,passed)}catch{console.warn("恢复通过，本机复验结果未能写入。")}
+    return {dir,info,plan,parts,frames};
+  }catch(error){
+    noteFailure("export",Object.assign(Error(error instanceof Error?error.message:"恢复失败"),{check}),task,policy.digest);
+    return; // A rejected preview must not prevent opening the conversation.
+  }
 }

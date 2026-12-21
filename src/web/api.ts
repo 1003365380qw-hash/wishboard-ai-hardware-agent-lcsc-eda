@@ -1,3 +1,5 @@
+import {digestOf,journal,noteFailure} from "../../skills/wishboard-hardware/scripts/experience.ts";
+import {policy as hardwarePolicy} from "../../skills/wishboard-hardware/scripts/protocol.ts";
 import {existsSync, lstatSync, readdirSync} from "node:fs";
 import {join} from "node:path";
 import {Worker} from "node:worker_threads";
@@ -133,9 +135,19 @@ export async function answer(input:Input,notify?:Progress){
   const blocked=lockedEdit(prior,text,unlock);
   if(blocked)return {saved:false,run:blocked};
   const active={...prior,locks:prior.locks.filter(k=>!unlock.includes(k))};
-  const {extraction,...metrics}=await discuss(text,active,{model:input.model,effort:input.effort} as AgentOptions,history,notify);
-  notify?.("正在保存对话");
-  return saveAnswer(d,prior,text,unlock,extraction,metrics);
+  const task=digestOf([active.fields,active.locks,text,history]);
+  try{
+    const {extraction,...metrics}=await discuss(text,active,{model:input.model,effort:input.effort} as AgentOptions,history,notify);
+    notify?.("正在保存对话");
+    const answer=saveAnswer(d,prior,text,unlock,extraction,metrics);
+    const mismatch=answer.run?.brief.questions.find(q=>q.includes("解析结果不一致"));
+    if(mismatch)noteFailure("intake",mismatch,task,hardwarePolicy.digest);
+    else if(answer.run?.brief.status==="ready_for_review")journal.retested(task,hardwarePolicy.digest,["response","connection","quantity"]);
+    return answer;
+  }catch(error){
+    noteFailure("intake",error,task,hardwarePolicy.digest);
+    throw error;
+  }
 }
 export function approve(input:Input) {
   return confirmDesign(required(input.project,"项目名"),input.anchor);
@@ -177,9 +189,11 @@ export async function parts(input:Input) {
   const project=demo?"":required(input.project,"项目名");
   const run=demo?example(demo,version):input.anchor!==undefined?selected(input,project,revision(version)):projectRun(project,version);
   const baseline=!demo&&input.anchor!==undefined&&version&&version>1?dialog(project,version-1).lastDesign:undefined;
+  const task=digestOf([run.state.fields,run.state.locks,strategy,sparePct,strict,source]);
   const {dir,report}=await runParts(run,{strategy,sparePct,strict},{
     demo,live:source==="public",agent:source==="lcsc",review,quote,baseline,
-  });
+  }).catch(error=>{noteFailure("parts",error,task,hardwarePolicy.digest);throw error});
+  if(report.options.length)journal.retested(task,hardwarePolicy.digest,["parts","connection"]);
   return {dir,report,bills:report.options.map(bill),spec:{fields:run.state.fields,locks:run.state.locks}};
 }
 

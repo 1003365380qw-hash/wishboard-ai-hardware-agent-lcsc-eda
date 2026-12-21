@@ -25,10 +25,17 @@ const pins=(nets:string[])=>Object.fromEntries(nets.map((n,j)=>[String(j+1),n]))
 
 export function moduleDesign(run:Run,suggested?:number) {
   const {plan,fields:f}=run.brief;
+  if(/(?:不需要|无需|不用|無需|不要|无|無)\s*(?:主控|MCU|单片机|單片機)/i.test([run.brief.text,f.function,f.features,f.mcu].join(" ")))
+    throw Error("工程禁止添加主控。请核对无源支路、阻容值、通道数、接口与板框，当前条件不能套用控制板。");
   if(!plan||plan.needsPurpose)throw Error("请先确定产品用途");
   const keys=new Map(plan.modules.map(m=>[m.key,m.label]));
   // Older projects used one generic probe/signal key even for two different sensors.
   const text=[f.function,f.features,f.outputs].filter(Boolean).join("。");
+  // Preserve the role of the input. Hall sensors can sense doors, position or speed.
+  if(keys.has("hall"))keys.set("hall",/回零|归零|歸零|原[点點]/.test(text)?"霍尔回零检测":
+    /[转轉]速|测速|測速/.test(text)?"霍尔转速采集":/门|門|开合|開合/.test(text)?"开合检测":"霍尔位置检测");
+  const stop=keys.has("button")&&/急停|[紧緊]急停止/.test(text);
+  if(stop)keys.set("button","急停请求输入");
   if(/溶[解]?氧/.test(text)&&!/(?:取消|不要|去掉|不再|无需|無需|移除|不[测測]).{0,8}溶[解]?氧/.test(text)&&!keys.has("oxygen"))
     keys.set("oxygen","溶氧调理接口");
   if(/(?:定[时時]|[时時]段|[鬧闹][钟鐘])/.test(text)&&!keys.has("clock")&&!keys.has("timer"))keys.set("clock","定时接口");
@@ -85,6 +92,7 @@ export function moduleDesign(run:Run,suggested?:number) {
     input?(suggested?"暂按建议输入 ":"输入 ")+input+" V。":"输入电压待定。",
     "VIO 为逻辑电源，电压及电平转换待核对。",...(hasLoad?["VACT 为独立负载电源，额定电压、启动电流和保护待选型。"]:[]),
     ...(signals.has("O2_ADC")?["溶氧探头经调理后接入模拟采集口，量程及校准待核对。"]:[]),
+    ...(stop?["按键仅为逻辑请求。独立停机回路、断电与故障响应均未设计或验证。"]:[]),
     ...(signals.has("SDA")?["共享 I²C 接口的电压、地址和上拉阻值待校核。"]:[])];
   return {design,bom,notes,sections};
 }

@@ -2,12 +2,18 @@ import type {Diagram} from "../schematic/design.ts";
 import type {Fields,Field} from "../wish/types.ts";
 
 export type Point=[number,number];
-type Track={net:string,layer:1|2,width:number,points:Point[]};
+type Track={net:string,layer:number,width:number,points:Point[]};
 type Via={net:string,at:Point,drill:number,diameter:number};
 export type BoardSpec={fields:Fields,locks:Field[]};
 export type Footprint={ref:string,pads:{num:string,net:string,at:Point,width:number,height:number,layer?:number,boardAt?:Point}[]};
 export const mm=0.0254;
 const round=(n:number)=>Number(n.toFixed(4));
+
+// IDs are editor identifiers. They do not establish physical stack order or impedance.
+export function copperIds(count:number) {
+ if(!Number.isInteger(count)||count<2||count>32||count%2)throw Error("铜层数须为 2 至 32 的偶数");
+ return [1,2,...Array.from({length:count-2},(_,i)=>i+15)];
+}
 
 // 仅对有完整封装定义的板型下铜，结构锁从服务端已保存的版本读取。
 export function placement(design:Diagram,spec:BoardSpec){
@@ -15,14 +21,16 @@ export function placement(design:Diagram,spec:BoardSpec){
  const size=String(f.boardMm).match(/^(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)$/i);
  const w=Number(size?.[1]),h=Number(size?.[2]);
  const get=(id:string)=>design.parts.find(p=>p.id===id);
- if(!size||w<56||w>95||h<34||h>65||f.layers!==2||f.holes!==0)
-   throw Error("工程范围为 56–95 × 34–65 mm 双层矩形板、无安装孔，请确认板框和孔数。");
+ if(!size||w<56||w>95||h<34||h>65||f.holes!==0)
+   throw Error("该采集电路的范围为 56–95 × 34–65 mm 矩形板、无安装孔，请确认板框和孔数。");
+ const layers=Number(f.layers);
+ copperIds(layers);
  if(get("U3")?.lcsc!=="C32908"||get("J1")?.lcsc!=="C7507408"||get("U4")?.lcsc!=="C82942"||
     !["C77361","C80862","C90161"].includes(get("U1")?.lcsc??"")||f.points!==(get("U2")?2:1))
    throw Error("工程范围为 STM32F030F4P6、SHT3x-DIS 和 TYPE-C 6PIN DT，请选择匹配方案。");
  if(f.connector||f.indicator||f.traces||spec.locks.some(k=>["connector","indicator","traces"].includes(k)))
    throw Error("工程存在指定接口、指示灯或走线位置。需先导入原板坐标，保留约束并暂停生成。");
- const board={width:round(w/mm),height:round(h/mm),layers:2};
+ const board={width:round(w/mm),height:round(h/mm),layers};
  // 以 USB 插入口的底边为基准。MCU 的 VDD、VDDA 位于同一列。
  const right=round(board.width-260),first=get("U2")?right-455:right;
  const plan:Record<string,[number,number,number]>={
@@ -68,7 +76,7 @@ export function route(layout:Layout,footprints:Footprint[],emit?:(event:CopperSt
    emit?.({kind:"via",via});
    return at;
  };
- const line=(net:string,layer:1|2,width:number,...nodes:(Point|string)[])=>{
+ const line=(net:string,layer:number,width:number,...nodes:(Point|string)[])=>{
    const points:Point[]=[];
    for(const node of nodes){
      const pad=typeof node==="string"?padMap.get(node):{point:node,net};
@@ -131,20 +139,21 @@ export function route(layout:Layout,footprints:Footprint[],emit?:(event:CopperSt
    top("RX","U3.9",[1109.57,475],[1420,164.57],"J2.2");
    line(g,2,20,[1520,400],"J2.3");
  }
- // SDA 在顶层、SCL 在底层。末端支路跟随板宽，传感器露铜焊盘与 7、8 脚接地。
+ // SCL changes layer only between plated through vias. Keep Inner1 available as return copper.
+ const clockLayer=layout.board.layers>2?16:2;
  top(v,[760,645],[760,825],[760,895],[760,1190],[810,1240]);
  top(v,[760,825],"R4.1");top(v,[760,895],"R3.1");
  top("SDA","U3.18",[956.02,895],[956.02,911],[982.02,937]);
  top("SDA","R3.2",[956.02,895]);
  top("SCL","U3.17",via("SCL",981.61,899));
  top("SCL","R4.2",via("SCL",925,825));
- line("SCL",2,8,[925,825],[925,842.39],[981.61,899]);
+ line("SCL",clockLayer,8,[925,825],[925,842.39],[981.61,899]);
  let sda=982.02,scl=981.61,rail=810,ret=680;
  for(const n of place.U2?[1,2]:[1]){
    const x=place["U"+n][0],u="U"+n+".",c="C"+(n+2)+".";
    const a=x-29.53,k=x+29.53;
    top("SDA",[sda,937],[a,937],u+"1");
-   line("SCL",2,8,[scl,899],[k,899],via("SCL",k,976));
+   line("SCL",clockLayer,8,[scl,899],[k,899],via("SCL",k,976));
    top("SCL",[k,976],u+"4");
    top(v,[rail,1240],[x+60,1240],c+"1",[x+60,1137.715],u+"5");
    top(g,c+"2",via(g,x+170,1155));

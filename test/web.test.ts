@@ -358,7 +358,11 @@ test("本机未安装 Codex 时，外部查询失败不保存需求或替换成�
   await json("/api/wish",{...request,revision:1},409);
   assert.match((await json("/api/wish",request,400)).error,/Codex/);
   assert.match((await json("/api/parts",{demo:"dual",source:"lcsc"},400)).error,/Codex|立创/);
-  assert.deepEqual(readdirSync("."),[]);
+  assert.deepEqual(readdirSync("."),["runs"]);
+  assert.deepEqual(readdirSync("runs"),["agent"]);
+  const journal=readFileSync(join("runs","agent","incidents.jsonl"),"utf8");
+  assert.match(journal,/"check":"connection"/);
+  assert.doesNotMatch(journal,/首批|未保存|missing-codex/);
 });
 
 test("示例可查看历史或整套复制，副本按版本重算且不覆盖原项目",async t=>{

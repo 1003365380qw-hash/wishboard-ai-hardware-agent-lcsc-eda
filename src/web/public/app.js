@@ -139,6 +139,7 @@ async function activate(run,sheet) {
    if(sheet){
      const f=makeFlow("modules")
      f.plan=sheet.plan;f.parts=sheet.parts
+     for(const frame of sheet.frames||[])f.push({frame})
      f.settle(sheet.result)
      f.start=null
      s.moduleFlow=f
@@ -427,7 +428,7 @@ function exportsDialog() {
  const links=[["report.html","完整选型报告"],["review.csv","采购复核表"],["comparison.csv","全部方案对比"],["changes.csv","改版价差"],["quote-used.json","本次核价数据"],["quote-template.json","空白报价模板"],["selection.json","全部选型数据"]]
  show("导出文件",(s.run?menu("requirements","file","当前版本需求单","requirements.json"):"")+
    (flowAt(s)?.result?'<a class="menu-item" href="'+h(flowAt(s).result.url)+'" download>'+i("export",19)+'<span>下载当前工程包<small>嘉立创可编辑工程和检查记录</small></span></a>':"")+
-   (s.drawing?.kind==="modules"&&!s.readOnly&&!s.blocked?menu("drawSheet","branch","生成原理图草稿",s.draft?"同时确认当前需求并建立方案版本":"按当前方案的功能模块绘制"):"")+
+   (s.drawing?.kind==="modules"&&!s.readOnly&&!s.blocked?menu("drawSheet","branch",s.drawing.channel?"生成接口板工程":"生成原理图草稿",s.draft?"同时确认当前需求并建立方案版本":"按当前方案的功能模块绘制"):"")+
    (s.result?menu("bill","list","当前方案 BOM","方案 "+(s.option+1)+" · CSV")+
     menu("schematic","board","生成完整工程","嘉立创原理图、双层布线、仿真波形和外壳 STL · 需要联网","engineering")+
     menu("schematic","file","生成嘉立创原理图","使用系统库和桌面客户端复验 · 需要联网","official")+
@@ -558,6 +559,27 @@ const actions={
  },
  files:()=>native("files"),
  mode:()=>show("AI 工作站",modeDialog(s,menu)),
+ lessons:async()=>{
+   try{
+     const log=await api("experience")
+     if(!modal.open)return
+     const stat=(num,label)=>'<div><strong>'+h(num)+'</strong><small>'+h(label)+'</small></div>'
+     const rows=log.categories.map(r=>{
+       const date=new Date(r.last).toLocaleString("zh-CN",{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"})
+       const events=r.timeline.map(e=>'<tr><td>'+h(new Date(e.at).toLocaleString("zh-CN",{hour12:false}))+'</td>'+
+        '<td>'+h(e.stage)+'</td><td><code>'+h(e.task)+'</code></td><td><code>'+h(e.issue)+'</code></td><td><code>'+h(e.rule)+'</code></td>'+
+        '<td>'+(e.event==="failed"?"发现问题":"复验通过")+'</td></tr>').join("")
+       return '<details class="lesson-log"><summary class="lesson"><div><b>'+h(r.label)+'</b><small>'+h(date)+'</small></div>'+
+        '<p>'+h(r.action)+'</p><div><b class="'+(r.open?"open":"done")+'">'+(r.open?h(r.open)+" 项待验":"已复验")+'</b>'+
+        '<small>'+h(r.failures)+' 次记录 '+i("down",12)+'</small></div></summary>'+
+        '<div class="lesson-events"><table><thead><tr><th>本机时间</th><th>阶段</th><th>任务</th><th>问题</th><th>规则</th><th>事件</th></tr></thead><tbody>'+events+'</tbody></table></div></details>'
+     }).join("")
+     show("经验与复验",'<div class="lesson-head"><span>工程规则 v'+h(log.version)+'</span>本机记录 · 跨模型共用</div>'+
+       '<div class="lesson-counts">'+stat(log.failed,"历史错误次数")+stat(log.categories.length,"检查类别")+stat(log.retested,"复验记录")+stat(log.open,"待验问题")+'</div>'+
+       (rows||'<p>暂无历史错误。新工程仍会执行基础检查。</p>')+
+       '<p class="muted">点击类别可查看最近 50 条记录。任务、问题和规则显示匿名摘要。同一问题复发会重新标为待验，只有同一任务通过对应检查才关闭。</p>',true)
+   }catch(error){reportError(error)}
+ },
  switchMode:value=>{
   s.mode=value
   localStorage.setItem("wb.mode",value)
@@ -591,7 +613,7 @@ const actions={
    <h3>从一句想法开始</h3><p>用自己的话描述产品，按 Enter 发送，Shift + Enter 换行。点击输入框下方的模型名可以选择模型与思考深度。项目保存在本机，发送后将由 Codex 结合近期对话分析。</p>
    <h3>查看元件和报价</h3><p>使用滚轮缩放电路板，拖动画布平移。点击元件可查看型号、封装和规格书。在“选型设置”中切换偏好和备料比例，或通过“更新报价”查询商城、读取复核表。</p>
    <h3>生成可编辑工程</h3><p>从项目库打开「刺绣工坊丝线柜」或「文物运输箱」，点「导出 → 生成完整工程」。完成后可在画布查看顶底层、外壳、仿真和原理图。</p>
-   <h3>工作范围</h3><p>当前完整工程适用于 STM32F030F4P6、SHT3x-DIS、Type-C 5 V 的无安装孔双层空气温湿度板。其他品类可绘制可编辑的模块草稿，需核对真实引脚与封装，暂不能制板。估算不含 PCB、贴片和运费。默认用本地价格快照。</p>
+   <h3>工作范围</h3><p>支持指定器件的空气温湿度采集板及独立低通、分压、红光 LED、干接点接口板。可配置 2 至 32 个偶数铜层，具体工艺需另行确认。未覆盖的电路只生成模块草稿。估算不含 PCB、贴片和运费。默认用本地价格快照。</p>
    <p class="muted">Ctrl + N 新建，Ctrl + O 打开项目库，Ctrl + , 选择模型。需求在 runs/wishes，报价在 runs/parts，工程包在 runs/schematics。桌面版可从顶栏打开项目文件夹。</p>`),
  tab:key=>{modal.close();changeTab(key)},spec:()=>changeTab("spec"),cost:()=>changeTab("cost"),
  compare,choose:value=>{
@@ -661,7 +683,7 @@ async function produce(value) {
  try{
   const out=await buildWithProgress(request,flow.push)
   previous?.dispose()
-  step(out.info.engineering?"工程包已保存到项目文件夹":"原理图与检查结果已保存")
+  step(out.info.engineering||out.info.channelBoard?"工程包已保存到项目文件夹":"原理图与检查结果已保存")
   flow.settle(out)
   if(modules)renderChat()
  }catch(e){
@@ -675,6 +697,9 @@ async function produce(value) {
   throw e
  }
 }
+document.addEventListener("change",e=>{
+ if(e.target.id==="inner-layer"&&flowAt(s)?.layout)actions.layer(e.target.value)
+})
 document.addEventListener("click",e=>{
  const el=e.target.closest("[data-act]")
  if(!el||el.disabled)return

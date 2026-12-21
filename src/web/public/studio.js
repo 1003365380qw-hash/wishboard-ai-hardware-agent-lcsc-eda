@@ -53,6 +53,7 @@ export function sequence(kind,refresh){
   if(!frame)return
   switch(frame.kind){
    case "plan": f.plan=frame;schedule("schematic");break
+   case "lessons": f.lessons=frame.prior;break
    case "part":
     f.parts.push(frame)
     if(f.parts.length===1)schedule("schematic",true)
@@ -91,7 +92,7 @@ export function sequence(kind,refresh){
  f.settle=(result,error)=>{
    clearTimeout(next);queue.length=0
    f.live=false;f.ended=time();f.result=result;f.failure=error||""
-   f.status=error?"生成中断":result.info.engineering?"工程已生成":result.info.nativeVerified?"原理图已生成":"离线草稿已生成"
+   f.status=error?"生成中断":result.info.engineering||result.info.channelBoard?"工程已生成":result.info.nativeVerified?"原理图已生成":"离线草稿已生成"
    for(const [k,v] of Object.entries({schematic:f.plan,sim:f.estimate,pcb:f.layout,shell:f.shell,check:result||f.checking}))if(v)f.seen.add(k)
    const drawing=result&&!result.info.engineering&&!result.info.nativeVerified&&f.plan
    f.stage=error?[...f.seen].at(-1):drawing?"schematic":"check"
@@ -105,7 +106,7 @@ export function sequence(kind,refresh){
 
 export function stageBar(flow,product=false){
  const active=product?"product":viewOf(flow),short=flow&&flow.kind!=="engineering"
- const order=stages.filter(([key])=>!short||["concept","schematic","check"].includes(key))
+ const order=stages.filter(([key])=>flow?.plan?.channel?key!=="shell":!short||["concept","schematic","check"].includes(key))
  order.push(["product","3D 成品"])
  return '<nav class="process-rail" aria-label="工程阶段">'+order.map(([key,label],j)=>{
    const current=key===active,enabled=key==="product"?!flow?.live:key==="concept"||flow?.seen.has(key)
@@ -114,7 +115,7 @@ export function stageBar(flow,product=false){
  }).join("")+"</nav>"
 }
 function verification(f){
- const stats=f.result?.info.engineering
+ const stats=f.result?.info.engineering??f.result?.info.channelBoard
  const items=[["files","工程写入"],["copper","底层铺铜"],["netlist","网表与引脚"],["board","原生 DRC"],["archive","工程打包"]]
  const next=items.find(([k])=>!f.gates.has(k))?.[0]
  return '<div class="gates"><strong>工程复验</strong>'+items.map(([k,label])=>{
@@ -139,12 +140,16 @@ function player(f){
    content=plots(after?f.simulation:f.estimate)
    if(both)options=setting("simulation","before","布线前",!after)+setting("simulation","after","布线后",!!after)
    key="等效 RC";detail=after?"已计走线与过孔电容":"未计走线与过孔电容";source=link(final?.wave,"波形图")
+   if(f.estimate.channel){key="独立支路 · 标称计算";detail="未计板级寄生与实测偏差"}
  }else if(k==="pcb"||k==="check"){
    content=pcb(f)
-   options=["双层","顶层","底层"].map((label,j)=>setting("layer",j,label,f.layer===j)).join("")
-   key=f.layer===1?"L1 · 顶层":f.layer===2?"L2 · 底层":"L1 + L2"
+   const n=f.layout.board.layers||2
+   options=["全部","顶层","底层"].map((label,j)=>setting("layer",j,label,f.layer===j)).join("")
+   if(n>2)options+='<select id="inner-layer" aria-label="选择内层" style="background:transparent;color:inherit;border:0;padding:6px">'+
+    '<option value="0">内层</option>'+Array.from({length:n-2},(_,i)=>'<option style="color:#16435d" value="'+(15+i)+'" '+(f.layer===15+i?"selected":"")+'>L'+(i+2)+' · 内层 '+(i+1)+'</option>').join("")+'</select>'
+   key=f.layer===1?"L1 · 顶层":f.layer===2?"L"+n+" · 底层":f.layer?"L"+(f.layer-13)+" · 内层 "+(f.layer-14):n+" 层 · 全部走线"
    detail="顶视 · 隐藏铺铜"
-   source=f.layer?link(f.layer===1?final?.top:final?.bottom,"原图"):""
+   source=f.layer?link(f.layer===1?final?.top:f.layer===2?final?.bottom:final?.inners?.[f.layer-15],"原图"):""
  }else if(k==="shell"){
    const url=final?.assembly||"data:image/svg+xml;charset=utf-8,"+encodeURIComponent(f.shell.assembly)
    content='<img class="artifact" src="'+h(url)+'" alt="样壳装配分解图">'
@@ -164,11 +169,16 @@ function player(f){
 }
 const metric=(title,num,unit="",klass="")=>`<div class="measure ${klass}"><small>${h(title)}</small><strong>${h(num)}<span>${h(unit)}</span></strong></div>`
 function inspector(f){
- const k=viewOf(f),result=f.result,info=result?.info,eng=info?.engineering
+ const k=viewOf(f),result=f.result,info=result?.info,eng=info?.engineering??info?.channelBoard
  const sim=(f.after?f.simulation:f.estimate)?.report
  let body=""
- if(k==="sim"&&sim)body=sim.lines.map(l=>metric(l.net+" 最慢上升",l.worstNs.toFixed(1),"ns")).join("")+metric("估算最低电压",sim.worstV.toFixed(3),"V")+
-  metric("100 kHz 目标",sim.passed?"满足":"待复核","",sim.passed?"pass":"warn")
+ if(k==="sim"&&f.estimate?.channel){
+   const {spec,limits}=f.estimate.channel
+   body=metric("独立支路",spec.count,"路")+metric("外接电压",spec.v,"V")+metric("电阻",spec.r,"Ω")+
+     (limits.cutoffHz?metric("截止频率",limits.cutoffHz,"Hz"):limits.outputV?metric("高阻输出",limits.outputV,"V"):
+       limits.totalMA?metric("全亮电流",limits.totalMA,"mA"):metric("升至 70%",limits.riseTo70Ms,"ms"))
+ }else if(k==="sim"&&sim)body=sim.lines.map(l=>metric(l.net+" 最慢上升",l.worstNs.toFixed(1),"ns")).join("")+metric("估算最低电压",sim.worstV.toFixed(3),"V")+
+  metric(sim.timing?"上限 "+sim.timing.limitNs+" ns":"100 kHz 目标",sim.passed?"满足":"待复核","",sim.passed?"pass":"warn")
  else if(k==="shell"){
   const m=f.shell.metrics
   body=metric("外形尺寸",m.sizeMm.join(" × "),"mm")+metric("壁厚",m.wallMm,"mm")+metric("预留间隙",m.gapMm,"mm")
@@ -247,7 +257,7 @@ export function animate(f){
 }
 
 export function report(f){
- const {info,url,pdf,png,top,bottom,assembly,wave}=f.result,e=info.engineering
+ const {info,url,pdf,png,top,bottom,assembly,wave}=f.result,e=info.engineering,c=info.channelBoard,b=e??c
  const row=(title,text,warn=false)=>`<div class="audit-row"><dt>${h(title)}</dt><dd class="${warn?"warn":""}">${h(text)}</dd></div>`
  return `<div class="audit">
  <h3>原理图</h3><dl>
@@ -267,6 +277,9 @@ export function report(f){
  <h3>仿真与装配</h3><dl>${row("最慢上升",e.simulation.lines.map(l=>l.net+" "+l.worstNs.toFixed(1)+" ns").join(" · "))}
  ${row("最低电压",e.simulation.worstV.toFixed(3)+" V 估算")}${row("样壳",e.enclosure.sizeMm.join(" × ")+" mm · 底座和上盖网格已闭合")}</dl>
  ${link(wave,"等效波形")+link(assembly,"装配图")}<p>${h(e.simulation.scope)}</p>`:""}
+ ${c?`<h3>支路与布线</h3><dl>${row("标称计算",c.simulation.summary)}${row("布线复验",c.traces+" 段 · "+c.vias+" 个过孔 · "+c.rats+" 条飞线")}${row("原生 DRC",c.nativeDrc?"通过":"待验")}${row("光绘与钻孔",c.gerber?.verified?"已核对":"待验",!c.gerber?.verified)}</dl>${link(wave,"支路曲线")+link(top,"顶层")+link(bottom,"底层")}`:""}
+ ${b?`<h3>铜层 · ${h(b.layers)} 层</h3><dl>${row("地铜回读",(b.planes??b.copper?.planes??[]).length+" 层")}</dl>${(f.result.inners||[]).map((url,i)=>link(url,"内层 "+(i+1))).join("")}`:""}
+ ${f.lessons?.length?`<h3>历史问题复查</h3><dl>${f.lessons.map(r=>row("历史 "+r.failures+" 次",r.action)).join("")}</dl>`:""}
  <h3>仍需确认</h3><p>${h(info.pending.join("、"))}</p><p>${h(info.scope)}</p>
  <div class="end">${download(url)}</div><p>完整解压后，保留目录结构并打开 WishBoard-M4.eprj3。</p></div>`
 }

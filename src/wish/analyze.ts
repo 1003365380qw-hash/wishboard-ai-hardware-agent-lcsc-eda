@@ -11,7 +11,7 @@ export function emptyState(project:string):State {
 export function validValue(key:Field, value:unknown) {
   if (numbers.has(key)) return typeof value==="number" && Number.isFinite(value)
     && value <= Number.MAX_SAFE_INTEGER && (value>0 || (key==="holes" && value===0))
-    && (key==="rhErrorPct" ? value<=100 : key==="budgetCny" || key==="voltageV" || Number.isSafeInteger(value));
+    && (key==="rhErrorPct" ? value<=100 : key==="budgetCny" || key==="productBudgetCny" || key==="voltageV" || Number.isSafeInteger(value));
   if (typeof value!=="string" || !value.trim() || value.length>2000) return false;
   if (key==="boardMm") return /^\d+(?:\.\d+)?x\d+(?:\.\d+)?$/.test(value) &&
     value.split("x").every(n=>Number(n)>0 && Number.isFinite(Number(n)));
@@ -46,7 +46,7 @@ function questionsFor(f:Fields) {
   if (!f.layers) questions.push("能用双层板吗？可回复“双层板”。");
   else if (Number(f.layers)<2||Number(f.layers)>32||Number(f.layers)%2) questions.push("嘉立创原生铜层配置支持 2 至 32 的偶数层，请确认叠层。");
   if (!f.batch) questions.push("首批计划采购多少块板？例如首批 100 片。");
-  if (!f.budgetCny) questions.push("单板元器件预算上限是多少元？不含制板和贴装。");
+  if (!f.budgetCny) questions.push(f.productBudgetCny?"已记录整机成本目标。单独核算电路板器件时，最多可分配多少元？":"单板元器件预算上限是多少元？不含制板和贴装。");
   if (isShtDis(f.sensor) && Number(f.points)>1 && !f.bus)
     questions.push("这些 "+f.sensor+" 是否共用一条 I²C 总线？例如共用 I2C1。");
   return questions;
@@ -60,12 +60,53 @@ function addressesFor(f:Fields) {
   }))});
 }
 
+const scopeUnclear=(raw:string)=>/(?:成本|预算|[费費]用|价格|单价)[^,、。;]{0,18}(?:,\s*(?:[费費]用|成本|预算)?(?:[范範][围圍]|口径))?(?:待[确確]认|未明[确確]|尚未[确確]认|未定|待[澄釐]清)/.test(simplify(raw));
+// Older notes may combine cost and unrelated requirements in a single item.
+// Remove only a self-contained, provisional cost clause.
+function clearPendingCost(notes:string){
+  return notes.split("、").map(item=>{
+    if(!scopeUnclear(item))return item;
+    return item.replace(/(^|[，,；;])\s*(?:成本|[预預]算|[费費]用|[价價]格|[单單][价價])[^，,；;]{0,18}?(?:[，,]\s*(?:[费費]用|成本|[预預]算)?(?:[范範][围圍]|口[径徑]))?(?:待[确確][认認]|未明[确確]|尚未[确確][认認]|未定|待[澄釐]清)(?=[，,；;。]|$)/g,"")
+      .replace(/^[，,；;。]\s*/,"").trim();
+  }).filter(Boolean).join("、");
+}
+
+// The model may resolve ambiguous price language from the conversation. It
+// cannot supply a number, change an explicit unit or reinterpret an order.
+function clarifyMoney(text:string,local:Extraction,model:Extraction){
+  const s=simplify(text);
+  if(/批量|首批|下单|[订訂]购|采购|先做|打样|生产|试产|量产|数量|整批|总价|总额|单板|每板|器件|BOM|PCB|块\s*\S{0,3}板|(?:做|買|买|订|訂|要)\s*\d+\s*块/i.test(s))return;
+  const prices=model.facts.filter(a=>a.key==="budgetCny"||a.key==="productBudgetCny");
+  if(prices.length!==1||model.facts.some(f=>f.key==="batch"))return;
+  const price=prices[0];
+  const candidates=local.facts.filter(f=>(f.key==="batch"||f.key==="budgetCny")&&
+    f.value===price.value&&price.evidence.includes(f.evidence)&&/(?:块钱?|元|人民币|CNY|RMB)$/i.test(simplify(f.evidence)));
+  if(candidates.length!==1||local.facts.some(f=>f.key==="productBudgetCny"))return;
+  const amount=candidates[0];
+  if(amount.key===price.key)return;
+  amount.key=price.key;
+  amount.evidence=price.evidence;
+}
+
 function collect(text:string, prior:State, model?:Extraction) {
   const local=extractLocal(text,prior);
   if(!model?.advice) local.facts.push(...extraFacts(text,prior,local.facts));
   else {
     // 型号、数量、锁定及电气条件继续复核，语义和本轮设计决策交给模型。
-    local.facts=local.facts.filter(f=>!["product","function","features"].includes(f.key));
+    local.facts=local.facts.filter(f=>{
+      if(["product","function","features"].includes(f.key))return false;
+      // Listing the battery in an all-in price doesn't replace a known supply.
+      if(f.key==="power"&&prior.fields.power&&f.value==="电池"&&
+         /(?:含|包括|算上|全包).{0,12}电池/.test(simplify(f.evidence))&&
+         !model.facts.some(m=>m.key==="power"))return false;
+      return true;
+    });
+    clarifyMoney(text,local,model);
+    // An open cost-scope question is not a commitment to a PCB-only budget.
+    if(!/(?:单板|每板|板上元件|器件预算|BOM)/i.test(simplify(text))&&
+       [...model.issues,...(model.advice.questions??[])].some(q=>scopeUnclear(q)||/整机.*(?:单板|元件)|单板.*整机/.test(simplify(q)))&&
+       !model.facts.some(f=>f.key==="budgetCny"))
+      local.facts=local.facts.filter(f=>f.key!=="budgetCny");
     if(!prior.revision&&!model.facts.some(f=>f.key==="product")){
       local.facts.push(...extraFacts(text,prior,local.facts).filter(f=>f.key==="product"));
     }
@@ -86,6 +127,10 @@ function collect(text:string, prior:State, model?:Extraction) {
       if (f.key==="lock") {
         if(!isField(f.value)) throw Error("锁定目标无效");
       } else if (numbers.has(f.key) || f.key==="boardMm") {
+        // A verified all-in price cannot simultaneously prove a board count or a BOM limit.
+        if((f.key==="batch"||f.key==="budgetCny")&&!existing.length&&
+           local.facts.some(a=>a.key==="productBudgetCny"&&a.value===f.value&&
+             (a.evidence.includes(f.evidence)||f.evidence.includes(a.evidence))))continue;
         // 数量由原文重新计算，模型不能单独指定价格、数量或单位。
         if(!existing.some(a=>a.value===f.value) && !(
             f.key==="points" && local.facts.some(a=>a.key==="delta" && prior.fields.points!=null &&
@@ -181,7 +226,7 @@ export function analyze(prior:State, text:string, model?:Extraction, unlock:Fiel
     const values=[...new Set(list.map(f=>f.value))];
     const first=list[0];
     let value=first.value;
-    if (key==="outputs" || key==="excludeOutputs" || key==="features" || key==="mounting" ||
+    if (key==="outputs" || key==="excludeOutputs" || key==="features" || key==="controls" || key==="mounting" ||
         key==="excludeParts" || key==="requireParts") {
       const append=key==="features" || key==="excludeOutputs" || key==="excludeParts" ||
         (key==="requireParts" && !/改用|改成|换成|改为/.test(simplified)) ||
@@ -205,6 +250,22 @@ export function analyze(prior:State, text:string, model?:Extraction, unlock:Fiel
       evidence:list.length===1 ? first.evidence : text};
   }
 
+  if(inputs.has("productBudgetCny")){
+    // Older conversations could store a provisional amount as the board budget.
+    // Only retire that guess if the original scope was explicitly unresolved.
+    const oldNotes=String(prior.fields.features??"");
+    const oldPrice=simplify(prior.sources.budgetCny?.evidence??"");
+    const provisional=oldNotes.split("、").some(item=>scopeUnclear(item)&&item.includes(String(prior.fields.budgetCny)));
+    if(provisional&&scopeUnclear(oldNotes)&&!inputs.has("budgetCny")&&prior.fields.budgetCny!==undefined&&
+       !locks.has("budgetCny")&&!/单板|每板|器件|BOM/i.test(oldPrice)){
+      delete fields.budgetCny;delete sources.budgetCny;
+    }
+    if(!locks.has("features")&&scopeUnclear(oldNotes)&&fields.features){
+      const rest=clearPendingCost(String(fields.features));
+      if(rest)fields.features=rest;
+      else {delete fields.features;delete sources.features;}
+    }
+  }
   function locked(key:Field) {
     const old=prior.fields[key];
     conflicts.add(labels[key]+"已锁定"+(old!==undefined?"为 "+old:"")+"，不能按本次要求改动。");
@@ -255,8 +316,9 @@ export function analyze(prior:State, text:string, model?:Extraction, unlock:Fiel
   const changes=changed.map(key=>({key,before:prior.fields[key]??null,after:fields[key]??null}));
   const blocked=conflicts.size>0;
   const boardQuestions=questionsFor(fields);
-  const interfaceDraft=model?.advice?.schematicReady&&boardQuestions.length&&
-    model.advice.blocks.some(k=>!["mcu","power","usb","battery"].includes(k));
+  const interfaceDraft=model?.advice&&boardQuestions.length&&
+    (model.advice.questions?.length||model.advice.schematicReady&&
+      model.advice.blocks.some(k=>!["mcu","power","usb","battery"].includes(k)));
   const plan=scopeIssue(fields,text)||interfaceDraft?concept(fields,model?.advice):undefined;
   const initialChoice=!!(plan?.needsPurpose&&!fields.function&&!model?.advice);
   const clarification=initialChoice&&plan?[plan.todo[0]]:[...issues,...(plan?.todo??[])];

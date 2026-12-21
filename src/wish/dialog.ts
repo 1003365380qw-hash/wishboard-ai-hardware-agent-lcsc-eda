@@ -6,6 +6,7 @@ import {directory,readRevision,writeRun,publish,RevisionConflict,type Run} from 
 import {isField,keys,type Extraction,type Field,type State} from "./types.ts";
 import type {Turn} from "./codex.ts";
 import {isReadOnly} from "../../skills/wishboard-hardware/scripts/protocol.ts";
+import {visibleQuestions} from "./brief.ts";
 
 type Message=Turn&{version?:number};
 type Mark={version:number,title:string,at:number};
@@ -127,7 +128,9 @@ export function review(d:Dialog) {
   return "";
 }
 export function viewDialog(d:Dialog) {
-  return {run:d.run,anchor:d.anchor,chat:d.chat,versions:d.versions,draft:d.draft,reason:review(d),drawing:drawingOffer(d)};
+  const chat=d.chat.map(t=>({...t,questions:visibleQuestions(t.questions)}));
+  const run=d.run&&{...d.run,brief:{...d.run.brief,questions:visibleQuestions(d.run.brief.questions)}};
+  return {run,anchor:d.anchor,chat,versions:d.versions,draft:d.draft,reason:review(d),drawing:drawingOffer(d)};
 }
 export function drawingOffer(d:Dialog){
   const b=d.run?.brief,p=b?.plan;

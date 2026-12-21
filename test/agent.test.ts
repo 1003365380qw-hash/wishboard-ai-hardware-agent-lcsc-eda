@@ -102,6 +102,51 @@ test("一次回答五项，跨行引用经模型协议、解码、存档与外�
   }
 });
 
+test("多轮口语由模型判断成本范围，原文复核数量和单位，保留明确单板预算、锁定项及电源",()=>{
+  const prior={...emptyState("提示器"),revision:1,fields:{function:"接收蓝牙信号亮灯",power:"锂电池",budgetCny:16,points:1}};
+  const advice={...note("revise").advice,question:"",blocks:["led","wireless","button"],schematicReady:true};
+  const check=(text:string,n:number,evidence=text)=>analyze(prior,text,{
+    facts:[{key:"productBudgetCny",value:n,evidence}],issues:[],advice
+  });
+  for(const s of ["50塊，什麼都算進去","一台 50 元，配件都得算进去","50塊包括電池和外殼"]){
+    const {state,brief}=check(s,50);
+    assert.equal(state.fields.batch,undefined,s);
+    assert.equal(state.fields.productBudgetCny,50,s);
+    assert.equal(state.fields.budgetCny,16,s);
+    assert.equal(state.fields.power,"锂电池",s);
+    assert.equal(brief.status,"ready_for_review",s);
+  }
+  for(const s of ["先做50块","首批50块板","50块电路板","50美元全包","单板预算50元","整批50元","50分钟","50个测点"]){
+    const {state,brief}=check(s,50);
+    assert.equal(state.fields.productBudgetCny,undefined,s);
+    assert.ok(brief.questions.some(q=>q.includes("解析结果不一致")),s);
+  }
+  const wrong=check("60块都算进去",50);
+  assert.equal(wrong.state.fields.productBudgetCny,undefined);
+  assert.equal(wrong.brief.status,"needs_input");
+  const locked=analyze({...prior,fields:{...prior.fields,productBudgetCny:40},locks:["productBudgetCny"]},
+    "更改整機成本為50元",{advice,issues:[],facts:[]});
+  assert.equal(locked.brief.status,"blocked");
+  assert.equal(locked.state.fields.productBudgetCny,40);
+  const controls=analyze(prior,"藍牙、按鍵，另外再加一個測點",{facts:[
+    {key:"controls",value:"藍牙",evidence:"藍牙"},{key:"controls",value:"按鍵",evidence:"按鍵"}
+  ],issues:[],advice});
+  assert.equal(controls.state.fields.controls,"藍牙、按鍵");
+  assert.equal(controls.state.fields.points,2);
+});
+
+test("模型正在澄清时仅展示当前需要的决定，未确认的预算不提前计入板价",()=>{
+  const text="做温湿度监测，成本在50块以内";
+  const questions=["50元是单板预算还是整机成本？","监测点放在哪里？"];
+  const result=analyze(emptyState("监测"),text,{issues:[],
+    facts:[{key:"function",value:"温湿度监测",evidence:"温湿度监测"}],
+    advice:{...note("design").advice,blocks:["env","mcu"],questions,question:questions[0]}});
+  assert.deepEqual(result.brief.questions,questions);
+  assert.equal(result.state.fields.budgetCny,undefined);
+  assert.equal(result.state.fields.batch,undefined);
+  assert.equal(result.brief.status,"needs_input");
+});
+
 test("多行仅对原文引用开放，拒绝拼接、改字、越权使用旧话和控制字符",()=>{
   const prior=emptyState("quote");
   const history=[{user:"旧电源\n旧接口",questions:[],reply:"建议蓝牙"}];

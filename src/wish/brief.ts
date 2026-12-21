@@ -1,9 +1,26 @@
 import { stripVTControlCharacters } from "node:util";
 import { keys, labels, type Brief, type Field } from "./types.ts";
 import {isReadOnly} from "../../skills/wishboard-hardware/scripts/protocol.ts";
+import {simplify} from "./local.ts";
+
+// Show one numbered question per choice. Older messages often also described
+// that same choice as "not yet decided". Never remove an independent constraint.
+export function visibleQuestions(items:string[]){
+  const unique=[...new Set(items)];
+  const prompts=unique.filter(s=>/[?？]/.test(s)).map(s=>simplify(s).replace(/\s/g,""));
+  if(!prompts.length)return unique;
+  return unique.filter(item=>{
+    if(/[?？]/.test(item))return true;
+    const text=simplify(item).replace(/\s/g,"");
+    const subject=text.match(/^([^,。;]{4,32}?)(?:尚未|仍未|还未|待确认|未明确|未确定|没有确定)/)?.[1];
+    if(!subject||/冲突|不一致|已锁定|超限|不支持|不得|禁止|不能|安全/.test(text))return true;
+    const topic=subject.replace(/的?(?:具[体體])?(?:[实實]现方式|[实實]现方案|方式)$/,"");
+    return topic.length<4||!prompts.some(q=>q.includes(topic));
+  });
+}
 
 const units: Partial<Record<Field, string>> = {
-  points: "个", voltageV: "V", layers: "层", holes: "个", batch: "块", budgetCny: "元/板",
+  points: "个", voltageV: "V", layers: "层", holes: "个", batch: "块", budgetCny: "元/板", productBudgetCny: "元/台",
   rhErrorPct: "%RH", minFlashKB: "KB",
 };
 

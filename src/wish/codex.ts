@@ -7,6 +7,7 @@ import { isField, numbers, type Extraction, type Fact, type State } from "./type
 import {policy,requestFor,schema,schemaURL,sourceQuote,validQuote,validateReply,type Intent,type Turn} from "../../skills/wishboard-hardware/scripts/protocol.ts";
 export type {Turn} from "../../skills/wishboard-hardware/scripts/protocol.ts";
 import {blockLabels} from "./ideas.ts";
+import {visibleQuestions} from "./brief.ts";
 
 const allowed = schema.properties.facts.items.properties.key.enum;
 export type AgentOptions={model?:string,effort?:string};
@@ -44,7 +45,9 @@ export function agentArgs(options:AgentOptions) {
 }
 
 export function intakeRequest(text:string, prior:State, history:Turn[]=[]) {
-  return requestFor({existing:prior.fields,locks:prior.locks,history,request:text});
+  // Numbered replies must refer to the same list the user saw in chat.
+  const turns=history.map(t=>({...t,questions:visibleQuestions(t.questions)}));
+  return requestFor({existing:prior.fields,locks:prior.locks,history:turns,request:text});
 }
 export function modelPrompt(text:string, prior:State, history:Turn[]=[]) {
   const {instructions,input}=intakeRequest(text,prior,history);

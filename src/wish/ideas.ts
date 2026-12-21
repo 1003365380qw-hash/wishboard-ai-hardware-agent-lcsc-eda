@@ -212,7 +212,7 @@ export function extraFacts(text:string,prior:State,local:Fact[]):Fact[] {
  return facts;
 }
 export function outsideScope(f:Fields,text="") {
- const request=positive([f.product,f.function,f.features,text].filter(Boolean).join("。"));
+ const request=positive([f.product,f.function,f.controls,f.features,text].filter(Boolean).join("。"));
  const different=find(positive(String(f.product??"")));
  return !!(different || extra.test(request) || extension(request) || /水杯|鱼缸|水族|杯盖|土壤|盆栽|花盆|水下|水温|仓储记录|保温杯/.test(request));
 }

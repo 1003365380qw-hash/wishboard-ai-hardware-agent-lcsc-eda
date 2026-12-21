@@ -95,14 +95,13 @@ export function validateReply(input:Input,raw:unknown) {
   for(const f of facts){
     requireTrue(line(f.value,240),"模型给出的需求值过长或格式无效");
     if(f.key==="lock")requireTrue(field(f.value),"模型返回了未知锁定字段");
-    if(["points","delta","voltageV","holes","layers","batch","budgetCny","rhErrorPct","minFlashKB"].includes(f.key))
+    if(["points","voltageV","holes","layers","batch","budgetCny","productBudgetCny","rhErrorPct","minFlashKB"].includes(f.key))
       requireTrue(/^-?\d+(?:\.\d+)?$/.test(f.value)&&Number.isFinite(Number(f.value)),"模型数值格式错误，字段 "+f.key);
     if(f.key==="boardMm")requireTrue(/^\d+(?:\.\d+)?x\d+(?:\.\d+)?$/.test(f.value)&&f.value.split("x").every(n=>Number(n)>0),"板框尺寸格式错误");
     changed.add(f.key);
   }
-  requireTrue(!(changed.has("delta")&&changed.has("points"))&&facts.filter(f=>f.key==="delta").length<=1,"测点数量变更重复");
   requireTrue(a.blocks.length<=12&&new Set(a.blocks).size===a.blocks.length,"功能模块重复或超限");
-  requireTrue(a.questions.length<=(input.history.length?1:5)&&a.questions.every(q=>line(q,220)),"追问过多，请合并关键问题");
+  requireTrue(a.questions.length<=(input.history.length?3:5)&&a.questions.every(q=>line(q,220)),"追问过多，请合并关键问题");
   const sources=[input.request,...input.history.map(t=>t.user),...(input.history.at(-1)?.decisions??[])];
   requireTrue(a.decisions.length<=12,"设计决定数量超限");
   const decisions=a.decisions.map(d=>sourceQuote(d,sources,300));
@@ -121,8 +120,7 @@ if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
     if(process.argv[2]==="request")console.log(JSON.stringify(requestFor(input)));
     else if(process.argv[2]==="verify"){
       const response=validateReply(input,data.response);
-      const locked=response.facts.filter(f=>input.locks.includes(f.key==="delta"?"points":f.key)&&
-        (f.key==="delta"||String(input.existing[f.key])!==f.value));
+      const locked=response.facts.filter(f=>input.locks.includes(f.key)&&String(input.existing[f.key])!==f.value);
       requireTrue(!locked.length,"涉及已锁定字段，保留原设计并交由宿主核对");
       console.log(JSON.stringify({policy,check:"intake-only",response}));
     }else throw Error("请选择 request 或 verify");

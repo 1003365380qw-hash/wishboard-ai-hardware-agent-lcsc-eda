@@ -142,7 +142,8 @@ export async function answer(input:Input,notify?:Progress){
     const answer=saveAnswer(d,prior,text,unlock,extraction,metrics);
     const mismatch=answer.run?.brief.questions.find(q=>q.includes("解析结果不一致"));
     if(mismatch)noteFailure("intake",mismatch,task,hardwarePolicy.digest);
-    else if(answer.run?.brief.status==="ready_for_review")journal.retested(task,hardwarePolicy.digest,["response","connection","quantity"]);
+    if(answer.saved)journal.retested(task,hardwarePolicy.digest,answer.run?.brief.status==="ready_for_review"&&!mismatch?
+      ["response","connection","quantity"]:["response","connection"]);
     return answer;
   }catch(error){
     noteFailure("intake",error,task,hardwarePolicy.digest);

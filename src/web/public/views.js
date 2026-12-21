@@ -2,12 +2,12 @@ import {icon as i} from "./icons.js"
 import {boardSvg} from "./board.js"
 import {conceptSvg} from "./concept.js"
 
-export const labels={product:"应用场景",function:"核心功能",mcu:"主控",sensor:"传感器",points:"测点数量",bus:"传感器总线",outputs:"数据输出",excludeOutputs:"排除的输出",features:"附加要求",power:"供电方式",voltageV:"输入电压",boardMm:"板框尺寸",layers:"PCB 层数",holes:"安装孔",mounting:"孔位与安装",batch:"首批数量",budgetCny:"单板预算",enclosure:"外壳",connector:"接口位置",indicator:"指示灯位置",traces:"指定走线",rhErrorPct:"湿度误差上限",minFlashKB:"最低 Flash",requireParts:"指定料号",excludeParts:"排除的料件"}
+export const labels={product:"应用场景",function:"核心功能",mcu:"主控",sensor:"传感器",points:"测点数量",bus:"传感器总线",outputs:"数据输出",excludeOutputs:"排除的输出",features:"附加要求",power:"供电方式",voltageV:"输入电压",boardMm:"板框尺寸",layers:"PCB 层数",holes:"安装孔",mounting:"孔位与安装",batch:"首批数量",budgetCny:"单板器件预算",productBudgetCny:"单台整机成本上限",controls:"控制方式",enclosure:"外壳",connector:"接口位置",indicator:"指示灯位置",traces:"指定走线",rhErrorPct:"湿度误差上限",minFlashKB:"最低 Flash",requireParts:"指定料号",excludeParts:"排除的料件"}
 export const strategies={cost:"成本优先",accuracy:"精度优先",memory:"存储优先"}
 export const sources={snapshot:"本地快照",lcsc:"商城授权查询",public:"公开商品页",review:"采购复核表",quote:"导入报价"}
 export const demos={atelier:"刺绣工坊丝线柜",archive:"文物运输箱",dual:"干燥盒温湿度监测板",single:"单测点温湿度采集板",auto:"温湿度传感器选型"}
 export const tabs=[["preview","cube","方案预览"],["spec","file","需求清单"],["bom","list","物料清单"],["cost","bars","成本分析"]]
-const units={points:" 个",voltageV:" V",boardMm:" mm",layers:" 层",holes:" 个",batch:" 块",budgetCny:" 元 / 板",rhErrorPct:" %RH",minFlashKB:" KB"}
+const units={points:" 个",voltageV:" V",boardMm:" mm",layers:" 层",holes:" 个",batch:" 块",budgetCny:" 元 / 板",productBudgetCny:" 元 / 台",rhErrorPct:" %RH",minFlashKB:" KB"}
 export const h=x=>String(x??"").replace(/[&<>"']/g,t=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[t]))
 export const qty=n=>n==null?"—":n.toLocaleString("zh-CN")
 export const fmt=(k,v)=>v==null?"沿用原设计":h(k==="boardMm"?String(v).replace("x"," × "):v)+(units[k]||"")
@@ -119,7 +119,7 @@ function suggestions(f){
 export function spec(s) {
  if(!s.run)return ""
  const {state:{fields,locks,sources:origins},brief:b}=s.run
- const groups=[["使用场景",["product","function","points","outputs","excludeOutputs","features"]],["器件与电源",["sensor","mcu","bus","power","voltageV","rhErrorPct","minFlashKB","requireParts","excludeParts"]],["结构与约束",["boardMm","layers","holes","mounting","enclosure","connector","indicator","traces"]],["批量与预算",["batch","budgetCny"]]]
+ const groups=[["使用场景",["product","function","controls","points","outputs","excludeOutputs","features"]],["器件与电源",["sensor","mcu","bus","power","voltageV","rhErrorPct","minFlashKB","requireParts","excludeParts"]],["结构与约束",["boardMm","layers","holes","mounting","enclosure","connector","indicator","traces"]],["批量与预算",["batch","budgetCny","productBudgetCny"]]]
  const sections=groups.map(([title,keys])=>{
   const rows=keys.filter(k=>fields[k]!=null||locks.includes(k)).map(k=>`<tr><td>${labels[k]}</td><td><strong>${fmt(k,fields[k])}</strong> ${locks.includes(k)?i("lock",13):""}</td><td title="${h(origins[k]?.evidence)}">${h(origins[k]?.evidence)||"保留原约束"}</td></tr>`).join("")
   return rows?`<h3>${title}</h3><table class="fields"><tbody>${rows}</tbody></table>`:""

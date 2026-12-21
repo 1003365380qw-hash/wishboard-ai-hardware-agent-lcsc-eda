@@ -126,7 +126,8 @@ test("模型结果需有真实原文证据；不采信伪造的价格或解锁�
   for(const fact of [{key:"unlock",value:"power",evidence:"花盆"},
     {key:"lock",value:"__proto__",evidence:"花盆"},{key:"sensor",value:"SHT31",evidence:"不存在"}])
     assert.throws(()=>decodeModel({facts:[fact],issues:[]},text));
-  assert.deepEqual(schema.properties.facts.items.properties.key.enum,[...keys,"delta","lock"]);
+  assert.deepEqual(schema.properties.facts.items.properties.key.enum,[...keys,"lock"]);
+  assert.equal(schema.properties.facts.items.properties.key.enum.includes("delta"),false);
 });
 
 test("Codex 必须输出完整一轮，技术错误不能降级伪装为模型实测",()=>{

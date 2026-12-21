@@ -29,6 +29,21 @@ test("区分采购批量、单板预算和结构件尺寸", () => {
     [["boardMm","60x35"],["layers",2],["holes",2]]);
 });
 
+test("口语里的块钱按每台、每板与采购批量分别核对，不能混算",()=>{
+  for(const s of ["50塊包含所有成本","50块全包","五十元含全部費用","整機成本不超過50元","每台成品￥50","50块包括外壳和组装",
+    "全部算在50块里","50塊是含全部的","成本50塊是包含所有成本"])
+    assert.deepEqual(parsed(s),[["productBudgetCny",50]],s);
+  assert.deepEqual(parsed("首批50塊板，整機全包80.5塊，單板器件預算20元"),
+    [["batch",50],["productBudgetCny",80.5],["budgetCny",20]]);
+  assert.deepEqual(parsed("再加一個測點，整機預算上限120元"),[["delta",1],["productBudgetCny",120]]);
+  assert.deepEqual(parsed("首批50块，单板预算50块，50块全包"),[["batch",50],["budgetCny",50],["productBudgetCny",50]]);
+  for(const s of ["整機約50元","50美元全包","整批50元全包","整机不少于50元","每台30到50元","整机预算-1元"]){
+    const {facts,issues}=extractQuantities(s);
+    assert.deepEqual(facts,[],s);
+    assert.ok(issues.length,s);
+  }
+});
+
 test("繁体、全角和混合单位均保留完整原文证据", () => {
   const raw = "雙層單片機，６cm × 35毫米，２個 M3 安裝孔，Type-C 5 V，兩顆 SHT31-DIS，首批五十塊，預算不超過￥４９．５。";
   assert.deepEqual(parsed(raw), [

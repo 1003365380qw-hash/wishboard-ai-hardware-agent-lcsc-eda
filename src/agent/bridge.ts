@@ -37,7 +37,8 @@ export function handle(mode:string,packet:Packet){
   const {fields,changes,locks,advice,questions,conflicts}=brief;
   const mismatch=questions.find(q=>q.includes("解析结果不一致"));
   if(mismatch)noteFailure("intake",mismatch,task,policy.digest);
-  else if(brief.status==="ready_for_review")journal.retested(task,policy.digest,["response","quantity"]);
+  if(brief.status!=="blocked")journal.retested(task,policy.digest,brief.status==="ready_for_review"&&!mismatch?
+    ["response","quantity"]:["response"]);
   const readOnly=isReadOnly(advice?.intent);
   const status=readOnly?"read_only":brief.status;
   const result={id,policy,status,fields,locks,changes,questions,conflicts,advice};

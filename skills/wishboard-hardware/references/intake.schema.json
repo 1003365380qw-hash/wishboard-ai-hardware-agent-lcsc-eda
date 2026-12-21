@@ -51,6 +51,8 @@
               "mounting",
               "batch",
               "budgetCny",
+              "productBudgetCny",
+              "controls",
               "enclosure",
               "connector",
               "indicator",
@@ -59,7 +61,6 @@
               "minFlashKB",
               "requireParts",
               "excludeParts",
-              "delta",
               "lock"
             ]
           },

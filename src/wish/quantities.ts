@@ -1,10 +1,10 @@
-type Key = "boardMm" | "layers" | "budgetCny" | "batch" | "holes" | "points" | "delta" | "voltageV";
+type Key = "boardMm" | "layers" | "budgetCny" | "productBudgetCny" | "batch" | "holes" | "points" | "delta" | "voltageV";
 type Fact = { key: Key; value: number | string; evidence: string };
 
 // 仅做等长替换，匹配位置可直接回指原文。
 const forms = new Map(("兩两 雙双 單单 萬万 層层 塊块 錢钱 幣币 預预 總总 價价 計计 購购 個个 顆颗 測测 點点 " +
   "溫温 濕湿 傳传 減减 刪删 無无 開开 裝装 樣样 數数 徑径 絲丝 處处 額额 約约 過过 訂订 歐欧 " +
-  "貼贴 費费 運运 產产 檢检 監监 頭头 調调 設设 為为 號号 體体 機机 臺台 殼壳 螢荧 別别 載载 濾滤 壓压 獨独").split(" ").map(pair => [pair[0], pair[1]] as const));
+  "貼贴 費费 運运 產产 檢检 監监 頭头 調调 設设 為为 號号 體体 機机 臺台 殼壳 螢荧 別别 載载 濾滤 壓压 獨独 內内 電电 馬马 達达 於于 組组").split(" ").map(pair => [pair[0], pair[1]] as const));
 const numberPattern = /(?<![0-9.])(?:[0-9]{1,3}(?:,[0-9]{3})+(?!\d)|[0-9]+(?:\.[0-9]+)?|[零〇一二两三四五六七八九十百千万]+|单|双)/g;
 const measures = /^(?:毫米|厘米|公分|mm|cm)/i;
 
@@ -56,7 +56,7 @@ export function extractQuantities(raw: string): { facts: Fact[]; issues: string[
     const qty = (key: Key, suffix: string, prefix = "", value = n, uncertain = range) => {
       consumed = end + suffix.length;
       if (uncertain || !Number.isFinite(value) || (value <= 0 && key !== "holes" && key !== "delta") ||
-          (key === "delta" && value === 0) || (!["budgetCny", "voltageV"].includes(key) && !Number.isSafeInteger(value))) {
+          (key === "delta" && value === 0) || (!["budgetCny", "productBudgetCny", "voltageV"].includes(key) && !Number.isSafeInteger(value))) {
         issues.add("请确认「" + raw.slice(m.index, end + suffix.length) + "」的具体数值和单位。");
       } else add(key, value, m.index - prefix.length, end + suffix.length);
     };
@@ -81,14 +81,35 @@ export function extractQuantities(raw: string): { facts: Fact[]; issues: string[
 
     const foreign = /(?:[$€£]|USD|EUR|HKD)\s*$/i.test(left) || /^\s*(?:美元|美金|港元|港币|欧元|日元|英镑|USD|EUR|HKD)/i.test(right);
     const prefix = left.match(/(?:人民币|[¥￥]|RMB|CNY)\s*$/i)?.[0] ?? "";
-    const price = right.match(/^\s*(?:元(?!件|器)|人民币|块钱|RMB|CNY)/i)?.[0];
-    const budget = /(?:预算|成本|BOM|单价|限价|上限|最高|不超过)[^,。;!?]{0,10}$/i.test(left);
-    if (foreign || price || prefix || (budget && /^\s*块(?!板)/.test(right))) {
+    // Read both sides of the amount before treating colloquial 块 as a PCB count.
+    const before=left.split(/[,。;!?\n]/).at(-1)??"";
+    const budget=/(?:预算|成本|BOM|单价|限价|上限|最高|不超过).{0,10}$/i.test(before);
+    const price=right.match(/^\s*(?:块钱|元(?!器|件)|人民币|RMB|CNY)/i)?.[0];
+    const unit=price??right.match(/^\s*块(?!\s*(?:板|PCB|电路板|主板))/i)?.[0]??"";
+    const tail=right.slice(unit.length).trimStart();
+    const after=tail.replace(/^(?:以内|以下|封顶)?\s*[,、]?\s*/,"");
+    const orderQty=/(?:首批|采购|打样|订购|生产|下单|先做|数量|批量|共做|需要|再做)\s*$/.test(before);
+    const whole=/(?:整机|整台|整套|每台|单台|每件成品|全包|含全部|(?:所有|全部)的?(?:成本|费用|算在)).{0,14}$/.test(before)||
+      /^(?:是|指|算)?(?:全包|包干|全含|(?:全部|所有)(?:都)?(?:含|包含|算|包)|(?:含|包括|包含|包|涵盖|算上|含上)了?(?:所有|全部|一切|整机|外壳|电池|组装|马达|电机))/.test(after)||
+      /^(?:是|指|算)?(?:整机|整台|整套)/.test(tail);
+    const bulk=/(?:整批|整单|总预算|总价|合计|全批|一共)[^,。;!?\n]{0,14}$/.test(before)||
+      /^(?:是|包含|包括|含)?(?:整批|整单|全批|总预算|总价)/.test(after);
+    const money=price||prefix||(unit&&!orderQty&&(budget||whole||bulk||/^(?:预算|成本|以内|封顶|含税)/.test(tail)));
+    if (foreign || money) {
       const total = /(?:总[价计额成本预算]|合计|整机|整体|贴片|整批|整单|全包|运费|打样费|制板费)[^,。;!?]{0,16}$/.test(left);
-      const vague = /(?:约|大概|差不多|至少|不少于|不低于|多于|超过)\s*(?:[¥￥])?\s*$/.test(left.replace(/(?:不[要得能]?|别)超过/g, "")) ||
-        /^\s*(?:元|块钱|块)?\s*(?:左右|上下|附近|以上|起|多|含|到\s*\d|[-~～至]\s*\d)/.test(right);
-      if (foreign || total || vague || range) issues.add("请明确每块板的元器件预算上限（人民币，不含制板和贴装费用）。");
-      else qty("budgetCny", price ?? right.match(/^\s*块/)?.[0] ?? "", prefix);
+      const vague = /(?:约|大概|差不多|至少|不少于|不低于|多于|超过)\s*(?:[¥￥])?\s*$/.test(before.replace(/(?:不[要得能]?|别)超过/g, "")) ||
+        /^(?:左右|上下|附近|以上|起|多|到\s*\d|[-~～至]\s*\d)/.test(tail);
+      if(foreign||bulk||vague||range||(!whole&&(total||/^(?:含|包括|包含)/.test(tail)))){
+        issues.add("请确认币种和预算范围，是每台成品、每块板上的器件，还是整批费用？");
+      }else if(whole){
+        const count=facts.length;
+        qty("productBudgetCny",unit,prefix);
+        if(facts.length>count){
+          const clause=right.match(/^[^,。;!?\n]*/)?.[0]??"";
+          facts[count].evidence=raw.slice(m.index-before.length,end+clause.length).trim();
+        }
+      }
+      else qty("budgetCny",unit,prefix);
       continue;
     }
     const voltage = right.match(/^\s*(?:V(?![A-Za-z])|伏特?)/i);

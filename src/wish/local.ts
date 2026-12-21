@@ -23,7 +23,9 @@ const lockTargets: Array<[RegExp,Field[]]> = [
   [/接口|插座|连接器|Type[\s-]?C位置/i,["connector"]],
   [/指示灯|(?<!O)LED位置/i,["indicator"]],
   [/走线|布线|铜线/,["traces"]],
+  [/整机预算|整机成本|整台预算|单台成本|全包价/,["productBudgetCny"]],
   [/预算|成本上限/,["budgetCny"]],
+  [/控制方式|操作方式/,["controls"]],
   [/测点数量|测点数/,["points"]],
   [/主控|MCU|STM32/i,["mcu"]],
   [/层数/,["layers"]],
@@ -85,6 +87,7 @@ export function extractLocal(raw:string, prior:State):Extraction {
     if(prior.fields.bus && /共用原[来有]的?总线/.test(s)) add("lock","bus");
     for(const [pattern,targets] of lockTargets) {
       if(!pattern.test(s)) continue;
+      if(targets.includes("budgetCny")&&/整机|整台|单台|全包/.test(s))continue;
       if(freeze) {
         for(const key of targets) add("lock",key);
         if(targets.includes("enclosure") && !prior.fields.enclosure) add("enclosure","沿用现有外壳");

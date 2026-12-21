@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
-import {once} from "node:events";
-import {spawn} from "node:child_process";
+import {EventEmitter,once} from "node:events";
+import childProcess,{spawn} from "node:child_process";
+import {syncBuiltinESMExports} from "node:module";
+import {PassThrough} from "node:stream";
 import {fileURLToPath} from "node:url";
 import {createServer as tcpServer} from "node:net";
 import {mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync,writeFileSync} from "node:fs";
@@ -49,6 +51,87 @@ async function workbench(t:TestContext) {
   }
   return {base,request,json};
 }
+
+test("一条短答确认两项，模型格式错误原线程只修正一次，不重问、不多存聊天或版本",async t=>{
+  const {json}=await workbench(t);
+  const project="舞台提示灯",first="舞台提示燈，藍牙和有線控制亮度，防水，成本50塊";
+  const d=dialog(project);
+  const wire="有線控制希望採用外接線控按鍵，還是串口？";
+  const budget="50元成本上限尚未明確是單板還是整機成本。";
+  const before=saveAnswer(d,context(d,project).prior,first,[],{
+    facts:[{key:"product",value:"舞台提示燈",evidence:"舞台提示燈"},
+      {key:"function",value:"藍牙和有線控制亮度",evidence:"藍牙和有線控制亮度"},
+      {key:"features",value:"防水，成本上限50元，費用範圍待確認",evidence:first},
+      {key:"budgetCny",value:50,evidence:"50塊"}],
+    issues:["有線控制的具體實現方式尚未確定，影響防水。",budget],
+    advice:{intent:"design",shape:"wide",summary:"需要确认控制和成本。",blocks:["led","wireless"],
+      questions:[wire],question:wire,schematicReady:false}
+  });
+  assert.ok("chat" in before);
+  assert.deepEqual(before.chat.at(-1)?.questions,[wire,budget]);
+  assert.equal(dialog(project).chat.at(-1)?.questions.length,3);
+  const text="1. 採用外接線控按鍵，50塊包含所有成本";
+  const payload={text,project,anchor:before.anchor};
+  const calls:number[]=[];
+  let retryValid=false;
+  const stub=t.mock.method(childProcess,"spawn",()=>{
+    const stdin=new PassThrough(),stdout=new PassThrough(),stderr=new PassThrough();
+    const proc=Object.assign(new EventEmitter(),{stdin,stdout,stderr,pid:1,exitCode:0,kill(){}});
+    const post=(data:unknown)=>stdout.write(JSON.stringify(data)+"\n");
+    stdin.on("data",chunk=>{
+      const p=JSON.parse(chunk.toString());
+      if(p.id===1)post({id:1,result:{}});
+      if(p.id===2)post({id:2,result:{model:"test-double",thread:{id:"test"}}});
+      if(p.method!=="turn/start")return;
+      calls.push(p.id);
+      assert.equal(p.params.threadId,"test");
+      assert.equal(p.params.outputSchema.properties.facts.items.properties.key.enum.includes("delta"),false);
+      if(p.id===3){
+        const input=JSON.parse(p.params.input[0].text);
+        assert.equal(input.request,text);
+        assert.deepEqual(input.history.at(-1).questions,[wire,budget]);
+      }else assert.match(p.params.input[0].text,/格式修正/);
+      const facts=p.id===4&&retryValid?
+        [{key:"controls",value:"外接線控按鍵",evidence:"採用外接線控按鍵"},
+         {key:"productBudgetCny",value:"50",evidence:"50塊包含所有成本"}]:
+        [{key:"delta",value:"外接線控按鍵",evidence:"外接線控按鍵"}];
+      const reply={facts,issues:[],advice:{intent:"design",shape:"wide",summary:"藍牙保留，加外接線控。整機上限50元，成本待核算。",
+        blocks:["button","wireless","led"],questions:[],decisions:[],schematicReady:true}};
+      post({id:p.id,result:{}});
+      post({method:"thread/tokenUsage/updated",params:{threadId:"test",tokenUsage:{last:{inputTokens:20,cachedInputTokens:0,outputTokens:5}}}});
+      post({method:"item/completed",params:{threadId:"test",item:{type:"agentMessage",text:JSON.stringify(reply)}}});
+      post({method:"turn/completed",params:{threadId:"test",turn:{status:"completed"}}});
+    });
+    return proc;
+  });
+  syncBuiltinESMExports();
+  t.after(()=>{stub.mock.restore();syncBuiltinESMExports()});
+  const bad=await json("/api/chat",payload,400);
+  assert.match(bad.error,/输入已保留/);
+  assert.doesNotMatch(bad.error,/delta/);
+  assert.deepEqual(calls,[3,4]);
+  assert.equal(dialog(project).anchor,before.anchor);
+  assert.ok((await json("/api/experience")).open);
+  retryValid=true;
+  const saved=await json("/api/chat",payload);
+  assert.deepEqual(calls,[3,4,3,4]);
+  assert.ok(saved.saved&&saved.draft&&saved.drawing?.ready);
+  assert.equal(saved.chat.length,2);
+  assert.equal(saved.versions.length,0);
+  assert.deepEqual(saved.chat.at(-1).questions,[]);
+  const {state,metrics}=saved.run;
+  assert.equal(metrics.timing.corrections,1);
+  assert.equal(metrics.usage.output_tokens,10);
+  assert.equal(state.fields.productBudgetCny,50);
+  assert.equal(state.fields.budgetCny,undefined);
+  assert.equal(state.fields.batch,undefined);
+  assert.equal(state.fields.controls,"外接線控按鍵");
+  assert.match(state.fields.function,/藍牙/);
+  assert.equal(state.fields.features,"防水");
+  const log=await json("/api/experience");
+  assert.equal(log.open,0);
+  assert.ok(log.retested);
+});
 
 test("桌面宿主自动避开被占用的端口，宿主退出时释放自己的监听", {timeout:20000},async t=>{
   const blocker=tcpServer();

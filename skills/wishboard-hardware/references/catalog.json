@@ -17,6 +17,8 @@
     "mounting": "孔位与安装",
     "batch": "预计采购数量",
     "budgetCny": "单板器件预算",
+    "productBudgetCny": "单台整机成本上限",
+    "controls": "控制方式",
     "enclosure": "外壳",
     "connector": "接口位置",
     "indicator": "指示灯位置",

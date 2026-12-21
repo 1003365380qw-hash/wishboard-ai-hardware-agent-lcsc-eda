@@ -6,7 +6,7 @@ export const labels = {
   points: "测点数量", bus: "传感器总线", outputs: "数据输出", excludeOutputs:"排除的输出", features: "附加要求",
   power: "供电方式", voltageV: "输入电压", boardMm: "板框尺寸", layers: "PCB 层数",
   holes: "安装孔数量", mounting: "孔位与安装", batch: "预计采购数量",
-  budgetCny: "单板器件预算", enclosure: "外壳", connector: "接口位置",
+  budgetCny: "单板器件预算", productBudgetCny: "单台整机成本上限", controls: "控制方式", enclosure: "外壳", connector: "接口位置",
   indicator: "指示灯位置", traces: "指定走线",
   rhErrorPct: "湿度典型误差上限", minFlashKB: "最低 Flash 容量",
   requireParts: "指定立创料号", excludeParts: "排除的型号或料号",
@@ -45,4 +45,4 @@ export type State = {
 };
 export const keys = Object.keys(labels) as Field[];
 export const isField = (s:unknown): s is Field => typeof s === "string" && Object.hasOwn(labels,s);
-export const numbers = new Set(["points","delta","voltageV","holes","layers","batch","budgetCny","rhErrorPct","minFlashKB"]);
+export const numbers = new Set(["points","delta","voltageV","holes","layers","batch","budgetCny","productBudgetCny","rhErrorPct","minFlashKB"]);

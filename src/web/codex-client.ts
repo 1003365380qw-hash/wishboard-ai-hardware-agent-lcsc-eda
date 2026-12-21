@@ -6,6 +6,7 @@ import {createInterface} from "node:readline";
 import {agentArgs,decodeModel,decisionQuotes,intakeRequest,transportArgs,type AgentOptions,type Turn} from "../wish/codex.ts";
 import type {State} from "../wish/types.ts";
 import {validateReply} from "../../skills/wishboard-hardware/scripts/protocol.ts";
+import {digestOf,noteFailure} from "../../skills/wishboard-hardware/scripts/experience.ts";
 
 // Scoped to this child process. Use the Codex account and official HTTPS Responses
 // transport. No credentials, global settings, MCP tools or project files are read here.
@@ -72,6 +73,7 @@ export async function discuss(text:string,prior:State,options:AgentOptions,histo
   let threadId="",message="",firstMs=0,readyMs=0,startedMs=0,retries=0;
   let model=options.model||process.env.WISHBOARD_CODEX_MODEL||null;
   let usage={input_tokens:0,cached_input_tokens:0,output_tokens:0};
+  let previous:typeof usage|undefined;
   const {instructions,input,schema,policy}=intakeRequest(text,prior,history);
   notify("正在连接 Codex");
   for await(const {packet:{id,result,method,params},send,cwd} of events(180000)){
@@ -103,13 +105,34 @@ export async function discuss(text:string,prior:State,options:AgentOptions,histo
     }
     if(method==="turn/completed"){
       if(params.turn.status!=="completed"||!message)throw Error("Codex 未返回完整答复，请检查额度、网络和模型后重试。");
-      let raw;
-      try{raw=JSON.parse(message)}catch{throw Error("Codex 答复不完整，请重试。")}
-      const extraction=decodeModel(validateReply(input,raw),text);
+      let extraction;
+      try{
+        const raw=JSON.parse(message);
+        extraction=decodeModel(validateReply(input,raw),text);
+      }catch(error){
+        // One format correction in this ephemeral, tool-free thread. Never retry a
+        // side effect, change the user's input or feed model output into instructions.
+        const problem=error instanceof SyntaxError?"模型答复不完整":error instanceof Error?error.message:"";
+        const unresolved=/未决问题|用途或输入输出模块尚未明确/.test(problem);
+        if((!unresolved&&!/模型|原文|设计决定|追问过多|答复或问题|板框尺寸格式|功能模块重复/.test(problem))||/额外字段|锁定|只读/.test(problem))throw error;
+        if(previous)throw Error("模型再次未能准确整理本轮回答。原方案未改动，输入已保留，请重试。");
+        noteFailure("intake","模型答复："+problem,digestOf([input.existing,input.locks,text,history]),policy.digest);
+        previous=usage;
+        usage={input_tokens:0,cached_input_tokens:0,output_tokens:0};
+        message="";
+        notify("正在重新核对原话和数值");
+        const guidance=unresolved?"判定绘图状态与待确认项矛盾。仅保留影响模块草图的真实阻碍。若 issues 或 questions 非空，必须保留阻碍并设置 schematicReady=false。后续验证计划放进 summary。":
+          /引用|原文|决定/.test(problem)?"逐项引用用户连续原文，保留简繁、标点、编号及换行。":
+          "仅用可用的字段名，数值只填数字。控制方式写 controls，全部成本写 productBudgetCny，数量与预算分开。";
+        send(4,"turn/start",{threadId,effort:options.effort||undefined,outputSchema:schema,
+          input:[{type:"text",text:"上一份答卷未通过格式检查。"+guidance+"请重新处理上一轮原始输入，返回完整 JSON。这是格式修正，不是新的产品要求。"}]});
+        continue;
+      }
       if(!extraction.advice)throw Error("Codex 未返回设计建议，请重试。");
       extraction.advice.decisions=decisionQuotes(extraction.advice.decisions??[],text,history);
+      if(previous)for(const key of Object.keys(usage) as (keyof typeof usage)[])usage[key]+=previous[key];
       return {extraction,usage,model,policy,requestedEffort:options.effort??null,elapsedMs:Date.now()-start,
-        timing:{readyMs,startedMs,firstMs:firstMs||Date.now()-start,retries,transport:"https"}};
+        timing:{readyMs,startedMs,firstMs:firstMs||Date.now()-start,retries,corrections:Number(!!previous),transport:"https"}};
     }
   }
   throw Error("Codex 已断开，请重试。");

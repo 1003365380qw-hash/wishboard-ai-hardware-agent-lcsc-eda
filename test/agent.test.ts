@@ -66,6 +66,69 @@ test("拒绝伪造引文、工具指令、未知模块、额外权限、未决�
   assert.equal(readEvents(completion(ok),question,input).extraction.advice?.intent,"consult");
 });
 
+test("一次回答五项，跨行引用经模型协议、解码、存档与外部桥接后仍逐字匹配",t=>{
+  const cwd=process.cwd(),root=mkdtempSync(join(tmpdir(),"wb-quotes-"));
+  process.chdir(root);
+  t.after(()=>{process.chdir(cwd);rmSync(root,{recursive:true,force:true})});
+  const rows=["1. 舞台提示燈","2. 藍牙及按鍵控制","3.\t五檔亮度","4. 充電鋰電池","5. 單板成本上限 50 元"];
+  for(const [source,returned] of [["\n","\n"],["\r\n","\n"],["\n","\r\n"],["\r\n","\r\n"]]){
+    const project="多項回答"+Number(source.length)+Number(returned.length);
+    const prior=emptyState(project),text=rows.join(source);
+    const input=intakeRequest(text,prior,[{user:"做一盞燈",questions:["如何控制？","怎樣供電？"]}]).input;
+    const evidence=rows.slice(1,3).join(returned),exact=rows.slice(1,3).join(source);
+    const raw={facts:[
+      {key:"function",value:"藍牙與按鍵調光",evidence},
+      {key:"power",value:"充電鋰電池",evidence:rows[3]},
+      {key:"budgetCny",value:"50",evidence:"50 元"}],issues:[],
+      advice:{...note("design").advice,blocks:["led","wireless","button"],decisions:[evidence],schematicReady:true}};
+    const checked=validateReply(input,raw);
+    assert.equal(checked.facts[0].evidence,exact);
+    assert.equal(checked.advice.decisions[0],exact);
+    assert.equal(raw.facts[0].evidence,evidence);
+    const stream=[{type:"item.completed",item:{type:"agent_message",text:JSON.stringify(raw)}},
+      {type:"turn.completed",usage:{input_tokens:2,output_tokens:4}}].map(e=>JSON.stringify(e)).join("\n");
+    const decoded=readEvents(stream,text,input).extraction;
+    assert.equal(decoded.facts[0].evidence,exact);
+    const data=prepare(input);
+    const result=handle("verify",{input,id:data.request.id,response:raw});
+    assert.ok("fields" in result&&result.fields.function==="藍牙與按鍵調光");
+    saveAnswer(dialog(project),prior,text,[],decoded);
+    const saved=dialog(project);
+    assert.equal(saved.run?.state.sources.function?.evidence,exact);
+    assert.equal(saved.run?.state.fields.budgetCny,50);
+    assert.equal(saved.chat[0].user,text);
+    assert.deepEqual(saved.chat[0].decisions,[exact]);
+    assert.equal(saved.versions.length,0);
+  }
+});
+
+test("多行仅对原文引用开放，拒绝拼接、改字、越权使用旧话和控制字符",()=>{
+  const prior=emptyState("quote");
+  const history=[{user:"旧电源\n旧接口",questions:[],reply:"建议蓝牙"}];
+  const request="蓝牙\n2. 按键\n3. 五档";
+  const input=intakeRequest(request,prior,history).input;
+  const advice={...note("design").advice,decisions:[history[0].user]};
+  const raw={facts:[{key:"function",value:"控制",evidence:request}],issues:[],advice};
+  assert.doesNotThrow(()=>validateReply(input,raw));
+  for(const evidence of ["蓝牙\n3. 五档","蓝牙\n2.按键",history[0].user,"蓝牙 2. 按键",["蓝牙"],null,""," \n"]){
+    const bad={...raw,facts:[{...raw.facts[0],evidence}]};
+    assert.throws(()=>validateReply(input,bad));
+    assert.throws(()=>decodeModel(bad,request));
+  }
+  for(const evidence of ["A\u0000B","A\u001bB","A\rB","A".repeat(501)]){
+    const bad={...raw,facts:[{...raw.facts[0],evidence}]};
+    assert.throws(()=>validateReply({...input,request:evidence},bad));
+    assert.throws(()=>decodeModel(bad,evidence));
+  }
+  for(const bad of [
+    {...raw,advice:{...advice,decisions:[history[0].reply]}},
+    {...raw,advice:{...advice,summary:request}},
+    {...raw,advice:{...advice,questions:[request]}},
+    {...raw,issues:[request]},
+    {...raw,facts:[{...raw.facts[0],value:request}]},
+  ])assert.throws(()=>validateReply(input,bad));
+});
+
 test("锁定字段的明确修改在模型调用前拒绝，咨询与授权解锁分别处理",()=>{
   const c=cases[3];
   for(const text of [c.text,"請把板框改為 72x45mm"]){

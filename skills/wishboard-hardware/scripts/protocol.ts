@@ -30,6 +30,22 @@ function requireTrue(condition:unknown,message:string):asserts condition {
 }
 const plain=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==="object"&&!Array.isArray(v);
 const line=(v:unknown,size:number):v is string=>typeof v==="string"&&!!v.trim()&&v.length<=size&&!/[\x00-\x1f\x7f]/.test(v);
+// Only quotations can span several answers. A model's own fields stay single-line.
+export const validQuote=(v:unknown,size:number):v is string=>typeof v==="string"&&!!v.trim()&&v.length<=size&&
+  !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]|\r(?!\n)/.test(v);
+export function sourceQuote(value:unknown,sources:string[],limit:number):string{
+  if(!validQuote(value,limit))throw Error("模型引用的原文为空、过长或含无效字符，请重试。");
+  // Restore the exact source slice, including its original line endings. Never
+  // collapse spaces, remove numbering, join separate fragments or change words.
+  if(sources.some(s=>s.includes(value)))return value;
+  if(value.includes("\n")){
+    const lf=value.replaceAll("\r\n","\n");
+    for(const original of [lf,lf.replaceAll("\n","\r\n")]){
+      if(original.length<=limit&&sources.some(s=>s.includes(original)))return original;
+    }
+  }
+  throw Error("模型引用的内容与原话不一致，本轮未采用，请重试。");
+}
 const field=(key:unknown)=>typeof key==="string"&&Object.hasOwn(catalog.fields,key);
 export function requestFor(input:Input) {
   requireTrue(plain(input)&&typeof input.request==="string"&&input.request.trim()&&input.request.length<=2000,"请提供 1 至 2000 个字符的硬件需求");
@@ -56,6 +72,9 @@ function check(rule:Rule,value:unknown,path:string) {
   }else if(rule.type==="array"){
     requireTrue(Array.isArray(value)&&value.length<=60,message);
     value.forEach(v=>check(rule.items!,v,path+"[]"));
+  }else if(rule===schema.properties.facts.items.properties.evidence||rule===schema.properties.advice.properties.decisions.items){
+    // sourceQuote checks length, characters and provenance once the shape is known.
+    requireTrue(typeof value==="string","模型没有提供有效的原文引用，请重试。");
   }else if(rule.type==="boolean")requireTrue(typeof value==="boolean",message);
   else requireTrue(rule.type==="string"&&line(value,500)&&(!rule.enum||rule.enum.includes(value)),message);
 }
@@ -68,12 +87,13 @@ type Reply={facts:{key:string,value:string,evidence:string}[],issues:string[],
 export function validateReply(input:Input,raw:unknown) {
   requestFor(input);
   check(schema,raw,"response");
-  const {facts,issues,advice:a}=raw as Reply;
+  const {facts:reported,issues,advice:a}=raw as Reply;
+  const facts=reported.map(f=>({...f,evidence:sourceQuote(f.evidence,[input.request],500)}));
   if(isReadOnly(a.intent))requireTrue(!facts.length&&!a.questions.length&&!a.schematicReady,"只读请求不能改动需求、追问或批准绘图");
   requireTrue(issues.length<=12&&issues.every(s=>line(s,240))&&line(a.summary,480),"答复或问题过长");
   const changed=new Set<string>();
   for(const f of facts){
-    requireTrue(line(f.value,240)&&input.request.includes(f.evidence),"模型事实缺少本轮原文依据");
+    requireTrue(line(f.value,240),"模型给出的需求值过长或格式无效");
     if(f.key==="lock")requireTrue(field(f.value),"模型返回了未知锁定字段");
     if(["points","delta","voltageV","holes","layers","batch","budgetCny","rhErrorPct","minFlashKB"].includes(f.key))
       requireTrue(/^-?\d+(?:\.\d+)?$/.test(f.value)&&Number.isFinite(Number(f.value)),"模型数值格式错误，字段 "+f.key);
@@ -84,13 +104,14 @@ export function validateReply(input:Input,raw:unknown) {
   requireTrue(a.blocks.length<=12&&new Set(a.blocks).size===a.blocks.length,"功能模块重复或超限");
   requireTrue(a.questions.length<=(input.history.length?1:5)&&a.questions.every(q=>line(q,220)),"追问过多，请合并关键问题");
   const sources=[input.request,...input.history.map(t=>t.user),...(input.history.at(-1)?.decisions??[])];
-  requireTrue(a.decisions.length<=12&&a.decisions.every(d=>line(d,300)&&sources.some(s=>s.includes(d))),"设计决定缺少用户原文依据");
+  requireTrue(a.decisions.length<=12,"设计决定数量超限");
+  const decisions=a.decisions.map(d=>sourceQuote(d,sources,300));
   if(a.schematicReady){
     requireTrue(!a.questions.length&&!issues.length,"仍有未决问题，不能声明可以绘图");
     requireTrue((input.existing.function||input.existing.features||changed.has("function")||changed.has("features"))&&
       a.blocks.some(k=>!["mcu","power","usb","battery","charge"].includes(k)),"用途或输入输出模块尚未明确");
   }
-  return raw as Reply;
+  return {facts,issues,advice:{...a,decisions}};
 }
 
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){

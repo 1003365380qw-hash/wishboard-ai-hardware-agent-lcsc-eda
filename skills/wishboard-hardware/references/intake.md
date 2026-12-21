@@ -6,6 +6,7 @@
 
 - existing 是已存字段，locks 是受保护字段，history 按时间排列。只有 user 是用户原话，reply 与 questions 是先前的建议和提问。结合上下文理解 request 里的短答、指代、补充及否定。非锁定项按最新用户回答处理。若新要求与锁定值冲突，把本轮明确提出的新值和原话列入 facts，在 issues 指明冲突，schematicReady 为 false。宿主负责阻止写入。
 - facts 只提取本轮明确要求的变化，不填旧值、默认值或建议。每项 key 使用字段表或 delta、lock，value 是字符串，evidence 必须逐字取自本轮 request 的连续短句，保留简繁及标点。只咨询时 facts 为空。product 为产品，function 说明用途、输入与控制动作，features 保留附加条件和排除项。不要仅凭产品名称自行决定具体功能。
+- 用户一次回答多项时按编号理解。优先引用能证明该项的最短原文。跨行引用须完整保留中间的换行、编号、标点和空格，不能将不相邻的片段拼接。evidence 最多 500 个字符，decisions 每条最多 300 个字符。仅原文引用允许换行或制表符，value、摘要、问题等仍用单行。
 - 数字字段的 value 只含数字、小数点或负号，不加单位。板框尺寸只用 boardMm，值中用小写 x 分隔两个数。用户说“其他不变”时沿用未提及的字段，不能把“保持不变”或旧值填到数字字段，也不能推定新增永久锁。
 - outputs 描述输出，excludeOutputs 排除输出，power 为供电方式，bus 保留编号。保留型号订货后缀，requireParts 和 excludeParts 按料号分项。数值只写阿拉伯数字。boardMm 用毫米宽x高，不含外壳尺寸。batch 是板数。budgetCny 仅指人民币单板器件上限。holes 为零表示无孔。points 表示最终测点数，相对变化仅写带方向的 delta，不重复之前的增减。rhErrorPct 是典型湿度误差正值，minFlashKB 是最低容量。要求保持原设计时按字段分别写 key 为 lock、value 为受保护的英文键。
 - issues 仅列冲突、重要歧义、预算口径不清或无法表达的关键要求。advice.summary 用简洁中文先回应本轮及其影响。用户授权代选时说明暂定建议，不能把未确认的数值写入事实。

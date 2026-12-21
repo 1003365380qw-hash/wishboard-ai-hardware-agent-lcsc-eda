@@ -4,7 +4,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isField, numbers, type Extraction, type Fact, type State } from "./types.ts";
-import {policy,requestFor,schema,schemaURL,validateReply,type Intent,type Turn} from "../../skills/wishboard-hardware/scripts/protocol.ts";
+import {policy,requestFor,schema,schemaURL,sourceQuote,validQuote,validateReply,type Intent,type Turn} from "../../skills/wishboard-hardware/scripts/protocol.ts";
 export type {Turn} from "../../skills/wishboard-hardware/scripts/protocol.ts";
 import {blockLabels} from "./ideas.ts";
 
@@ -63,15 +63,15 @@ export function decodeModel(raw:unknown, text:string):Extraction {
       issues.some(v=>!clean(v,240))) throw Error("模型输出格式异常");
   const parsed:Fact[]=[];
   for (const f of facts) {
-    if (!f || !allowed.includes(f.key) || !clean(f.value,240) || !clean(f.evidence,500) ||
-        !text.includes(f.evidence)) throw Error("模型事实缺少原文依据或字段无效，请重试");
+    if (!f || !allowed.includes(f.key) || !clean(f.value,240)) throw Error("模型事实字段无效，请重试");
+    const evidence=sourceQuote(f.evidence,[text],500);
     let value=f.value.trim();
     if(f.key==="lock" && !isField(value)) throw Error("模型返回了未知锁定字段");
     if(numbers.has(f.key)) {
       if (!/^-?\d+(?:\.\d+)?$/.test(value)) throw Error("模型数值格式错误");
       value=Number(value);
     }
-    parsed.push({key:f.key,value,evidence:f.evidence});
+    parsed.push({key:f.key,value,evidence});
   }
   const advice=(raw as {advice?:unknown}).advice;
   if(advice===undefined)return {facts:parsed,issues};
@@ -83,7 +83,7 @@ export function decodeModel(raw:unknown, text:string):Extraction {
     throw Error("模型问题格式异常，请重试");
   const batch=Array.isArray(questions)?[...new Set<string>(questions)].slice(0,5):undefined;
   const question=batch?batch[0]??"":(advice as Record<string,unknown>).question;
-  if(decisions!==undefined&&(!Array.isArray(decisions)||decisions.length>20||decisions.some(d=>!clean(d,300))))
+  if(decisions!==undefined&&(!Array.isArray(decisions)||decisions.length>12||decisions.some(d=>!validQuote(d,300))))
     throw Error("模型决策格式异常，请重试");
   if(!clean(summary,480)||(question!==""&&!clean(question,220))||
       typeof shape!=="string"||!["disc","square","wide","long"].includes(shape)||

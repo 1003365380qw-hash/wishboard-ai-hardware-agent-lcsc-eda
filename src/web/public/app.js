@@ -1,4 +1,5 @@
 import {icon as i} from "./icons.js"
+import {sampleStudy,studyNets,spiceDeck,sampleCSV} from "./scope.js"
 import {conceptParts} from "./views.js"
 import {desktop,native,initialMode,checkConnection,recentProjects,renderAgent,modeDialog,nextStep,step,finish,buildWithProgress,events} from "./agent.js"
 import {quotaControl} from "./quota.js"
@@ -423,11 +424,38 @@ function download(name,content) {
  a.download=name;a.click()
  setTimeout(()=>URL.revokeObjectURL(a.href),1000)
 }
+function scopeSettings(){
+ const f=flowAt(s),nets=f.result.study.nets,active=f.scope
+ const select=studyNets(nets)
+ show("等效仿真参数",'<form id="bench"><label>观察网络<select id="observation">'+
+   (select.length?select:[active.net]).map(n=>'<option '+(n===active.net?'selected':'')+'>'+h(n)+'</option>').join("")+
+   '</select></label><div class="settings-grid" id="stimulus"></div>'+
+   '<p class="muted">在当前视图试算，不会改动原理图、设计约束或已保存的版本。导出文件对应已应用的参数。</p>'+
+   '<div class="end">'+button("waveCSV","export","波形 CSV")+button("netlist","export","SPICE 网表")+
+   '<button class="primary">应用参数</button></div></form>')
+ const field=(key,label,value,min,max)=>'<label>'+label+'<input required type="number" step="any" name="'+key+'" min="'+min+'" max="'+max+'" value="'+value+'"></label>'
+ function fill(){
+   const net=$("observation").value
+   const m=net===active.net?active:sampleStudy(nets,f.level,{net})
+   $("stimulus").innerHTML=field("supply","激励电压 (V)",m.supply,.01,60)+field("frequency","激励频率 (Hz)",m.frequency,10,10000)+
+     field("r",m.motor?"绕组电阻 (Ω)":"串联电阻 (Ω)",m.r,.1,1e6)+field("reactive",m.motor?"绕组电感 (mH)":"负载电容 (nF)",m.reactive,.001,1e5)
+ }
+ fill()
+ $("observation").onchange=fill
+ $("bench").onsubmit=e=>{
+   e.preventDefault()
+   const settings=Object.fromEntries([...new FormData(e.target)].map(([k,v])=>[k,Number(v)]))
+   f.scope=sampleStudy(nets,f.level,{...settings,net:$("observation").value})
+   modal.close()
+   f.select("sim")
+ }
+}
 function exportsDialog() {
  const files=s.result?.files||{}
  const links=[["report.html","完整选型报告"],["review.csv","采购复核表"],["comparison.csv","全部方案对比"],["changes.csv","改版价差"],["quote-used.json","本次核价数据"],["quote-template.json","空白报价模板"],["selection.json","全部选型数据"]]
  show("导出文件",(s.run?menu("requirements","file","当前版本需求单","requirements.json"):"")+
-   (flowAt(s)?.result?'<a class="menu-item" href="'+h(flowAt(s).result.url)+'" download>'+i("export",19)+'<span>下载当前工程包<small>嘉立创可编辑工程和检查记录</small></span></a>':"")+
+   (flowAt(s)?.scope?menu("waveCSV","file","当前波形数据","CSV · 801 个采样点")+menu("netlist","file","等效仿真网表","SPICE · 独立测试激励与负载"):"")+
+   (flowAt(s)?.result?'<a class="menu-item" href="'+h(flowAt(s).result.url)+'" download>'+i("export",19)+'<span>'+(flowAt(s).result.info.modules?"下载原理图包<small>原理图草稿和记录，不含仿真副本及试验板":"下载当前工程包<small>嘉立创可编辑工程和检查记录")+'</small></span></a>':"")+
    (s.drawing?.kind==="modules"&&!s.readOnly&&!s.blocked?menu("drawSheet","branch",s.drawing.channel?"生成接口板工程":"生成原理图草稿",s.draft?"同时确认当前需求并建立方案版本":"按当前方案的功能模块绘制"):"")+
    (s.result?menu("bill","list","当前方案 BOM","方案 "+(s.option+1)+" · CSV")+
     menu("schematic","board","生成完整工程","嘉立创原理图、双层布线、仿真波形和外壳 STL · 需要联网","engineering")+
@@ -502,7 +530,7 @@ function drag(event,move) {
  window.addEventListener("pointercancel",done)
 }
 scene.addEventListener("pointerdown",event=>{
- if(event.button!==0||!event.target.closest(".canvas")||event.target.closest("button,.well"))return
+ if(event.button!==0||!event.target.closest(".canvas")||event.target.closest("button,.well,.play-tray"))return
  const {x,y}=s
  const w=$("canvas").clientWidth*.38,ht=$("canvas").clientHeight*.4
  drag(event,(dx,dy)=>{
@@ -537,6 +565,34 @@ const submit=()=>task("正在读取本项目对话",async()=>{
  return submitText(text,s.unlock)
 },true)
 const actions={
+ acceptMeaning:()=>{
+   const text=s.run?.brief.confirmations?.[0]?.reply
+   if(!text||!s.draft)return
+   if(input.value.trim()){input.focus();return toast("请先发送或清空正在编辑的内容")}
+   input.value=text
+   submit()
+ },
+ openEDA:async(stage,el)=>{
+   const f=flowAt(s)
+   if(!f?.result?.url||el.disabled)return
+   const content=el.innerHTML
+   el.disabled=true;el.textContent="正在打开…"
+   try{
+     const {fixture,warnings,fixtureDrc}=await api("eda",{url:f.result.url,stage})
+     if(fixture)f.fixtureDrc=fixtureDrc
+     toast(fixture?"互连试验板已打开 · 原生 DRC 通过，离线 "+warnings+" 项警告，非成品板":
+       stage==="sim"?"NGspice1 图页已打开，运行前请绑定器件模型":"已在嘉立创打开工作副本")
+   }catch(e){if(stage==="pcb"&&f.scope)f.fixtureDrc=false;toast(e.message)}
+   finally{el.disabled=false;el.innerHTML=content}
+ },
+ scopeSettings,
+ waveCSV:()=>download("WishBoard-waveform.csv",sampleCSV(flowAt(s).scope)),
+ netlist:()=>download("WishBoard-equivalent.cir",spiceDeck(flowAt(s).scope)),
+ duty:n=>{
+   const f=flowAt(s)
+   f.level=Number(n);f.scope=sampleStudy(f.result.study.nets,f.level,f.scope)
+   f.select("sim")
+ },
  close:()=>modal.close(),
  quota:quota.open,
  refreshQuota:()=>quota.refresh(true),
@@ -698,6 +754,12 @@ async function produce(value) {
  }
 }
 document.addEventListener("change",e=>{
+ if(e.target.id==="board-net"&&flowAt(s)?.scope){
+   const f=flowAt(s)
+   f.focusNet=f.result.study.nets.includes(e.target.value)?e.target.value:""
+   f.start=null;f.paused=null
+   renderStage()
+ }
  if(e.target.id==="inner-layer"&&flowAt(s)?.layout)actions.layer(e.target.value)
 })
 document.addEventListener("click",e=>{

@@ -51,6 +51,27 @@
 .drafting .well button:focus-visible{outline-color:#79cbb8}
 .drafting .well em{border-color:var(--stroke)}
 .drafting .corner{top:14px;right:16px}
+.drafting .corner .open-eda{width:auto;padding:0 10px;gap:6px;white-space:nowrap;color:var(--activeInk);background:var(--active)}
+.drafting.night.page-sim{background:radial-gradient(ellipse at 18% 45%,#173746 0,transparent 42%),linear-gradient(130deg,#0e2330,#09151f)}
+.scope-svg{width:100%;height:100%;fill:#bdd1dd;font:17px system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.scope-svg .source{fill:#6be9df}
+.scope-svg .response{fill:#ffc181}
+.scope-svg .traces{fill:none;stroke-width:2.4;stroke-linejoin:round}
+.scope-svg #scopeCursor{stroke-width:1.3}
+.scope-svg .gridlines path{stroke:#284353;fill:none}
+.scope-svg .gridlines text{font-size:15px;fill:#9cb7c6}
+@container(max-width:790px){
+ .page-sim .view-controls .well button{padding:0 6px}
+ .drafting .corner .open-eda{padding:0 6px;font-size:12px}
+ .drafting .corner .open-eda svg{display:none}
+ .drafting.page-sim .drawing-key{max-width:calc(100% - 222px)}
+ .drafting.page-sim .drawing-key small{white-space:normal}
+}
+@container(max-width:650px){
+ .page-sim .play-tray,.page-pcb .play-tray{position:absolute;top:44px}
+ .page-sim .view-controls .well button{padding:0 4px}
+ .page-sim.drafting.night .boardwrap,.page-pcb.drafting.night .boardwrap{top:92px}
+}
 .drafting .zoom{bottom:14px;right:16px}
 .view-controls{position:absolute;left:16px;top:14px;display:flex;align-items:center;gap:9px;z-index:3}
 .view-controls .well{position:static}
@@ -77,6 +98,16 @@
 .measure strong{display:flex;align-items:baseline;font-size:clamp(18px,2.4cqw,26px);line-height:1.28;margin-top:5px;white-space:nowrap;font-variant-numeric:tabular-nums;letter-spacing:-.35px}
 .measure strong span{font-size:12px;font-weight:400;margin-left:5px;color:#5c706c;letter-spacing:0}
 .measure.pass strong{color:var(--accent)}
+.measure.net-pins{flex:2.2;min-width:0}
+.measure.net-pins strong{white-space:normal;font-size:14px;line-height:1.6;max-height:3.2em;overflow:auto}
+#board-net{color:var(--canvasInk);background:var(--control);font-size:13px;padding:0 5px;max-width:114px;border:0;border-left:1px solid var(--stroke);cursor:pointer}
+@container(max-width:775px){
+ .page-sim .play-tray{position:absolute;top:44px}
+ .page-sim.drafting.night .boardwrap{top:96px}
+ .page-pcb:has(#board-net) .play-tray{position:absolute;top:44px}
+ .page-pcb.drafting.night:has(#board-net) .boardwrap{top:96px}
+}
+#stimulus{margin:16px 0}
 .measure.warn strong,.audit .warn{color:#ac601c}
 .audit h3{font-size:16px;margin-top:18px}
 .audit h3:first-child{margin-top:0}

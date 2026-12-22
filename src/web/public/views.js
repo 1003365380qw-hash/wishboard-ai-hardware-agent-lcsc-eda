@@ -86,9 +86,13 @@ export function feed(s) {
    result=transcript(s.chat)
    if(c&&!s.draft&&s.chat.at(-1).version) result+=assistant(content)
    else if(b.plan&&!s.draft&&s.chat.at(-1).version)result+=s.moduleFlow?.result?
-     '<p>原理图草稿已保存到本版。右侧可以回放绘制过程、查看检查记录或下载工程包。</p>':
+     (s.moduleFlow.result.study?'<p>原理图草稿已保存。右侧可以调节等效仿真参数，在互连试验板上逐条核对网络。成品板还需要确认实际引脚和封装。</p>':
+       '<p>原理图草稿已保存到本版。右侧可以回放绘制过程、查看检查记录或下载原理图包。</p>'):
      '<p>已整理 '+b.plan.modules.length+' 个候选模块。可在右侧查看结构和成品外观。</p>'
-   if(s.draft)result+='<div class="conversation-links">'+button("spec","file","查看需求","plain-link")+
+   const reply=b.confirmations?.length===1&&b.confirmations[0].reply
+   if(s.draft)result+='<div class="conversation-links">'+
+     (reply?button("acceptMeaning","check","是的，按这个","plain-link")+button("quick","edit","修改","plain-link",'data-value="'+h(reply)+'"'):"")+
+     button("spec","file","查看需求","plain-link")+
      (s.chat.at(-1)?.questions?.length>1?button("batch","edit","一起回答","plain-link"):"")+'</div>'
  }
  return result+(blocked?user(blocked.text)+assistant('<p><b>本次修改未保存</b></p>'+list(blocked.conflicts)+list(blocked.suggestions)+button("retry","edit","修改后重试","plain-link")):"")

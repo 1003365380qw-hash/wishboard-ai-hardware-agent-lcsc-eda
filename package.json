@@ -8,6 +8,7 @@
   },
   "scripts": {
     "start": "node src/web/server.ts --open",
-    "test": "node --test test/*.test.ts"
+    "test": "node --test test/*.test.ts",
+    "save-agent": "node scripts/save-agent.ts"
   }
 }

@@ -16,6 +16,7 @@ import {fork, parts, readApi, RequestError, wish,route,inquire,approve,answer} f
 import {readQuota} from "./codex-client.ts";
 import {loadSheet,saveSheet,sheetKey} from "./saved-sheet.ts";
 import {historySnapshot} from "../agent/history.ts";
+import {studyFor} from "../engineering/interconnect.ts";
 
 const host="127.0.0.1";
 const publicDir=fileURLToPath(new URL("./public/",import.meta.url));
@@ -106,6 +107,7 @@ export function createServer() {
   let job:{id:string,steps:string[]}|undefined;
   // 只记录本次启动后实际生成的报告。请求永远不能提供磁盘路径。
   const reports=new Map<string,{dir:string,name:string}>();
+  let openingEditor=false;
   function archiveUrl(dir:string){
     const name="WishBoard-M4.zip",url="/api/files/"+randomUUID()+"/"+name;
     reports.set(url,{dir,name});
@@ -119,7 +121,12 @@ export function createServer() {
       return link;
     };
     const layers=info.engineering?.layers??info.channelBoard?.layers??2;
-    return {info,url:archiveUrl(dir),png:preview("native.png"),pdf:preview("native.pdf"),
+    let study,studyError;
+    if(info.modules){
+      try{study=studyFor(dir)}
+      catch(e){studyError=e instanceof Error?e.message:"互连试验板未生成"}
+    }
+    return {info,study,studyError,url:archiveUrl(dir),png:preview("native.png"),pdf:preview("native.pdf"),
       top:preview("top.svg"),bottom:preview("bottom.svg"),assembly:preview(info.engineering?.rendered?"assembly.png":"assembly.svg"),
       wave:preview("waveforms.svg"),inners:Array.from({length:Math.min(30,layers-2)},(_,i)=>preview("inner-"+(i+1)+".svg"))};
   }
@@ -168,6 +175,23 @@ export function createServer() {
       if(req.method!=="POST") throw new RequestError(405,"请求方法不支持");
       const data=await body(req);
       if(path==="/api/route") return sendJson(res,route(data));
+      if(path==="/api/eda"){
+        const entry=typeof data.url==="string"&&reports.get(data.url);
+        const stage=data.stage;
+        if(!entry||entry.name!=="WishBoard-M4.zip"||!["schematic","sim","pcb"].includes(String(stage))||typeof stage!=="string")
+          throw new RequestError(400,"请从当前工程选择要打开的图页。");
+        if(openingEditor)throw new RequestError(409,"正在打开嘉立创，请稍候。");
+        openingEditor=true;
+        try {
+          const out=await new Promise((resolve,reject)=>{
+            const worker=new Worker(new URL("./editor.ts",import.meta.url),{workerData:{dir:entry.dir,stage}});
+            worker.once("message",v=>v.error?reject(Error(v.error)):resolve(v.result));
+            worker.once("error",reject);
+            worker.once("exit",()=>reject(Error("嘉立创连接已中断")));
+          });
+          return sendJson(res,out);
+        }finally{openingEditor=false}
+      }
       if(path==="/api/modules") return sendJson(res,await inquire(data));
       if(path==="/api/wish") return sendJson(res,await wish(data));
       if(path==="/api/confirm")return sendJson(res,approve(data));

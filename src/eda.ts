@@ -9,7 +9,7 @@ function binary() {
   return existsSync(config) ? JSON.parse(readFileSync(config, "utf8")).executable : "lceda-pro";
 }
 
-function call(...args: string[]) {
+export function call(...args: string[]) {
   const r = spawnSync(binary(), args, {
     encoding: "utf8", windowsHide: true, timeout: 95000, maxBuffer: 24 * 1024 * 1024
   });

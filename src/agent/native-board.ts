@@ -62,11 +62,17 @@ const same=(a:Point,b:Point)=>near(a[0],b[0])&&near(a[1],b[1]);
 // Compare a generated PCB with the source that was bound to the schematic.
 // Repeated pads of the same terminal must all agree and NC pads must remain empty.
 export function compareBoard(file:string,design:Diagram,layout:Layout){
- const {summary,components,terminals,copper,vias,outlines}=readBoard(file);
- verifyLayers(layout.board.layers,summary.layers);
+ const summary=compareInterconnect(file,design,layout);
  for(const id of copperIds(layout.board.layers).slice(1)){
    if(!summary.layers.find(l=>l.id===id)?.pours.some(p=>p.net==="GND"&&p.filled))throw Error("工程地铜缺失 "+id);
  }
+ return {...summary,scope:"逐脚核对原生焊盘、位号、封装位置与方向、矩形板框、各铜层地铜、走线与过孔。原生 DRC 见独立回读记录。"};
+}
+
+// Connectivity-only fixtures have no reference plane. Product checks always call compareBoard.
+export function compareInterconnect(file:string,design:Diagram,layout:Layout){
+ const {summary,components,terminals,copper,vias,outlines}=readBoard(file);
+ verifyLayers(layout.board.layers,summary.layers);
  const {width:w,height:h}=layout.board;
  const [op,x,y,width,height]=outlines[0]??[];
  if(outlines.length!==1||op!=="R"||x!==0||!near(Number(y),h)||!near(Number(width),w)||!near(Number(height),h))
@@ -93,7 +99,7 @@ export function compareBoard(file:string,design:Diagram,layout:Layout){
    vias.splice(idx,1);
  }
  if(vias.length)throw Error("工程存在多余过孔");
- return {...summary,scope:"逐脚核对原生焊盘、位号、封装位置与方向、矩形板框、各铜层地铜、走线与过孔。原生 DRC 见独立回读记录。"};
+ return {...summary,scope:"只核对引脚、板框与互连，未检查地铜或原生 DRC。"};
 }
 export function inspectNative(path:string){
  if(/\.epcb2$/i.test(path))return [readBoard(path).summary];

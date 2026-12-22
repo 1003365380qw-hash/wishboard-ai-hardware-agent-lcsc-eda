@@ -370,6 +370,10 @@ test("开始画图只展示入口，委托选电压仍是建议，点击后才�
  assert.equal(restored.sheet.result.info.nets,out.info.nets);
  assert.equal((await request(restored.sheet.result.url)).status,200);
  assert.equal(restored.sheet.result.info.policy.name,"wishboard-hardware");
+ assert.equal(out.study.nets.length,out.info.nets);
+ assert.deepEqual(restored.sheet.result.study,out.study);
+ await json("/api/eda",{stage:"delete",url:out.url},400);
+ await json("/api/eda",{stage:"pcb",url:"file:///tmp/out.eprj3"},400);
  const root=join("runs","schematics");
  const index=readdirSync(root).find(n=>n.startsWith("sheet-"))!;
  const folder=join(root,JSON.parse(readFileSync(join(root,index),"utf8")).name);

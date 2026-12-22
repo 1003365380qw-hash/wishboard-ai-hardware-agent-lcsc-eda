@@ -43,7 +43,13 @@ export function loadSheet(run:Run,suggested?:number){
     if(!directory(dir)||!["frames.json","summary.json","design.json","WishBoard-M4.zip"].every(f=>file(join(dir,f))))invalid("恢复工程缺少文件");
     const {info}=JSON.parse(readFileSync(join(dir,"summary.json"),"utf8"));
     // Superseded formats require regeneration and are not new failures.
-    if(info.policy?.digest!==policy.digest)return;
+    // The last module-only format has the same sections and geometry. Preserve
+    // the original policy label and apply every readback gate below. This
+    // exception never accepts a PCB, a manufacturing release or an unknown hash.
+    const legacyModule=info.policy?.version==="1.2.0"&&
+      info.policy.digest==="32b721874ddebcd89ae415654f2aada3a2d3681707b49b6f20df2527c41f9a8d"&&
+      info.modules&&!info.channelBoard&&!info.engineering&&!info.manufacturingReady;
+    if(info.policy?.digest!==policy.digest&&!legacyModule)return;
     const bytes=readFileSync(join(dir,"frames.json"));
     if(createHash("sha256").update(bytes).digest("hex")!==digest)invalid("恢复图纸帧校验失败");
     if(archiveDigest(dir)!==archive)invalid("恢复工程包校验失败");

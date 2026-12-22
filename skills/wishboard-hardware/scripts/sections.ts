@@ -43,7 +43,7 @@ export function checkSections(sections:Section[],parts:{id:string,at:number[]}[]
 
 // Read the exported SCH_PAGE itself. Ignore embedded symbol drawings, which
 // also contain text and rectangles. No graphical primitive acts as a wire.
-export function checkSectionFile(path:string,sections:Section[],design:Diagram){
+export function checkSectionFile(path:string,sections:Section[],design:Diagram,document:"SCH_PAGE"|"SIMULATION"="SCH_PAGE"){
   const owners=checkSections(sections,design.parts.map(({id})=>({id,at:design.sch.place[id]})));
   const components=new Map<string,number[]>(),refs=new Map<string,string>();
   const frames=new Set<Section>(),headings=new Set<Section>();
@@ -51,7 +51,7 @@ export function checkSectionFile(path:string,sections:Section[],design:Diagram){
   for(const row of readFileSync(path,"utf8").trimEnd().split(/\r?\n/)){
     const cut=row.indexOf("||"),{type,id}=JSON.parse(row.slice(0,cut));
     const b=JSON.parse(row.slice(cut+2,-1)||"null");
-    if(type==="DOCHEAD")page=b.docType==="SCH_PAGE";
+    if(type==="DOCHEAD")page=b.docType===document;
     if(!page||!b)continue;
     if(type==="COMPONENT")components.set(id,[b.x,b.y]);
     if(type==="ATTR"){

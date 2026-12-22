@@ -14,6 +14,12 @@
 
 开发环境为 Node.js 24，使用原生 TypeScript 支持。真实工程测试还需要带 CLI 的嘉立创 EDA 专业版桌面客户端。运行数据与本机配置应分别放在 `runs/` 和 `.local/`。
 
+### 保存每一代 Agent
+
+Agent 版本和用户方案版本分开记录。发布前更新 [硬件规则](skills/wishboard-hardware/SKILL.md) 的版本号，记录改动、复验结果及待验项。运行 `npm test`，检查差异并按文件提交。工作区干净后执行 `npm run save-agent` 或 `node scripts/save-agent.ts`。运行数据、聊天、密钥和本机配置留在版本库外。
+
+脚本为当前提交创建带注释的 `agent-v主.次.修订` 标签。如果配置了指向本机裸仓库的 `local-archive`，会一并保存当前分支和历史中可达的 Agent 版本，并核对提交和标签对象。若备份盘离线，本机标签会保留。接回后再次执行即可补齐版本。脚本遇到旧标签冲突会停止，禁止强制覆盖。用 `git tag --list "agent-v*"` 查看已保存版本。
+
 ### 经验与复验
 
 在工作站点「工程 Agent → 经验与复验」。本机不同项目和模型共享[复验规则](skills/wishboard-hardware/references/regression.md)。错误会按阶段、任务和症状指纹追加到 `runs/agent/incidents.jsonl`，不写入用户原文、项目路径或密钥。重启后仍可用 `node skills/wishboard-hardware/scripts/experience.ts` 查看。[查看已修正案例与复现实验](docs/agent-learning.md)。

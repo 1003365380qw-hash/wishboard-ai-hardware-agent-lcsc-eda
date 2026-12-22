@@ -12,7 +12,8 @@ import {analyze,emptyState,lockedEdit} from "../src/wish/analyze.ts";
 import {blockLabels,concept} from "../src/wish/ideas.ts";
 import {labels} from "../src/wish/types.ts";
 import {decodeModel,intakeRequest,modelPrompt,readEvents} from "../src/wish/codex.ts";
-import {dialog,saveAnswer,context,confirmDesign} from "../src/wish/dialog.ts";
+import {dialog,saveAnswer,context,confirmDesign,acceptBudget} from "../src/wish/dialog.ts";
+import {visibleQuestions} from "../src/wish/brief.ts";
 import {handle,prepare} from "../src/agent/bridge.ts";
 import {moduleDesign} from "../src/schematic/modules.ts";
 import {checkSections} from "../src/schematic/sections.ts";
@@ -102,6 +103,39 @@ test("一次回答五项，跨行引用经模型协议、解码、存档与外�
   }
 });
 
+test("整机全包价没有单位时，复述含义，确认后保留线控按钮且不创建版本",t=>{
+ const root=mkdtempSync(join(tmpdir(),"wb-confirm-")),cwd=process.cwd();
+ process.chdir(root);
+ t.after(()=>{process.chdir(cwd);rmSync(root,{recursive:true,force:true})});
+ const project="motor",advice={...note("revise").advice,question:"",summary:"已確認線控按鍵",blocks:["button","motor","wireless"],schematicReady:true};
+ saveAnswer(dialog(project),emptyState(project),"蓝牙马达控制器",[],{advice,issues:[],facts:[
+   {key:"product",value:"蓝牙马达控制器",evidence:"蓝牙马达控制器"},{key:"function",value:"马达控制",evidence:"马达控制"}]});
+ const d=dialog(project);
+ const pending=saveAnswer(d,context(d,project).prior,"外接線控按鍵，50包了所有成本",[],{advice,issues:[],facts:[
+   {key:"controls",value:"外接線控按鍵",evidence:"外接線控按鍵"},{key:"productBudgetCny",value:50,evidence:"50包了所有成本"}]});
+ const b=pending.run!.brief;
+ assert.match(b.questions[0],/每台整机.*50 元人民币.*意思吗/);
+ assert.ok(b.confirmations?.[0].reply);
+ assert.equal(b.fields.productBudgetCny,undefined);
+ const waiting=dialog(project);
+ assert.equal(acceptBudget(waiting,"是的，改成 40 元"),undefined);
+ const several=structuredClone(waiting);
+ several.chat.at(-1)!.questions.push("是否保留蓝牙？");
+ assert.equal(acceptBudget(several,"是的"),undefined);
+ const ok=acceptBudget(waiting,"是的")!;
+ assert.ok(ok.saved);
+ assert.equal(ok.run!.state.fields.productBudgetCny,50);
+ assert.equal(ok.run!.state.fields.batch,undefined);
+ assert.equal(ok.run!.state.fields.budgetCny,undefined);
+ assert.equal(ok.run!.state.fields.controls,"外接線控按鍵");
+ assert.deepEqual(ok.run!.brief.questions,[]);
+ assert.equal(dialog(project).versions.length,0);
+ assert.equal(acceptBudget(dialog(project),"是的"),undefined);
+ const old=visibleQuestions(["请用明确的数值和单位重述「50包了所有成本」，模型和本地解析结果不一致。"]);
+ assert.match(old[0],/每台整机.*50 元/);
+ assert.doesNotMatch(old[0],/本地解析/);
+});
+
 test("多轮口语由模型判断成本范围，原文复核数量和单位，保留明确单板预算、锁定项及电源",()=>{
   const prior={...emptyState("提示器"),revision:1,fields:{function:"接收蓝牙信号亮灯",power:"锂电池",budgetCny:16,points:1}};
   const advice={...note("revise").advice,question:"",blocks:["led","wireless","button"],schematicReady:true};
@@ -119,7 +153,8 @@ test("多轮口语由模型判断成本范围，原文复核数量和单位，�
   for(const s of ["先做50块","首批50块板","50块电路板","50美元全包","单板预算50元","整批50元","50分钟","50个测点"]){
     const {state,brief}=check(s,50);
     assert.equal(state.fields.productBudgetCny,undefined,s);
-    assert.ok(brief.questions.some(q=>q.includes("解析结果不一致")),s);
+    assert.ok(brief.confirmations?.some(c=>c.key==="productBudgetCny"&&brief.questions.includes(c.question)),s);
+    assert.ok(!brief.questions.some(q=>q.includes("解析结果不一致")),s);
   }
   const wrong=check("60块都算进去",50);
   assert.equal(wrong.state.fields.productBudgetCny,undefined);

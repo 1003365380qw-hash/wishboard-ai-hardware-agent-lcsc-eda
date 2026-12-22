@@ -17,6 +17,7 @@ export type Fact = { key: Field | "delta" | "lock", value: number | string, evid
 export type Advice={intent?:Intent,summary:string,question:string,questions?:string[],blocks:string[],shape:string,decisions?:string[],schematicReady?:boolean};
 export type Extraction = { facts:Fact[], issues:string[], advice?:Advice };
 export type Brief = {
+  confirmations?:{key:Fact["key"],question:string,reply?:string}[];
   advice?:Advice;
   proposedInputV?:number;
   plan?:ReturnType<typeof import("./ideas.ts").concept>;

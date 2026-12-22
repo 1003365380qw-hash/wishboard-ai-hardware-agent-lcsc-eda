@@ -9,7 +9,7 @@ import {lockedEdit} from "../wish/analyze.ts";
 import {example, runParts} from "../parts/command.ts";
 import {bill} from "../parts/csv.ts";
 import {modelList,agentArgs,type AgentOptions} from "../wish/codex.ts";
-import {dialog,viewDialog,checkDialog,confirmDesign,context,saveAnswer,requestSheet,wantsSheet} from "../wish/dialog.ts";
+import {dialog,viewDialog,checkDialog,confirmDesign,context,saveAnswer,requestSheet,wantsSheet,acceptBudget} from "../wish/dialog.ts";
 import {discuss,type Progress} from "./codex-client.ts";
 import {startsProduct,detectProduct} from "../wish/ideas.ts";
 import {queryLcsc} from "../parts/lcsc-client.ts";
@@ -131,6 +131,10 @@ export async function answer(input:Input,notify?:Progress){
   if(!Array.isArray(unlock)||!unlock.every(isField)||new Set(unlock).size!==unlock.length)throw Error("无效的解锁字段");
   const d=checkDialog(project,input.anchor);
   if(d.run&&!unlock.length&&wantsSheet(text))return requestSheet(d,text);
+  if(!unlock.length){
+    const confirmed=acceptBudget(d,text);
+    if(confirmed)return confirmed;
+  }
   const {prior,history}=context(d,project);
   const blocked=lockedEdit(prior,text,unlock);
   if(blocked)return {saved:false,run:blocked};
@@ -140,7 +144,7 @@ export async function answer(input:Input,notify?:Progress){
     const {extraction,...metrics}=await discuss(text,active,{model:input.model,effort:input.effort} as AgentOptions,history,notify);
     notify?.("正在保存对话");
     const answer=saveAnswer(d,prior,text,unlock,extraction,metrics);
-    const mismatch=answer.run?.brief.questions.find(q=>q.includes("解析结果不一致"));
+    const mismatch=answer.run?.brief.confirmations?.length?"数量不一致，等待用户确认":undefined;
     if(mismatch)noteFailure("intake",mismatch,task,hardwarePolicy.digest);
     if(answer.saved)journal.retested(task,hardwarePolicy.digest,answer.run?.brief.status==="ready_for_review"&&!mismatch?
       ["response","connection","quantity"]:["response","connection"]);

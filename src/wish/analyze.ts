@@ -88,7 +88,27 @@ function clarifyMoney(text:string,local:Extraction,model:Extraction){
   amount.evidence=price.evidence;
 }
 
+function confirmInterpretation(f:Fact){
+ const {key,value}=f;
+ const units:Record<string,string>={points:"个",delta:"个测点",voltageV:" V",holes:"个",boardMm:" mm",layers:"层",batch:"块",
+   rhErrorPct:"%RH",minFlashKB:" KB",budgetCny:"元人民币",productBudgetCny:"元人民币"};
+ const label=key==="delta"?"测点变化量":key==="lock"?"锁定项":labels[key];
+ const proposed=key==="productBudgetCny"?"每台整机所有费用合计不超过 "+value+" 元人民币":
+   label+"是 "+value+(units[key]??"");
+ const text=simplify(f.evidence);
+ const digits=text.match(/\d+(?:\.\d+)?/g)??[];
+ if(typeof value==="number"&&digits.length&&!digits.some(n=>Number(n)===value))
+   return {key,question:"你提到的「"+f.evidence+"」是指"+label+"吗？"};
+ const allIn=key==="productBudgetCny"&&Number(value)>0&&
+   /(?:全包|包了?所有|所有成本|整机|全部费用)/.test(text)&&
+   !/美元|港[币幣]|台[币幣]|[美欧日]元|整批|采购|首批|单板|每板|数量|[块片個个]板|[分钟天瓦伏]|[$€]/.test(text)&&
+   digits.join(",")===String(value);
+ return {key,question:"我理解为"+proposed+"，是这个意思吗？",
+   ...(allIn?{reply:"确认每台整机总成本不超过"+value+"元人民币，包含所有费用。"}:{})};
+}
+
 function collect(text:string, prior:State, model?:Extraction) {
+  const confirmations:NonNullable<Brief["confirmations"]>=[];
   const local=extractLocal(text,prior);
   if(!model?.advice) local.facts.push(...extraFacts(text,prior,local.facts));
   else {
@@ -134,8 +154,11 @@ function collect(text:string, prior:State, model?:Extraction) {
         // 数量由原文重新计算，模型不能单独指定价格、数量或单位。
         if(!existing.some(a=>a.value===f.value) && !(
             f.key==="points" && local.facts.some(a=>a.key==="delta" && prior.fields.points!=null &&
-              Number(prior.fields.points)+Number(a.value)===f.value)))
-          issues.add("请用明确的数值和单位重述「"+f.evidence+"」，模型和本地解析结果不一致。");
+              Number(prior.fields.points)+Number(a.value)===f.value))){
+          const confirm=confirmInterpretation(f);
+          if(!issues.has(confirm.question))confirmations.push(confirm);
+          issues.add(confirm.question);
+        }
         continue;
       } else if (f.key==="outputs" || f.key==="excludeOutputs") {
         // 确保模型不能把本地已明确排除的输出重新加回来。
@@ -156,7 +179,7 @@ function collect(text:string, prior:State, model?:Extraction) {
       facts.push({...f,engine:"codex"});
     }
   }
-  return {facts,issues};
+  return {facts,issues,confirmations};
 }
 
 // Explicit edits to known quantities can be blocked before spending model quota.
@@ -182,7 +205,7 @@ export function analyze(prior:State, text:string, model?:Extraction, unlock:Fiel
       advice:model.advice,fields:prior.fields,locks:prior.locks,changes:[],status:"needs_input",
       conflicts:[],suggestions:[],questions:[]}};
   }
-  const {facts,issues}=collect(text,prior,model);
+  const {facts,issues,confirmations}=collect(text,prior,model);
   const conflicts=new Set<string>(), suggestions=new Set<string>();
   const fields:Fields={...prior.fields};
   const locks=new Set(prior.locks);
@@ -326,6 +349,7 @@ export function analyze(prior:State, text:string, model?:Extraction, unlock:Fiel
   const state:State=blocked?prior:{...prior,revision:proposed,fields,locks:[...locks],sources};
   return {state,brief:{
     project:state.project,revision:state.revision,text,engine:model?"codex":"local",
+    ...(!blocked&&confirmations.length?{confirmations}:{}),
     ...(model?.advice&&!blocked?{advice:model.advice}:{}),
     fields:state.fields,locks:state.locks,changes,status:blocked?"blocked":questions.length?"needs_input":"ready_for_review",
     conflicts:[...conflicts],suggestions:[...suggestions],questions,addresses,...(plan&&!blocked?{plan}:{}),

@@ -35,7 +35,7 @@ export function handle(mode:string,packet:Packet){
   catch(error){noteFailure("intake",error,task,policy.digest);throw error}
   const {state,brief}=analyze(prior,input.request,extraction);
   const {fields,changes,locks,advice,questions,conflicts}=brief;
-  const mismatch=questions.find(q=>q.includes("解析结果不一致"));
+  const mismatch=brief.confirmations?.length?"数量不一致，等待用户确认":undefined;
   if(mismatch)noteFailure("intake",mismatch,task,policy.digest);
   if(brief.status!=="blocked")journal.retested(task,policy.digest,brief.status==="ready_for_review"&&!mismatch?
     ["response","quantity"]:["response"]);

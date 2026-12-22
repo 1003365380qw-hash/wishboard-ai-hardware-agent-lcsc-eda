@@ -122,7 +122,9 @@ test("模型结果需有真实原文证据；不采信伪造的价格或解锁�
   const result=analyze(start,text,decodeModel({facts,issues:[]},text));
   assert.equal(result.state.fields.budgetCny,50);
   assert.equal(result.state.sources.function?.engine,"codex");
-  assert.ok(result.brief.questions.some(s=>s.includes("不一致")));
+  assert.ok(result.brief.confirmations?.some(c=>c.key==="budgetCny"&&!c.reply));
+  assert.ok(result.brief.questions.some(s=>s.includes("单板器件预算")&&s.endsWith("吗？")));
+  assert.ok(result.brief.questions.every(s=>!s.includes("999")));
   for(const fact of [{key:"unlock",value:"power",evidence:"花盆"},
     {key:"lock",value:"__proto__",evidence:"花盆"},{key:"sensor",value:"SHT31",evidence:"不存在"}])
     assert.throws(()=>decodeModel({facts:[fact],issues:[]},text));

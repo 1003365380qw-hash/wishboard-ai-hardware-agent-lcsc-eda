@@ -36,17 +36,18 @@ function acceptedSupply(run:Run,prior?:Message){
   const value=proposedInput(prior.reply??"");
   if(!value||proposedInput(b.advice?.summary??"")!==value)return run;
   const mismatch="请用明确的数值和单位重述「"+t+"」，模型和本地解析结果不一致。";
-  if(b.questions.some(q=>q!==mismatch))return run;
+  if(b.questions.some(q=>q!==mismatch&&!b.confirmations?.some(c=>c.key==="voltageV"&&c.question===q)))return run;
   const fields={...s.fields,voltageV:value};
   const source={engine:b.engine,revision:s.revision,evidence:prior.reply+" → "+t};
   return {...run,state:{...s,fields,sources:{...s.sources,voltageV:source}},
-    brief:{...b,fields,status:"ready_for_review" as const,questions:[]}};
+    brief:{...b,fields,status:"ready_for_review" as const,questions:[],confirmations:undefined}};
 }
 
 function message(run:Run):Message {
   const b=run.brief,a=b.advice;
   const questions=a?.questions??(a?.question?[a.question]:b.plan?.todo??[]);
-  return {user:b.text,reply:a?.summary||b.plan?.summary||(b.status==="ready_for_review"?"已整理设计要求。":"请补充以下需求。"),
+  return {user:b.text,reply:b.confirmations?.length&&a?.summary?a.summary.replace(/^已(?:经|經)?[确確][认認][，,]?/,"暂按以下理解，"):
+      a?.summary||b.plan?.summary||(b.status==="ready_for_review"?"已整理设计要求。":"请补充以下需求。"),
     questions:[...new Set([...questions,...b.questions])],decisions:a?.decisions};
 }
 function validate(run:Run,project:string) {
@@ -80,7 +81,7 @@ function add(d:Dialog,record:RecordItem,legacy=false) {
   }
   const last=d.lastDesign?.state;
   const same=last&&keys.every(key=>last.fields[key]===s.fields[key])&&last.locks.length===s.locks.length&&s.locks.every(k=>last.locks.includes(k));
-  d.draft=!confirmed&&!same;
+  d.draft=!confirmed&&(!same||!!b.confirmations?.length);
   d.run=d.draft?mapped:d.lastDesign;
 }
 
@@ -122,6 +123,7 @@ export function review(d:Dialog) {
   const {run}=d;
   if(!run||!d.draft)return "";
   const b=run.brief;
+  if(b.confirmations?.length)return "请确认我对需求的理解";
   if(!b.plan&&b.status!=="ready_for_review")return "还需补充板卡参数";
   if(b.plan?.needsPurpose||!b.fields.function&&!b.fields.features)return "请先说明核心功能";
   if(b.plan&&b.questions.some(q=>!b.plan!.todo.includes(q)))return "请先核对需求中的疑问";
@@ -178,9 +180,35 @@ export function checkDialog(project:string,anchor:unknown){
 }
 export function context(d:Dialog,project:string) {
   const history=d.chat.filter(t=>!t.version).slice(-16).map(({user,reply,questions,decisions},j,all)=>
-    ({user,reply,questions,...(j===all.length-1?{decisions}:{} )}));
+    ({user,reply,questions:visibleQuestions(questions),...(j===all.length-1?{decisions}:{} )}));
   const prior:State=d.run?{...d.run.state,revision:Math.max(1,d.versions.length)}:emptyState(project);
   return {prior,history};
+}
+// A direct affirmation applies only to the immediately preceding, single
+// whole-product price proposal. Changes and multiple questions use the model.
+export function acceptBudget(d:Dialog,text:string){
+  const run=d.run,b=run?.brief,last=d.chat.at(-1);
+  const proposal=b?.confirmations?.length===1?b.confirmations[0]:undefined;
+  if(!run||!b?.plan||!d.draft||!last||last.version||last.user!==b.text||!proposal?.reply||
+    proposal.key!=="productBudgetCny"||b.conflicts.length||b.questions.length!==1||
+    last.questions.length!==1||last.questions[0]!==proposal.question||
+    !(text===proposal.reply||accepts.test(text.trim())||/^是的?[。！!]*$/.test(text.trim())))return;
+  const {prior}=context(d,run.state.project);
+  const result=analyze(prior,proposal.reply);
+  if(result.brief.status==="blocked")return {saved:false,run:{...result,unlocked:[]}};
+  const value=result.state.fields.productBudgetCny;
+  if(!value||result.brief.changes.some(c=>c.key!=="productBudgetCny"))return;
+  const next=structuredClone(run);
+  next.state.fields.productBudgetCny=value;
+  next.state.sources.productBudgetCny={revision:d.versions.length+1,engine:"local",evidence:proposal.reply};
+  const summary="已确认每台整机总成本上限为 "+value+" 元人民币，包含所有费用。";
+  next.brief={...next.brief,text,fields:next.state.fields,engine:"local",changes:result.brief.changes,
+    questions:[],status:"ready_for_review",advice:{...b.advice,intent:"revise",summary,question:"",questions:[],
+    blocks:b.advice?.blocks??[],shape:b.plan.shape,schematicReady:true}};
+  delete next.brief.confirmations;
+  delete next.metrics;
+  next.unlocked=[];
+  return {saved:true,...append(d,next,false)};
 }
 export function saveAnswer(d:Dialog,prior:State,text:string,unlock:Field[],extraction:Extraction,metrics?:Run["metrics"]) {
   const run:Run={...analyze(prior,text,extraction,unlock),unlocked:unlock,metrics};

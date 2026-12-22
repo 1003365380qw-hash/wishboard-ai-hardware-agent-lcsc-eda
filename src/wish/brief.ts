@@ -6,7 +6,10 @@ import {simplify} from "./local.ts";
 // Show one numbered question per choice. Older messages often also described
 // that same choice as "not yet decided". Never remove an independent constraint.
 export function visibleQuestions(items:string[]){
-  const unique=[...new Set(items)];
+  const unique=[...new Set(items.map(q=>q.replace(/^请用明确的数值和单位重述「(.+)」，模型和本地解析结果不一致。$/,(_,raw:string)=>{
+    const amount=simplify(raw).match(/^\s*(\d+(?:\.\d+)?)\s*(?:包了?所有成本|全包)\s*$/)?.[1];
+    return amount?"我理解的是每台整机所有费用合计不超过 "+amount+" 元人民币，是这个意思吗？":"上面是我对「"+raw+"」的理解，数值和单位对吗？";
+  })))];
   const prompts=unique.filter(s=>/[?？]/.test(s)).map(s=>simplify(s).replace(/\s/g,""));
   if(!prompts.length)return unique;
   return unique.filter(item=>{
@@ -69,7 +72,7 @@ export function renderBrief(b: Brief, markdown = false): string {
   }
   section("需要解决的冲突", conflicts.map(show));
   section("可选方案", suggestions.map(show));
-  section("请补充以下信息，可一次回答多项", b.questions.map(show));
+  section("请补充以下信息，可一次回答多项", visibleQuestions(b.questions).map(show));
 
   const changes = b.changes.filter(c => c.before !== c.after && (blocked || b.revision > 1));
   section(blocked ? "拟议改动（未写入）" : "本次变更", changes.map(({key, before, after}) =>

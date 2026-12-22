@@ -52,7 +52,7 @@ export function buildScene(root,s){
    new T.MeshBasicMaterial({transparent:true,map:new T.CanvasTexture(surf),depthWrite:false}))
  contact.rotation.x=-Math.PI/2;scene.add(contact)
  const pi=Math.PI,reduce=matchMedia("(prefers-reduced-motion: reduce)").matches
- const initial={yaw:s.kind==="feeder"?.44:.58,pitch:s.kind==="engineering"||s.kind==="case"?.57:s.kind==="feeder"?.21:.38}
+ const initial={yaw:s.kind==="ovoid"?-.15:s.kind==="feeder"?.44:.58,pitch:s.kind==="engineering"||s.kind==="case"?.57:s.kind==="feeder"?.21:.38}
  let {yaw,pitch}=initial,zoom=1,spin=false,drag=null,frame=0,last=0,split=0,target=0,dead=false
  let w=0,h=0
  const ctl=name=>root.querySelector('[data-value="'+name+'"]')

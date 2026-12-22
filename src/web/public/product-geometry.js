@@ -246,11 +246,70 @@ function other(root,s,m){
  }
 }
 
+function ovoid(root,s,m){
+ const upper=sub(root,1.42),core=sub(root,0),base=sub(root,-1.42)
+ const skin=plastic(0xb57789,.58,.015),trim=plastic(0x81495c,.46),accent=plastic(0xe7b68d,.27,.6)
+ const x=s.wired?-.88:0
+ // Revolve the same asymmetric profile for both halves; return along the
+ // inside surface so the shell is hollow in the exploded view.
+ const profile=(a,b)=>{
+   const points=[]
+   for(const inner of [false,true])for(let i=0;i<=54;i++){
+     const t=a+(b-a)*(inner?54-i:i)/54
+     const y=1.38*Math.sin(t)
+     const radius=(.965+.14*Math.sin(t))*Math.cos(t)
+     points.push(new T.Vector2(Math.max(0,radius-(inner?.074:0)),inner?y*.94:y))
+   }
+   return new T.LatheGeometry([...points,points[0]],96)
+ }
+ add(upper,profile(0,pi/2),skin,x)
+ add(base,profile(-pi/2,0),skin,x)
+ ring(base,trim,x,0,0,.952,.019)
+ ring(base,accent,x,-.026,0,.959,.009)
+ if(s.motor){
+   cyl(core,m.metal,x,.49,0,.375,.67)
+   cyl(core,m.dark,x,.155,0,.39,.08)
+   cyl(core,accent,x,.924,.123,.223,.185)
+   cyl(core,m.metal,x,.91,0,.066,.25)
+ }
+ if(s.battery){
+   cyl(core,plastic(0x477a78),x,-.56,0,.34,.78)
+   cyl(core,m.metal,x,-.956,0,.304,.024)
+ }
+ box(core,m.teal,x,-.07,0,1.23,.065,.75)
+ box(core,m.black,x+.49,-.009,.05,.16,.068,.28,.01)
+ for(let i=0;i<5;i++)box(core,accent,x-.5,-.032,-.26+.13*i,.124,.02,.059,.008)
+ if(!s.wired)return
+ cyl(base,trim,x,-1.407,0,.143,.226,.071)
+ ring(base,accent,x,-1.355,0,.132,.013)
+ const rx=1.41
+ cable(base,trim,[[x,-1.49,0],[x+.12,-1.81,.03],[-.38,-1.994,.12],[.48,-2,.15],[1.21,-1.79,.12],[rx,-1.42,.06],[rx,-1.05,.06]],.05)
+ const remote=new T.Group()
+ base.add(remote);remote.position.set(rx,-.036,.06)
+ box(remote,trim,0,0,0,.786,2.19,.457,.227)
+ box(remote,skin,0,0,.068,.795,2.16,.405,.2)
+ cyl(remote,trim,0,-1.121,0,.111,.166,.064)
+ for(const [j,y] of [.435,-.054,-.54].entries()){
+   cyl(remote,j===1?accent:trim,0,y,.273,.189,.043).rotation.x=pi/2
+   if(j===1){
+     ring(remote,m.white,0,y,.301,.07,.012).rotation.x=0
+   }else{
+     box(remote,m.white,0,y,.301,.168,.019,.014,.006)
+     if(j===0)box(remote,m.white,0,y,.301,.019,.168,.014,.006)
+   }
+ }
+ for(let j=0;j<s.levels;j++){
+   const px=(j-(s.levels-1)/2)*Math.min(.094,.49/s.levels)
+   cyl(remote,j<3?m.white:trim,px,.828,.268,.022,.012).rotation.x=pi/2
+ }
+}
+
 export function assemble(s){
  const root=new T.Group()
  const m={white:plastic(0xe9eeeb,.38),teal:plastic(0x15524e,.36),edge:plastic(0x1f3435,.39),
    green:plastic(0x26e6a8,.25),metal:plastic(0xabb9ba,.29,.7),dark:plastic(0x1a272a,.43),black:plastic(0x0c1519,.38)}
  if(s.kind==="feeder")feeder(root,s,m)
+ else if(s.kind==="ovoid")ovoid(root,s,m)
  else if(s.kind==="engineering")engineering(root,s,m)
  else other(root,s,m)
  return root

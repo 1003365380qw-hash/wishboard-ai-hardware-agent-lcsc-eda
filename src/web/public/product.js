@@ -8,7 +8,11 @@ export function productSpec(run,flow){
  const has=key=>!!p?.modules?.some(m=>m.key===key)
  const shell=flow?.shell?.tray&&flow?.shell?.lid?flow.shell:null
  const dimensions=shell?.metrics?.sizeMm
- const kind=shell?"engineering":/喂食|餵食|投饵|投餌|投喂|投餵/.test(text)?"feeder":
+ const form=[text,f.enclosure,f.features].join(" ")
+ const controls=String(f.controls||form)
+ const wired=/[线線]控|有[线線]|外接按[鍵键]/.test(controls)&&!/(?:不要|[无無]需|取消|不[用含])(?:有[线線]|[线線]控)/.test(controls)
+ const oval=/跳[蛋彈弹]|[震振][动動]蛋|[卵蛋][形型]|[椭橢][圆圓]球|[鸽鴿]子蛋/.test(form)||has("motor")&&/(?:[雞鸡]蛋|[椭橢][圆圓]形)/.test(form)
+ const kind=shell?"engineering":oval?"ovoid":/喂食|餵食|投饵|投餌|投喂|投餵/.test(text)?"feeder":
    /水杯|保温杯|保溫杯|杯盖|杯蓋|饮水杯/.test(text)?"cup":
    /闹钟|鬧鐘|閙钟|闹铃|時鐘|时钟|鬧鍾|计时器|計時器|倒计时|倒計時/.test(text)?"clock":
    /浇水|澆水|灌溉|花盆|土壤|植物/.test(text)?"plant":
@@ -21,6 +25,7 @@ export function productSpec(run,flow){
  const probe=has("probe")||/水温|水溫/.test(text)
  const keys=has("button")||/按键|按鍵/.test(f.features)
  const parts={
+  ovoid:["卵形包胶外壳",...(has("motor")?["偏心电机"]:[]),...(has("battery")?["电池"]:[]),...(wired?["引线护套","线控按键"]:[]),...(has("wireless")?["无线控制"]:[])],
   feeder:["储料仓",has("scale")?"称重出料机构":"定量出料口",...(screen?["显示面板"]:[]),...(keys?["机身按键"]:[]),...(probe?["水温探头"]:[]),...(oxygen?["溶氧探头"]:[])],
   engineering:["盖板","电路板","底座"],cup:["保温杯身",screen?"数显杯盖":"密封盖"],
   plant:["控制器","水泵接口","土壤探针"],clock:[screen?"显示面板":"状态光带","控制旋钮","底座"],
@@ -28,6 +33,7 @@ export function productSpec(run,flow){
   disc:["圆形外壳","指示环"],case:["上下盖",screen?"显示面板":"指示灯",...(has("button")?["控制键"]:[]),"接口"]
  }[kind]
  return {name,kind,aspect,parts,shell,layout:flow?.layout,dimensions,screen,probe,oxygen,keys,
+   wired,motor:has("motor"),battery:has("battery"),levels:Math.min(10,Number(form.match(/(\d+)\s*[檔档]/)?.[1])||0),
    shape:p?.shape,air:!p||has("humidity"),rgb:has("led")||/三色/.test(text+f.outputs),
    width:size[0],height:size[1],points:Number(f.points||1)}
 }
@@ -36,7 +42,7 @@ export function productPage(s,flow){
  const spec=productSpec(s.run,flow)
  const act=(value,icon,label,content="",state="")=>button("orbit",icon,content,"bare",
    'data-value="'+value+'" aria-label="'+label+'" title="'+label+'" '+state)
- const note=spec.shell?"外壳取自本次 STL 网格 · 元件为示意":"根据功能绘制 · 外形与装配待验证"+(spec.screen?" · 屏显为示例":"")
+ const note=spec.shell?"外壳取自本次 STL 网格 · 元件为示意":spec.kind==="ovoid"?"外观概念 · 尺寸、内部装配与防水性能待验证":"根据功能绘制 · 外形与装配待验证"+(spec.screen?" · 屏显为示例":"")
  return `<div id="productStage" class="product-stage">
    <canvas id="productCanvas" tabindex="0" aria-label="${h(spec.name)} 3D 预览，可拖动或使用方向键旋转"></canvas>
    <span class="product-loader" role="status">正在装配模型…</span>

@@ -7,13 +7,18 @@ import {policy} from "../../skills/wishboard-hardware/scripts/protocol.ts";
 import {evidence} from "../../skills/wishboard-hardware/scripts/evidence.ts";
 import {digestOf,journal,noteFailure,type Check} from "../../skills/wishboard-hardware/scripts/experience.ts";
 import {channelSpec} from "../engineering/channels.ts";
+import {physicalModules} from "../wish/ideas.ts";
 
 // A drawing belongs to one confirmed module design. Follow-up questions leave
 // that identity intact. Drafts and other revisions never inherit a drawing.
 const root=join("runs","schematics");
-export const sheetKey=(run:Run,suggested?:number)=>createHash("sha256").update(
-  JSON.stringify([run.state,run.brief.plan,suggested])
-).digest("hex");
+export function sheetKey(run:Run,suggested?:number){
+  const p=run.brief.plan;
+  // UI-only pin tables are not part of the drawing. A changed set of functional
+  // blocks, however, must never reuse a previously generated schematic.
+  const plan=p&&{...p,modules:physicalModules(run.state.fields,p.modules,p.needsPurpose)};
+  return createHash("sha256").update(JSON.stringify([run.state,plan,suggested])).digest("hex");
+}
 const index=(key:string)=>join(root,"sheet-"+key+".json");
 const directory=(p:string)=>lstatSync(p,{throwIfNoEntry:false})?.isDirectory();
 const file=(p:string)=>lstatSync(p,{throwIfNoEntry:false})?.isFile();
@@ -46,8 +51,9 @@ export function loadSheet(run:Run,suggested?:number){
     // The last module-only format has the same sections and geometry. Preserve
     // the original policy label and apply every readback gate below. This
     // exception never accepts a PCB, a manufacturing release or an unknown hash.
-    const legacyModule=info.policy?.version==="1.2.0"&&
-      info.policy.digest==="32b721874ddebcd89ae415654f2aada3a2d3681707b49b6f20df2527c41f9a8d"&&
+    const legacyModule=((info.policy?.version==="1.2.0"&&
+      info.policy.digest==="32b721874ddebcd89ae415654f2aada3a2d3681707b49b6f20df2527c41f9a8d")||
+      (info.policy?.version==="1.3.0"&&info.policy.digest==="c93e5bec7c2405d34211a81287a4e1eda3d9b593735c25827412cff1b57fea1f"))&&
       info.modules&&!info.channelBoard&&!info.engineering&&!info.manufacturingReady;
     if(info.policy?.digest!==policy.digest&&!legacyModule)return;
     const bytes=readFileSync(join(dir,"frames.json"));

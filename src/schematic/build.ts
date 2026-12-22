@@ -1,4 +1,5 @@
 import {spawnSync} from "node:child_process";
+import {createRequire} from "node:module";
 import {mkdirSync, mkdtempSync,readFileSync,writeFileSync,lstatSync,existsSync} from "node:fs";
 import {fileURLToPath} from "node:url";
 import {join} from "node:path";
@@ -21,6 +22,8 @@ import {policy} from "../../skills/wishboard-hardware/scripts/protocol.ts";
 import {journal,digestOf,noteFailure,type Stage} from "../../skills/wishboard-hardware/scripts/experience.ts";
 import {evidence} from "../../skills/wishboard-hardware/scripts/evidence.ts";
 import {compareBoard} from "../agent/native-board.ts";
+import {rtcPlan,rtcScope,connectRTC,rtcStudy,supportsRTC} from "../engineering/rtc.ts";
+import {checkBindings} from "../parts/bind.ts";
 
 const scripts=fileURLToPath(new URL("../../.agents/skills/easyeda-eprj3/scripts/",import.meta.url));
 export const available=()=>existsSync(join(scripts,"build.js"));
@@ -47,7 +50,12 @@ export function normalize(file:string,sections?:Section[],leftPorts=new Set<stri
    const cut=line.indexOf("||");
    return {head:JSON.parse(line.slice(0,cut)),data:JSON.parse(line.slice(cut+2).replace(/\|$/,"")||"null")};
  });
+ // Certain supplier symbols contain a literal MPN over the library's live
+ // value field. Preserve the device, restore its expression, re-run native DRC.
+ const expressions=new Map<string,string>();
  for(const {head,data} of records){
+   if(head.type==="META"&&data?.attributes?.Name==="={Value}"&&data.attributes.Value&&
+      data.attributes["Manufacturer Part"]===data.title)expressions.set(data.title,data.attributes.Name);
    if(head.type==="DOCHEAD")page=data.docType==="SCH_PAGE";
    if(!page||!data)continue;
    ticket=Math.max(ticket,head.ticket||0);
@@ -58,6 +66,8 @@ export function normalize(file:string,sections?:Section[],leftPorts=new Set<stri
  page=false;
  for(const [j,{head,data}] of records.entries()){
    if(head.type==="DOCHEAD")page=data.docType==="SCH_PAGE";
+   if(head.type==="COMPONENT"&&expressions.has(data?.attrs?.Name))
+     data.attrs.Name=expressions.get(data.attrs.Name);
    // Local power symbols already use the native three-bar ground geometry.
    // Match the EDA library name without changing the GND network or labels.
    if(sections&&head.type==="META"&&data?.title==="GND"&&(data.docType===18||data.attributes?.["Global Net Name"]==="GND")){
@@ -79,6 +89,7 @@ export function normalize(file:string,sections?:Section[],leftPorts=new Set<stri
      if(page&&head.type==="ATTR"&&data?.key==="Height"&&Number(data.value)<height)data.value=String(height);
    }
    if(page&&sections&&data){
+     if(head.type==="ATTR"&&data.key==="Name"&&expressions.has(data.value))data.value=expressions.get(data.value);
      if(head.type==="COMPONENT"&&reversed.has(head.id))data.rotation=180;
      if(head.type==="ATTR"&&reversed.has(data.parentId)&&["Name","Global Net Name"].includes(data.key)){
        data.x=reversed.get(data.parentId)!-45;
@@ -186,8 +197,15 @@ export function buildModuleSheet(run:Run,suggested?:number,notify:Progress=()=>{
  return buildProject(task,design,bom,sections,false,undefined,progress,{revision:run.state.revision,title:run.brief.plan!.title,notes});
  });
 }
+export function buildRTC(run:Run,notify:Progress=()=>{}){
+ if(!supportsRTC(run))throw Error("工程与独立计时子板的器件或锁定约束不符");
+ return monitored(digestOf(["rtc",run.state.fields,run.state.locks]),notify,(progress,task)=>{
+   const rtc=rtcPlan();
+   return buildProject(task,rtc.design,rtc.bom,rtc.sections,true,undefined,progress,undefined,undefined,rtc);
+ });
+}
 function buildProject(task:string,design:Diagram,bom:string,sections:Section[],official:boolean,spec:BoardSpec|undefined,progress:Progress,
- modules?:{revision:number,title:string,notes:string[]},channel?:ReturnType<typeof channelPlan>) {
+ modules?:{revision:number,title:string,notes:string[]},channel?:ReturnType<typeof channelPlan>,rtc?:ReturnType<typeof rtcPlan>) {
  progress("核对器件与原理图连接");
  if(spec&&!official)throw Error("工程布线需要嘉立创专业版系统库");
  if(!available())throw Error("未发现 easyeda-eprj3 工程技能，请按工作台指南安装。");
@@ -197,7 +215,7 @@ function buildProject(task:string,design:Diagram,bom:string,sections:Section[],o
  }
  const dir=mkdtempSync(join("runs","schematics","design-")), project=join(dir,"WishBoard-M4");
  const source=join(dir,"design.json"),report=join(dir,"build.json"),audit=join(dir,"audit.json");
- const layout=channel?.layout??(spec?placement(design,spec):null);
+ const layout=rtc?.layout??channel?.layout??(spec?placement(design,spec):null);
  const args=["--design",source,"--dir",project,...(layout?[]:["--schematic-only"])];
  const parts=design.parts.map(({id,value})=>({id,value,at:design.sch.place[id]}));
  checkSections(sections,parts);
@@ -207,11 +225,27 @@ function buildProject(task:string,design:Diagram,bom:string,sections:Section[],o
  const save=()=>writeFileSync(source,JSON.stringify({...design,...layout},null,2)+"\n");
  save();
  const geo=JSON.parse(run("build",...args,"--geometry"));
+ const bindings=official&&layout?checkBindings(design,geo,!!rtc):[];
  progress("连接引脚与网络");
  const nets=wireSheet(design,geo,(ref,pins,leads)=>progress("",{kind:"part",ref,leads,
    pins:pins.map(({num,net,rotation,sheetAt})=>({num,net,rotation,sheetAt}))}));
  const outputs=spec&&layout?generate(dir,design,spec,layout,geo.footprints,progress):null;
  const files=outputs?.files??[];
+ if(bindings.length){
+   writeFileSync(join(dir,"pinout.json"),JSON.stringify(bindings,null,2)+"\n");
+   files.push("pinout.json");
+ }
+ const timing=rtc?rtcStudy():null;
+ if(rtc&&layout&&timing){
+   progress("仿真复核 3.3 V 总线上升时间");
+   progress("按实际引脚和焊盘布线",{kind:"layout",board:layout.board,place:layout.pcb.place,pads:geo.footprints});
+   connectRTC(layout,geo.footprints);
+   const cpl=["Designator,Mid X,Mid Y,Layer,Rotation",...Object.entries(layout.pcb.place).map(([ref,[x,y,a]])=>
+     [ref,(x*.0254).toFixed(4)+"mm",(y*.0254).toFixed(4)+"mm","Top",a].join(","))].join("\r\n");
+   const diagrams={...renderLayers(layout,geo.footprints),"waveforms.svg":timing.svg,"waveforms.csv":timing.csv,
+     "simulation.json":JSON.stringify(timing.report,null,2),"CPL.csv":cpl,"scope.txt":rtcScope};
+   for(const [name,body] of Object.entries(diagrams)){writeFileSync(join(dir,name),body);files.push(name)}
+ }
  const sweep=channel?channelSimulation(channel.spec):null;
  if(channel&&sweep&&layout){
    progress(sweep.report.summary,{kind:"estimate",channel:sweep.report,sweep:sweep.sweep});
@@ -244,19 +278,27 @@ function buildProject(task:string,design:Diagram,bom:string,sections:Section[],o
    progress("按实际铜层铺地与网络回读");
    normalize(pcbFile);
    planes=fillLayers(project,layout.board);
-   const silk=channel?Object.fromEntries(Object.entries(layout.pcb.place).map(([ref,[x,y]])=>[ref,
+   const silk=rtc?rtc.silk:channel?Object.fromEntries(Object.entries(layout.pcb.place).map(([ref,[x,y]])=>[ref,
      {x:x+(ref[0]==="J"?-115:65),y:y-14,fontSize:28,strokeWidth:5,angle:0,origin:"LEFT_BOTTOM"}])):legend(layout);
    normalize(pcbFile,undefined,new Set(),silk);
    const physical=compareBoard(pcbFile,design,layout);
    writeFileSync(join(dir,"native-pcb.json"),JSON.stringify(physical,null,2)+"\n");
    files.push("native-pcb.json");
-   if(!channel)copper={...readCopper(pcbFile,planes[0].id),planes};
+   if(!channel&&!rtc)copper={...readCopper(pcbFile,planes[0].id),planes};
    progress("地铜回读完成",{kind:"gate",key:"copper"});
  }
  progress(official?"复验图面、网表与电气规则":"复核草稿网表");
  const drawing=official&&!channel?checkDrawing(join(project,sheet),dir):null;
  run("netlist","--dir",project,"--design",source,"--audit",audit);
  const result=json(report),check=json(audit).mechanical;
+ if(official&&result.schDrc?.total){
+   const lib=createRequire(import.meta.url)(join(scripts,"lib","cli-lib.js"));
+   const final=lib.schDrc(project);
+   writeFileSync(join(dir,"final-sch-drc.json"),JSON.stringify(final,null,2));
+   if(final.passed!==true||!Array.isArray(final.violations)||final.violations.length)
+     throw Error("客户端电气检查未通过，请查看 final-sch-drc.json");
+   result.schDrc={...final,total:final.violations.length};
+ }
  // 无极性器件的方案没有 intent 报告，存在极性标记时必须检查。
  const polarity=design.parts.some(p=>p.polarity);
  if(!check.ok||!check.netcheck.match||result.erc.errors.length||result.intent?.errors.length||
@@ -277,14 +319,17 @@ function buildProject(task:string,design:Diagram,bom:string,sections:Section[],o
  const engineering=layout&&outputs&&copper?{...verify(dir,project,layout,outputs,result,run("padcheck","--dir",project,"--json")),copper}:null;
  const channelBoard=channel&&layout&&sweep?{...verifyRouting(dir,project,layout,files,result,
    run("padcheck","--dir",project,"--json"),design.sheetNames[0]),simulation:sweep.report,planes}:null;
+ const rtcBoard=rtc&&layout&&timing?{...verifyRouting(dir,project,layout,files,result,
+   run("padcheck","--dir",project,"--json"),design.sheetNames[0]),simulation:timing.report,planes}:null;
+ if(rtcBoard&&!rtcBoard.gerber.verified)throw Error("工程计时子板制板文件缺少回读验证，暂停交付");
  const info={policy,parts:design.parts.length,nets:Object.keys(nets).length,wires:design.sch.wires.length,modules,sections,
    ercErrors:result.erc.errors.length,ercWarnings:result.erc.warnings.length,layoutScore:result.lint.score,netMatch:check.ok,
    nativeVerified:!!native?.passed,readback,drawing,
-   engineering,channelBoard,
-   pending:channelBoard?[...(channelBoard.gerber.verified?[]:["Gerber 与钻孔比对"]),"物料与封装实物匹配","额定值及容差","负载和实测波形","可制造性复审"]:
+   engineering,channelBoard,rtcBoard,
+   pending:rtcBoard?["供电与总线实测","排针装配与坐标角度","外部主控固件","整机集成与实样测试"]:channelBoard?[...(channelBoard.gerber.verified?[]:["Gerber 与钻孔比对"]),"物料与封装实物匹配","额定值及容差","负载和实测波形","可制造性复审"]:
      engineering?[...(engineering.gerber?.verified?[]:["Gerber 与钻孔比对"]),"完整器件模型与实测波形","外壳实物试装","回流与可制造性复审"]:
      [...(modules?["器件选型与真实引脚核对","封装匹配"]:[]),"电路仿真","PCB 布局布线与连通性","PCB DRC","Gerber 与钻孔比对","外壳配合","实物测试"],
-   manufacturingReady:false,scope:channelBoard?"独立通道共地，通用 0603 与 2.54 mm 排针封装，未绑定下单料号。"+channelBoard.simulation.note:
+   manufacturingReady:false,scope:rtcBoard?rtcScope:channelBoard?"独立通道共地，通用 0603 与 2.54 mm 排针封装，未绑定下单料号。"+channelBoard.simulation.note:
      engineering?"所有测点均在板上，底层及内层已铺地。走线图隐藏铜面。坐标表按顶层封装原点生成，需复核贴装旋转。"+engineering.enclosure.scope:
      official?"已通过本机原理图检查。未生成 PCB 或制造文件，未做实物验证。":
      modules?"模块级原理图草稿。"+modules.notes.join("")+"尚未绑定封装，无 PCB 或制造文件。":

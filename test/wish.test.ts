@@ -12,12 +12,13 @@ const one=analyze(start,original);
 const two=analyze(one.state,reply);
 const three=analyze(two.state,"再增加一個測點，保留接口和指示燈位置。");
 
-test("首版依据原句，不猜预算以外的条件，追问首批、尺寸、孔、输出与测点",()=>{
+test("首版未指定批量时保留原始需求，按试样处理，追问尺寸、孔、输出与测点",()=>{
   const {brief,state}=one;
   assert.equal(brief.status,"needs_input");
   assert.deepEqual(state.fields,{budgetCny:50,product:"3D 打印耗材干燥盒",function:"温湿度监测",enclosure:"沿用现有外壳"});
   assert.deepEqual(state.locks,["enclosure"]);
-  for(const term of ["首批","供电","安装孔","长和宽","输出","测点"])
+  assert.ok(!brief.questions.some(q=>/首批|批量/.test(q)));
+  for(const term of ["供电","安装孔","长和宽","输出","测点"])
     assert.ok(brief.questions.some(q=>q.includes(term)),term);
   assert.ok(!brief.addresses);
   for(const src of Object.values(state.sources)) assert.ok(original.includes(src.evidence));

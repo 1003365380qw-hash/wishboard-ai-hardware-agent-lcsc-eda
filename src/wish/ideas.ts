@@ -2,6 +2,8 @@ import {simplify} from "./local.ts";
 import type {Fact,Fields,State} from "./types.ts";
 import matches from "../parts/module-parts.json" with {type:"json"};
 import stock from "../parts/snapshot.json" with {type:"json"};
+import {chargingIntent} from "../web/public/product-intent.js";
+import padMap from "../parts/pad-map.json" with {type:"json"};
 
 // 产品卡仅提供设计建议。未经用户确认的模块、结构和器件不能写入需求或参与整板核价。
 type Profile = [pattern:RegExp,title:string,goal:string,shape:string,blocks:string,question:string,sample:string];
@@ -104,7 +106,11 @@ const units:Record<string,[string,string,string?]>={
   adc:["模拟采集","保护、输入范围和精度需核算","C700177"],
   ir:["红外接收","核对发射端波长、距离和抗环境光能力","C264296"],
   uart:["串口输出","确认电平和线序，连接电脑可能还需转接器","C2932698"],
-  usb:["Type-C 接口","仅作电源端口候选，数据接口需另选","C7507407"],
+  usb:["Type-C 接口","仅作电源端口候选，数据接口需另选","C7507408"],
+  phoneTx:["手机无线发射","匹配发射模组、线圈和散热，不能用电芯充电芯片替代"],
+  budsTx:["耳机无线发射","核对小功率发射模组、线圈位置与异物检测"],
+  watchTx:["手表充电模组","按指定手表核对兼容模组、供电和安装尺寸"],
+  tabletOut:["有线充电输出","独立核对供电协议、端口电流、限流和温升"],
   battery:["电池连接","确认电池类型、极性、保护和续航"],
 };
 export const blockLabels=Object.fromEntries(Object.entries(units).map(([key,[label]])=>[key,label]));
@@ -232,6 +238,48 @@ function selectedModules(ids:Set<string>,undecided:boolean) {
    return {key,label,note,...(part?{code,mpn:part.mpn,package:part.package,brand:part.brand}:{})};
  });
 }
+type ModuleChoice=ReturnType<typeof selectedModules>[number];
+// Re-evaluate legacy plans for display, quotes and drawing without modifying project history.
+export function physicalModules(f:Fields,modules:ModuleChoice[],undecided=false){
+ const intent=chargingIntent(f);
+ const ids=new Set(modules.map(m=>m.key));
+ if(intent.dock){
+   if(!ids.has("battery")&&!/内[置建]电池|內[置建]電池|锂电池|鋰電池/.test(String(f.power)))ids.delete("charge");
+   if(intent.phone)ids.add("phoneTx");
+   if(intent.watch)ids.add("watchTx");
+   if(intent.buds)ids.add("budsTx");
+   if(intent.outlet)ids.add("tabletOut");
+   if(intent.time){ids.add("clock");ids.add("display");}
+   if(intent.alarm)ids.add("buzzer");
+ }
+ const known=selectedModules(new Set([...ids].filter(k=>Object.hasOwn(units,k))),undecided);
+ const excluded=String(f.excludeParts??"").toUpperCase().split(/[、,，\s]+/);
+ const required=String(f.requireParts??"").toUpperCase().split(/[、,，\s]+/);
+ return known.map((m):ModuleChoice=>{
+   const previous=modules.find(p=>p.key===m.key);
+   if(m.key==="usb"&&required.includes("C7507407"))
+     return {...m,code:"C7507407",mpn:stock.C7507407.mpn,brand:stock.C7507407.brand,package:stock.C7507407.package,
+        note:"指定母座的官方库回读料号不符，已暂停报价和实板绑定。"};
+   if(previous?.code&&previous.code!==m.code&&!(previous.code==="C7507407"&&m.key==="usb")){
+     const {key,label,code,mpn,brand,package:pkg,note}=previous;
+     return {key,label,note,code,mpn,package:pkg,brand};
+   }
+   if(intent.dock&&m.key==="power"&&!undecided&&ids.has("clock")){
+     const {mpn,brand}=stock.C82942;
+     return {...m,code:"C82942",mpn,brand,package:stock.C82942.package,label:"时钟逻辑稳压",
+       note:"仅供独立 5 V 辅助输入降至 3.3 V，不能直接接快充高压或给发射模组供电"};
+   }
+   return m;
+ }).map((m):ModuleChoice=>{
+   if(m.code&&excluded.includes(m.code))return {key:m.key,label:m.label,note:"候选已按排除条件移除，需要匹配替代型号。"};
+   return m;
+ });
+}
+export function libraryMatch(m:ModuleChoice){
+ const item=m.code&&Object.hasOwn(padMap,m.code)?padMap[m.code as keyof typeof padMap]:null;
+ if(!item||item.mpn!==m.mpn||item.package!==m.package)return null;
+ return item;
+}
 export function concept(f:Fields,advice?:import("./types.ts").Advice) {
  const p=String(f.product||""), purpose=String(f.function||"");
  if(advice){
@@ -239,7 +287,7 @@ export function concept(f:Fields,advice?:import("./types.ts").Advice) {
    const ids=new Set(advice.blocks.filter(key=>Object.hasOwn(units,key)));
    const needsPurpose=!purpose&&!f.features;
    if(!ids.size){ids.add("mcu");ids.add("power");}
-   return {title:p||purpose||"新产品",shape:advice.shape,modules:selectedModules(ids,needsPurpose),
+   return {title:p||purpose||"新产品",shape:advice.shape,modules:physicalModules(f,selectedModules(ids,needsPurpose),needsPurpose),
      todo:advice.questions??(advice.question?[advice.question]:[]),needsPurpose,summary:advice.summary};
  }
  const intent=positive([p,purpose,f.features,f.outputs,f.power].filter(Boolean).join("。"));
@@ -285,7 +333,7 @@ export function concept(f:Fields,advice?:import("./types.ts").Advice) {
  }
  if(!todo.length&&ids.has("wireless")&&!f.batch)todo.push("希望用手机直接读取，还是通过网关远程查看？");
  if(!profile&&!purpose)todo.push("这个产品要为谁解决什么问题？描述一次使用过程就可以。");
- const modules=selectedModules(ids,cup&&!purpose);
+ const modules=physicalModules(f,selectedModules(ids,cup&&!purpose),cup&&!purpose);
  const shape=profile?.[3]??"wide", title=p||profile?.[1]||purpose||"新产品";
  const summary=cup&&!purpose?"我先把杯盖里的可用空间按圆形估计。确认你想用它做什么后，再安排传感器和供电。":
    ids.has("hid")?"可以让电脑把它识别成 USB 键盘。按下实体键时发送一组快捷键，由电脑上的软件执行操作。需要显示实际状态时，还要让软件把结果传回按键板。":

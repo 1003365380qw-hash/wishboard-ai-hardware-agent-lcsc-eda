@@ -1,4 +1,6 @@
 import {channelSpec} from "../engineering/channels.ts";
+import {physicalModules,libraryMatch} from "./ideas.ts";
+import {supportsRTC} from "../engineering/rtc.ts";
 import {existsSync,lstatSync,mkdirSync,mkdtempSync,readFileSync,readdirSync,writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {analyze,emptyState,validValue} from "./analyze.ts";
@@ -132,6 +134,11 @@ export function review(d:Dialog) {
 export function viewDialog(d:Dialog) {
   const chat=d.chat.map(t=>({...t,questions:visibleQuestions(t.questions)}));
   const run=d.run&&{...d.run,brief:{...d.run.brief,questions:visibleQuestions(d.run.brief.questions)}};
+  if(run?.brief.plan){
+    const p=run.brief.plan;
+    run.brief.plan={...p,modules:physicalModules(run.state.fields,p.modules,p.needsPurpose)
+      .map(m=>({...m,device:libraryMatch(m)}))};
+  }
   return {run,anchor:d.anchor,chat,versions:d.versions,draft:d.draft,reason:review(d),drawing:drawingOffer(d)};
 }
 export function drawingOffer(d:Dialog){
@@ -144,6 +151,7 @@ export function drawingOffer(d:Dialog){
   const suggested=b.fields.voltageV||b.locks.includes("voltageV")?undefined:
     b.proposedInputV??(delegated?proposedInput(b.advice?.summary??""):undefined);
   return {kind:p?"modules":"board",suggested,...(p&&d.run&&channelSpec(d.run)?{channel:true}:{}),
+    ...(d.run&&!d.draft&&supportsRTC(d.run)?{rtc:true}:{}),
     ready:!d.draft||requested||!p||!!suggested||!!b.advice?.schematicReady||!b.questions.length};
 }
 export function requestSheet(d:Dialog,text:string) {

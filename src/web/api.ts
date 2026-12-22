@@ -11,10 +11,10 @@ import {bill} from "../parts/csv.ts";
 import {modelList,agentArgs,type AgentOptions} from "../wish/codex.ts";
 import {dialog,viewDialog,checkDialog,confirmDesign,context,saveAnswer,requestSheet,wantsSheet,acceptBudget} from "../wish/dialog.ts";
 import {discuss,type Progress} from "./codex-client.ts";
-import {startsProduct,detectProduct} from "../wish/ideas.ts";
+import {startsProduct,detectProduct,physicalModules,libraryMatch} from "../wish/ideas.ts";
 import {queryLcsc} from "../parts/lcsc-client.ts";
 import {lcscQuote} from "../parts/lcsc.ts";
-import {costLine} from "../parts/cost.ts";
+import {batchQuotes} from "../parts/batches.ts";
 import type {Catalog} from "../parts/catalog.ts";
 import snapshot from "../parts/snapshot.json" with {type:"json"};
 import modules from "../parts/module-parts.json" with {type:"json"};
@@ -207,22 +207,17 @@ export async function inquire(input:Input) {
   const d=input.anchor!==undefined?dialog(project):undefined;
   const run=d?.anchor===input.anchor&&d?.run?d.run:selected(input,project,revision(input.revision));
   const plan=run.brief.plan;
-  const batch=run.state.fields.batch;
+  const batch=run.state.fields.batch??1;
   if(!plan)throw Error("请先生成候选模块");
-  if(typeof batch!=="number")throw Error("请在设计对话中先说明首批数量，例如首批 100 块。");
-  const codes=[...new Set(plan.modules.flatMap(m=>m.code?[m.code]:[]))];
+  if(typeof batch!=="number"||!Number.isSafeInteger(batch)||batch<=0)throw Error("试样数量必须是正整数");
+  const picks=physicalModules(run.state.fields,plan.modules,plan.needsPurpose);
+  const quantities:Record<string,number>={};
+  for(const m of picks)if(m.code&&libraryMatch(m))quantities[m.code]=(quantities[m.code]??0)+1;
+  const codes=Object.keys(quantities);
   const catalog:Catalog={...snapshot};
   for(const [code,part] of Object.entries(modules))catalog[code]={code,...part,url:"",datasheet:null,
     specs:{},moq:1,stock:null,reference:null,fetchedAt:"",pageAt:null};
   if(!codes.length||codes.some(code=>!Object.hasOwn(catalog,code)))throw Error("请先核对候选料号");
-  const {quote}=lcscQuote(codes,await queryLcsc(codes),catalog);
-  const items:Record<string,ReturnType<typeof costLine>>={};
-  let subtotal=0,priced=0;
-  for(const [code,item] of Object.entries(quote.items)){
-    const row=costLine({...item,reference:null},1,batch,0);
-    items[code]=row;
-    if(row.totalMicros!==null){subtotal+=row.totalMicros;priced++;}
-  }
-  if(!Number.isSafeInteger(subtotal))throw Error("采购小计过大，请减少数量后重试");
-  return {items,subtotal,priced,quotedAt:quote.quotedAt};
+  const {quote,warnings,queriedAt}=lcscQuote(codes,await queryLcsc(codes),catalog);
+  return {...batchQuotes(quote,quantities,batch),warnings,queriedAt};
 }

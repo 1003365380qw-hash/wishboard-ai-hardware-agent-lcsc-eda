@@ -210,15 +210,20 @@ export function createServer() {
         let payload;
         let key="";
         const frames:unknown[]=[];
-        if(data.kind==="modules"){
+        if(data.kind==="modules"||data.kind==="rtc"){
           if(typeof data.project!=="string"||data.official||data.engineering||data.selection)
             throw new RequestError(400,"模块草稿只能从已确认的项目生成。");
           const d=checkDialog(data.project,data.anchor);
           const offer=drawingOffer(d);
           if(!d.run||d.draft||offer?.kind!=="modules"||d.run.state.revision!==data.revision)
             throw new RequestError(400,"请先确认当前方案，再生成模块原理图。");
-          payload={modules:d.run,suggested:offer.suggested};
-          key=sheetKey(d.run,offer.suggested);
+          if(data.kind==="rtc"){
+            if(!offer.rtc)throw new RequestError(400,"当前方案不支持独立计时板");
+            payload={rtc:d.run};
+          }else{
+            payload={modules:d.run,suggested:offer.suggested};
+            key=sheetKey(d.run,offer.suggested);
+          }
         }else{
           const options=selection?.options;
           if(!options||typeof data.index!=="number"||!Number.isInteger(data.index)||!options[data.index])

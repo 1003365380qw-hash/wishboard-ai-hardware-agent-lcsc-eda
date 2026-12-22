@@ -52,6 +52,7 @@ export function mountStudio(root,s,spec,download){
      const previous=view?.camera()
      view?.dispose(false)
      view=buildScene(root,model?{...spec,model,intent,showParts}:spec,previous)
+     root.querySelector("canvas").style.opacity="1"
      loader.hidden=true;root.dataset.ready="true"
      if(model){
        const text=model.parts.length+" 件 · 网格闭合 · 无实体干涉"
@@ -72,6 +73,7 @@ export function mountStudio(root,s,spec,download){
    state("计算尺寸并检查实体…")
    loader.hidden=false;loader.textContent=active?"正在重建结构…":"正在装配模型…"
    if(!active)return display(ticket)
+   if(view)root.querySelector("canvas").style.opacity=".35"
    status.firstElementChild.textContent="正在检查结构";status.lastElementChild.textContent=""
    timer=setTimeout(()=>{
      try{

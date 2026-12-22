@@ -8,6 +8,7 @@ const codes={mcu:"MCU",power:"PWR",button:"KEY",clock:"RTC",led:"LED",display:"D
 const button=(key,n,body,x,y,k=1)=>`<g transform="translate(${x} ${y}) scale(${k})" data-act="module" data-value="${n}" data-block="${key}" class="module-shape">
  ${R(-47,-34,94,74,8,"transparent")}${body}${T(0,51,codes[key]||"I/O",13)}</g>`
 Object.assign(codes,{scanner:"SCAN",sound:"VOICE",pressure:"FORCE",servo:"PWM",signal:"DSP",comm:"BUS",oxygen:"O2"})
+Object.assign(codes,{phoneTx:"TX-P",watchTx:"TX-W",budsTx:"TX-B",tabletOut:"OUT"})
 function block(key) {
  const pad=rep(6,n=>R(-34+n*12,24,8,12,1,metal)+R(-34+n*12,-36,8,12,1,metal))
  const led=R(-31,-14,62,31,5,metal)+R(-23,-11,46,25,3,"#85390b")+R(-20,-11,40,21,4,"#fca518")+R(-14,-8,28,13,4,"#fff0bd")

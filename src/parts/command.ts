@@ -103,7 +103,7 @@ export async function runParts(run:Run,settings:Settings,inputs:Inputs) {
   const {project,revision}=run.state;
   const prior=revision<=1?undefined:demo?example(demo,revision-1):inputs.baseline??readRevision(project,revision-1)?.run;
   let baseline;
-  if(prior && prior.brief.status==="ready_for_review" && prior.state.fields.batch===report.batch) {
+  if(prior && prior.brief.status==="ready_for_review" && (prior.state.fields.batch??1)===report.batch) {
     try { baseline=select(prior,catalog,cfg); }
     catch { /* 旧版可能使用本阶段不支持的电路，不影响当前清单。 */ }
   }

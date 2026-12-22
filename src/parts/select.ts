@@ -36,8 +36,8 @@ export function blockers(run:Run) {
   if(!Number.isSafeInteger(f.layers)||Number(f.layers)<2||Number(f.layers)>32||Number(f.layers)%2) errors.push("请明确双层板或 4 至 32 层的偶数铜层叠层。");
   if(!f.outputs || String(f.outputs).split("、").some(o=>!["串口","UART","灯光提示","无需输出"].includes(o)))
     errors.push("本版可选串口、灯光提示或无需输出，未计入屏幕和无线模块。");
-  if(!Number.isSafeInteger(f.batch) || Number(f.batch)<1 || !Number.isFinite(f.budgetCny) || Number(f.budgetCny)<=0)
-    errors.push("请明确首批数量和每板元器件人民币预算。");
+  if(!Number.isSafeInteger(f.batch??1) || Number(f.batch??1)<1)errors.push("试样数量必须是正整数。");
+  if(!Number.isFinite(f.budgetCny) || Number(f.budgetCny)<=0)errors.push("请明确每板元器件人民币预算。");
   if(run.state.locks.includes("indicator") && String(f.excludeOutputs).includes("灯光提示"))
     errors.push("已锁定指示灯，排除灯光提示前请先核对约束。");
   if(run.state.locks.includes("sensor") && !f.sensor) errors.push("已锁定传感器，请补充原传感器型号。");
@@ -79,7 +79,7 @@ export function select(run:Run, catalog:Catalog, config:Settings=defaults):Selec
   const {project,revision,fields:f,locks}=state;
   const {strategy,sparePct,quote}=config;
   if(!Number.isInteger(sparePct) || sparePct<0 || sparePct>100) throw Error("备料比例须为 0 至 100 的整数百分比");
-  const batch=Number(f.batch), points=Number(f.points), budgetCny=Number(f.budgetCny);
+  const batch=Number(f.batch??1), points=Number(f.points), budgetCny=Number(f.budgetCny);
   const budget=total(toMicros(String(budgetCny))*batch);
   const serial=/串口|UART/i.test(String(f.outputs));
   const lamp=locks.includes("indicator") || String(f.outputs).includes("灯光提示");

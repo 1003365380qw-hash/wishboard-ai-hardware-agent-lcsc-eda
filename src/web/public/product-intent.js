@@ -7,7 +7,8 @@ function positive(text){
 export function chargingIntent(f){
  const t=[f.product,f.function,f.features,f.enclosure,f.connector,f.mounting,f.outputs,f.controls].map(positive).join(" ")
  const stand=/(?:平板|iPad).{0,14}(?:支架|[托底]座|立架|架子|[竖豎]放)|(?:架|托|支[撐撑]|放置|放).{0,12}(?:平板|iPad)/i.test(t)
- const dock=/充[电電](?:[底基台臺座站架盘盤墊垫器]|全家|套装)|[无無][线線]充|[磁吸]充|magsafe|charging (?:dock|stand|pad)|Qi2/i.test(t)
+ const dock=/充[电電](?:[底基台臺座站架盘盤墊垫]|全家|套装)|magsafe|charging (?:dock|stand|pad)|Qi2/i.test(t)||
+  /[无無][线線]充|磁吸充|充[电電]器/.test(t)&&/手机|手機|iphone|watch|手[錶表]|airpods|耳[機机]|[发發]射/i.test(t)
  const enabled=dock||stand
  return {enabled,dock,tablet:stand,phone:dock&&/iphone|手机|手機|magsafe|qi2/i.test(t),
    watch:dock&&/watch|手[錶表]|腕[表錶]/i.test(t),buds:dock&&/airpods|耳[机機]|[耳充][仓倉]|[耳机機]盒/i.test(t),

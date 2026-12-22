@@ -1,4 +1,5 @@
 import type {Run} from "../wish/store.ts";
+import {physicalModules} from "../wish/ideas.ts";
 import type {Diagram} from "./design.ts";
 import {addSection,type Section} from "./sections.ts";
 import {csv} from "../parts/csv.ts";
@@ -8,6 +9,7 @@ import {csv} from "../parts/csv.ts";
 const logic="VIO",g="GND",load="VACT";
 const i2c=["SDA","SCL"];
 const channels:Record<string,string[]>={
+  phoneTx:["PHONE_EN"],budsTx:["BUDS_EN"],watchTx:["WATCH_EN"],tabletOut:["OUT_EN"],
   probe:["TEMP_DQ"],oxygen:["O2_ADC"],scale:["WT_DATA","WT_CLK"],display:i2c,clock:i2c,env:i2c,
   light:i2c,baro:i2c,motion:i2c,memory:i2c,gas:i2c,adc:i2c,range:i2c,
   motor:["M_IN1","M_IN2"],button:["KEY_IN"],buzzer:["BUZ_EN"],uart:["TX","RX"],
@@ -18,7 +20,7 @@ const channels:Record<string,string[]>={
   signal:["SIG_IN"],timer:["TIMER_OUT"],servo:["SERVO_PWM"],slot:["SD_CS","SD_CLK","SD_MOSI","SD_MISO"],
   scanner:["SCAN_TX","SCAN_RX"]
 };
-const actuators=new Set(["motor","servo","drive","vibration"]);
+const actuators=new Set(["motor","servo","drive","vibration","phoneTx","budsTx","watchTx","tabletOut"]);
 const base=new Set(["mcu","power","battery","usb","charge"]);
 type Module={id:string,title:string,nets:string[]};
 const pins=(nets:string[])=>Object.fromEntries(nets.map((n,j)=>[String(j+1),n]));
@@ -28,7 +30,7 @@ export function moduleDesign(run:Run,suggested?:number) {
   if(/(?:不需要|无需|不用|無需|不要|无|無)\s*(?:主控|MCU|单片机|單片機)/i.test([run.brief.text,f.function,f.features,f.mcu].join(" ")))
     throw Error("工程禁止添加主控。请核对无源支路、阻容值、通道数、接口与板框，当前条件不能套用控制板。");
   if(!plan||plan.needsPurpose)throw Error("请先确定产品用途");
-  const keys=new Map(plan.modules.map(m=>[m.key,m.label]));
+  const keys=new Map(physicalModules(f,plan.modules).map(m=>[m.key,m.label]));
   // Older projects used one generic probe/signal key even for two different sensors.
   const text=[f.function,f.features,f.outputs].filter(Boolean).join("。");
   // Preserve the role of the input. Hall sensors can sense doors, position or speed.
@@ -115,7 +117,8 @@ function arrange(design:Diagram,groups:Map<string,Module[]>,power:string[],charg
   };
   const pulls=design.parts.filter(p=>p.id.startsWith("R")).map(p=>p.id);
   const columns=[
-    [group("水温与溶氧监测","probe","oxygen"),group("称重采集与桥路","scale"),
+    [group("无线充电发射","phoneTx","budsTx","watchTx"),group("有线输出","tabletOut"),
+     group("水温与溶氧监测","probe","oxygen"),group("称重采集与桥路","scale"),
      group("环境监测","env","light","baro","gas","soil","pressure","level"),
      group("运动与位置检测","motion","hall","ir","range"),group("信号采集","signal","adc","mic")],
     [block("主控与去耦",[["U1"],["C1"]]),group("时钟与存储","clock","timer","memory","slot"),

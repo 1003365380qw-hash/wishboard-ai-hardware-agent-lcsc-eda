@@ -112,7 +112,6 @@ function suggestions(f){
   !f.boardMm&&numeric("h","板框宽度",35,"mm"),
   f.holes==null&&choice("holes","固定方式",["无安装孔","2 个安装孔","4 个安装孔"]),
   !f.bus&&choice("bus","传感器总线",["I2C1"]),
-  !f.batch&&numeric("batch","首批数量",100,"块"),
   !f.budgetCny&&numeric("budget","单板元件预算",50,"元")
  ].filter(Boolean)
  if(!fields.length)return ""
@@ -175,26 +174,48 @@ export function preview(s) {
   </section>`
 }
 export function conceptParts(s) {
- const p=s.run.brief.plan, priced=s.moduleQuote
- const candidates=p.modules.filter(m=>m.code).length
- const batch=s.run.state.fields.batch
- return `<section class="scrollpage"><div class="row"><h2>${s.tab==="cost"?"模块询价":"候选器件"} ${tag(h(p.title))}</h2>
- ${button("inquire","refresh","商城询价","",candidates?"":"disabled")}</div>
- <p class="muted">${candidates?"按每种候选暂取 1 件 / 板。选择商城询价只提交候选料号，数量档未覆盖时留空。":"先确定主要功能，再匹配器件。"} ${batch?"本批 "+h(batch)+" 块。":"请补充首批数量以核对阶梯价。"}</p>
- <table class="bill"><thead><tr><th>功能</th><th>候选型号 / 立创编号</th><th>封装</th><th>采购量</th><th>单价</th></tr></thead>
- <tbody>${p.modules.map((m,j)=>{
-   const q=priced?.items?.[m.code]
-   return `<tr><td>${button("module","",h(m.label),"bare",'data-value="'+j+'"')}</td>
-    <td>${h(m.mpn||"待选型")}<small>${h(m.code)}</small></td><td>${h(m.package||"—")}</td>
-    <td>${q?.buy||"—"}</td><td>${q?.unit?"¥"+h(q.unit):"—"}</td></tr>`
- }).join("")}</tbody></table>
- ${priced?`<p>${h(priced.quotedAt)} · 已匹配数量档 ${priced.priced} 项。${priced.priced?"已核价项目小计 "+money(priced.subtotal):"请补充匹配采购量的报价。"}</p>`:""}
- <p class="hint">未核对接口、电源、外围元件和结构，不能据此判断整板是否符合预算。</p></section>`
+ const p=s.run.brief.plan,quoted=s.moduleQuote,comparing=s.tab==="cost"
+ const verified=p.modules.filter(m=>m.device)
+ const count=new Set(verified.map(m=>m.code)).size
+ const batch=s.run.state.fields.batch??1
+ const priced=comparing?quoted?.rows.find(r=>r.batch===s.compareCount)??quoted:quoted
+ const sample=s.run.state.fields.batch?"本批 "+qty(batch)+" 块":"默认试样 1 块"
+ const detail=quoted&&comparing?'<table class="tier-sheet"><thead><tr><th>板数</th><th>已核价料号</th><th>已核价小计</th><th>候选件均摊 / 板</th><th>库存不足</th></tr></thead><tbody>'+
+   quoted.rows.map(row=>'<tr '+(row.batch===priced.batch?'class="tier-on"':'')+'><td>'+button("tier","",qty(row.batch)+" 块","plain-link",'data-value="'+row.batch+'"')+
+   '</td><td>'+row.priced+' / '+count+'</td><td>'+(row.priced?money(row.subtotal,1,4):"缺价")+'</td><td>'+(row.complete?money(row.subtotal,row.batch,4):"—")+'</td><td>'+row.short+' 项</td></tr>').join("")+
+   '</tbody></table><h3>'+qty(priced.batch)+' 块采购明细</h3>':""
+ const estimate=comparing&&!quoted?'<p class="hint">点击「商城询价」比较 1、5、10、50、100、500、1,000 块的采购价，切换数量不会修改方案。</p>':""
+ const detailRow=(m,j)=>{
+   const q=priced?.items?.[m.code],d=m.device
+   return '<tr><td>'+button("module","",h(m.label),"bare",'data-value="'+j+'"')+'</td><td>'+h(m.mpn||"待选型")+'<small>'+h(m.code)+'</small></td><td>'+h(m.package||"—")+
+    (d?'<small>'+button("module","",d.pinout.length+' 脚 · '+d.padCount+' 焊盘 ↗',"plain-link",'data-value="'+j+'"')+'</small>':"")+
+    '</td><td>'+(q?qty(q.buy)+(q.spare?'<small>需 '+qty(q.need)+' 件</small>':""):m.code?qty(priced?.batch??batch)+' 件待核':"—")+
+    '</td><td>'+(q?.unit?'¥'+h(q.unit):q?"缺价":"—")+(q?.tierMin?'<small>'+qty(q.tierMin)+' 件起</small>':"")+'</td></tr>'
+ }
+ return '<section class="scrollpage procurement"><div class="row"><h2>'+(comparing?"批量采购比价":"器件与封装")+' '+tag(h(p.title))+'</h2><div class="row">'+
+   (comparing?button("tab","list","物料清单","",'data-value="bom"'):button("bulk","bars","批量比价","",count?"":"disabled"))+
+   button("inquire","refresh",quoted?"刷新报价":"商城询价","primary",count?"":"disabled")+'</div></div>'+
+   '<p class="muted">'+sample+' · 嘉立创库已匹配 '+verified.length+' / '+p.modules.length+' 个模块，点引脚数查看对应焊盘。每个模块暂按 1 件 / 板，同料号合并后按起订量和步长计算。</p>'+
+   (s.drawing?.rtc&&!comparing?'<div class="row rtc-entry"><span><strong>独立计时子板</strong><small>3.3 V · I²C · 25.4 × 25.4 mm · 不含主控、显示和充电</small></span>'+
+   button("rtc","board",s.rtcBoard?"查看子板":"生成子板并复验","")+'</div>':"")+
+   estimate+detail+'<table class="bill"><thead><tr><th>功能</th><th>型号 / 立创编号</th><th>封装与引脚</th><th>采购量</th><th>商城单价</th></tr></thead><tbody>'+
+   p.modules.map(detailRow).join("")+'</tbody></table>'+
+   (priced?'<p>'+h(new Date(quoted.queriedAt).toLocaleString("zh-CN"))+' · '+(priced.priced?'已核价 '+priced.priced+' 项，小计 '+money(priced.subtotal,1,4):'本数量没有可用报价')+
+   '。缺价不计入小计，不套用其他数量的价格。</p>'+list(quoted.warnings):"")+
+   '<p class="hint">核库只确认料号、符号引脚和封装焊盘的对应关系。整板还需核对供电、外围、网络和布线。此处只询价，不下单。</p></section>'
+}
+export function pinTable(m){
+ const d=m.device
+ if(!d)return '<p class="hint">尚无匹配的实际封装，保留为功能需求。</p>'
+ return '<h3>嘉立创 EDA 库核对</h3><p>'+h(d.footprint)+' · '+d.pinout.length+' 个引脚 · '+d.padCount+' 个焊盘</p>'+
+ '<table><thead><tr><th>引脚</th><th>库内名称</th><th>对应焊盘</th></tr></thead><tbody>'+
+ d.pinout.map(t=>'<tr><td>'+h(t.number)+'</td><td>'+h(t.name)+'</td><td>'+h(t.number)+(t.pads>1?' × '+t.pads:'')+'</td></tr>').join("")+
+ '</tbody></table><p class="muted">库快照只核对引脚与焊盘。模块原理图中的端口编号不能当作芯片脚号。</p>'
 }
 export function bom(s) {
  const c=opt(s)
  return `<section class="scrollpage"><div class="row"><h2>物料清单 ${tag(c.rows.length+" 种")}</h2>${button("bill","export","导出 BOM")}</div>
- <div class="row tools"><label class="search">${i("search")}<input id="filter" placeholder="搜索型号、用途、位号或料号" aria-label="搜索物料"></label>${button("prices","refresh","更新报价")}</div>
+ <div class="row tools"><label class="search">${i("search")}<input id="filter" placeholder="搜索型号、用途、位号或料号" aria-label="搜索物料"></label><a href="${s.result.files["report.html"]}" target="_blank" rel="noreferrer">批量比价 ${i("link",14)}</a>${button("prices","refresh","更新报价")}</div>
  <p class="muted">${qty(s.result.report.batch)} 块板 · 备料 ${s.sparePct}% · ${sources[s.source]}　点击物料查看规格及报价依据。</p>
  <table class="bill"><thead><tr><th>器件 / 型号</th><th>位号</th><th class="num">采购量</th><th class="num">单价</th><th class="num">小计</th><th>库存</th></tr></thead>
  <tbody>${c.rows.map(r=>`<tr data-search="${h([r.part.mpn,r.part.code,r.role,...r.refs].join(" "))}">

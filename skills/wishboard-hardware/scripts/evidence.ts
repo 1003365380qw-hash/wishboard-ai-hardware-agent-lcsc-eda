@@ -14,7 +14,7 @@ function requirePass(test:unknown,key:Gate,why:string):asserts test{
  if(!test)throw Object.assign(Error("工程复验未通过 · "+gates[key]+" · "+why),{check:key});
 }
 type Track={points:number[][],width:number,layer:number,net:string};
-type Part={id:string,value:string,pins:Record<string,string>};
+type Part={id:string,value:string,pins:Record<string,string>,lcsc?:string};
 type Plane={layer:number,id:string};
 export function checkStack(n:number,observed:number[],planes:Plane[],tracks:Track[],counts?:number[]){
  const ids=[1,2,...Array.from({length:Math.max(0,Math.min(30,n-2))},(_,i)=>15+i)];
@@ -61,7 +61,7 @@ export function evidence(dir:string){
  checkSectionFile(join(dir,"WishBoard-M4","sch","Schematic1",sheet+".esch2"),info.sections,design);
  passed.push("sections");
  requirePass(info.netMatch&&info.ercErrors===0&&Object.keys(nets).length===info.nets,"netlist","离线网表未通过");
- const board=info.channelBoard??info.engineering;
+ const board=info.channelBoard??info.engineering??info.rtcBoard;
  if(info.nativeVerified){
    requirePass(json("native.json").passed===true&&info.readback?.parts===info.parts&&info.readback.nets===info.nets&&
      info.readback.pins===Object.values(nets as Record<string,string[]>).flat().length&&raw("native.net").trim(),"netlist","客户端原理图或引脚数不符");
@@ -77,7 +77,17 @@ export function evidence(dir:string){
  requirePass(board.layers===n,"copper","报告层数错误");
  const segments=checkStack(n,actual.copperLayers?.map((x:{id:number})=>x.id),board.planes??board.copper?.planes,design.pcb.tracks,fab?.segmentsByLayer);
  requirePass(segments.reduce((a,b)=>a+b,0)===board.traces&&board.traces===actual.traces.length,"route","走线数不符");
- if(info.channelBoard)checkChannels(parts,sim);
+ if(info.rtcBoard){
+   const u=parts.find(p=>p.id==="U1");
+   requirePass(parts.length===7&&u?.lcsc==="C722469"&&u.pins["2"]==="VCC3V3"&&
+     u.pins["3"]==="INT_N"&&u.pins["15"]==="SDA"&&u.pins["16"]==="SCL"&&
+     Array.from({length:10},(_,i)=>String(i+5)).every(k=>u.pins[k]==="GND"),"pinout","RTC 引脚或接地要求不符");
+   requirePass(sim.limitNs===1000&&sim.frequencyKHz===100&&sim.lines?.length===2&&
+    ["SDA","SCL","INT_N"].every(net=>parts.some(p=>p.lcsc==="C23162"&&p.value==="4.7k"&&p.pins[1]==="VCC3V3"&&p.pins[2]===net))&&
+    ["SDA","SCL"].every(net=>sim.lines.some((p:{net:string;ohm:number;pF:number;worstNs:number})=>p.net===net&&p.ohm===4700&&p.pF===100&&
+     equal(p.worstNs,Math.log(7/3)*4.7*100*1.05*1.3)&&p.worstNs<=sim.limitNs)),"simulation","计时板上拉或上升时间不符");
+ }
+ else if(info.channelBoard)checkChannels(parts,sim);
  else{
    const timing=riseLimit(parts,sim.assumptions.busTargetKHz);
    requirePass(sim.phase==="routed"&&sim.passed===true&&sim.timing?.limitNs===timing.limitNs&&sim.worstV>=3&&sim.lines.length===2&&["SDA","SCL"].every(net=>

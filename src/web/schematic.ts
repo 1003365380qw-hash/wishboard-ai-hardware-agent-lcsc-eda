@@ -1,5 +1,5 @@
 import {parentPort,workerData} from "node:worker_threads";
-import {buildSchematic,buildModuleSheet} from "../schematic/build.ts";
+import {buildSchematic,buildModuleSheet,buildRTC} from "../schematic/build.ts";
 import type {Progress} from "../engineering/generate.ts";
 import {existsSync,readFileSync} from "node:fs";
 
@@ -8,7 +8,8 @@ try{
   if(!process.env.LCEDA_PRO_CLI&&existsSync(file))
     process.env.LCEDA_PRO_CLI=JSON.parse(readFileSync(file,"utf8")).executable;
   const notify:Progress=(stage,frame)=>parentPort!.postMessage({stage,frame});
-  const {dir,info}=workerData.modules?buildModuleSheet(workerData.modules,workerData.suggested,notify):
+  const {dir,info}=workerData.rtc?buildRTC(workerData.rtc,notify):
+    workerData.modules?buildModuleSheet(workerData.modules,workerData.suggested,notify):
     buildSchematic(workerData.choice,workerData.official,workerData.spec,notify);
   parentPort!.postMessage({dir,info});
 }catch(e){

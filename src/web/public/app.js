@@ -1,6 +1,6 @@
 import {icon as i} from "./icons.js"
 import {sampleStudy,studyNets,spiceDeck,sampleCSV} from "./scope.js"
-import {conceptParts} from "./views.js"
+import {conceptParts,pinTable} from "./views.js"
 import {desktop,native,initialMode,checkConnection,recentProjects,renderAgent,modeDialog,nextStep,step,finish,buildWithProgress,events} from "./agent.js"
 import {quotaControl} from "./quota.js"
 import {h,button,square,labels,strategies,sources,demos,tabs,feed,spec,bom,cost,empty,opt,codeName,partInfo,money,list,fmt,version} from "./views.js"
@@ -126,6 +126,8 @@ async function activate(run,sheet,keepProduct=false) {
  s.run=run
  s.product=keepProduct
  s.moduleQuote=null
+ s.compareCount=null
+ s.rtcBoard=null
  s.tab="preview"
  s.result=null
  s.unlock=[]
@@ -660,8 +662,26 @@ const actions={
  }),
  module:value=>{
   const m=s.run.brief.plan.modules[value]
-  show(m.label,'<h3>'+h(m.mpn||"器件待选")+'</h3><p>'+h(m.note)+'</p><p class="muted">'+[m.code,m.brand,m.package].filter(Boolean).map(h).join(" · ")+'</p><div class="end">'+button("tab","list","查看候选器件","primary",'data-value="bom"')+'</div>')
+  show(m.label,'<h3>'+h(m.mpn||"器件待选")+'</h3><p>'+h(m.note)+'</p><p class="muted">'+[m.code,m.brand,m.package].filter(Boolean).map(h).join(" · ")+'</p>'+pinTable(m)+'<div class="end">'+button("tab","list","查看候选器件","primary",'data-value="bom"')+'</div>')
  },
+ bulk:()=>{changeTab("cost");if(!s.moduleQuote)return actions.inquire()},
+ rtc:()=>task("准备独立计时子板…",async()=>{
+   if(!s.rtcBoard){
+     s.rtcBoard=await buildWithProgress({kind:"rtc",project:s.project,revision:rev(),anchor:s.anchor},
+       e=>{if(e.stage)$("busy").textContent=e.stage})
+     renderStage()
+   }
+   const {url,png,pdf,top,bottom,wave,info}=s.rtcBoard
+   const r=info.rtcBoard
+   const links=[[png,"原理图"],[top,"顶层"],[bottom,"底层"],[wave,"总线上升时间"]]
+   show("独立计时子板 · 已完成复验",'<p>'+h(info.scope)+'</p><div class="rtc-checks">'+
+     links.filter(([href])=>href).map(([href,label])=>'<a target="_blank" rel="noreferrer" href="'+h(href)+'"><img src="'+h(href)+'" alt="'+label+'">'+label+' ↗</a>').join("")+
+     '</div><p>已核对 '+info.parts+' 个元件 · '+info.nets+' 个网络 · '+r.traces+' 段走线 · '+r.vias+' 个过孔 · '+r.rats+' 条飞线</p>'+
+     '<p class="muted">'+h(r.simulation.note)+' 制板文件已回读。仍需试样和装配检查。</p><div class="end">'+
+     (pdf?'<a target="_blank" rel="noreferrer" href="'+h(pdf)+'">原理图 PDF</a>':"")+
+     '<a download="WishBoard-RTC.zip" class="primary" href="'+h(url)+'">下载子板工程</a></div>',true)
+ }),
+ tier:value=>{s.compareCount=Number(value);renderStage()},
  inquire:()=>task("正在核对候选料号与数量档…",async()=>{
    s.moduleQuote=await api("modules",{project:s.project,revision:rev(),anchor:s.anchor})
    renderStage()

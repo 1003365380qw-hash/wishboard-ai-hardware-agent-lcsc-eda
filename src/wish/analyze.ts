@@ -45,7 +45,6 @@ function questionsFor(f:Fields) {
   }
   if (!f.layers) questions.push("能用双层板吗？可回复“双层板”。");
   else if (Number(f.layers)<2||Number(f.layers)>32||Number(f.layers)%2) questions.push("嘉立创原生铜层配置支持 2 至 32 的偶数层，请确认叠层。");
-  if (!f.batch) questions.push("首批计划采购多少块板？例如首批 100 片。");
   if (!f.budgetCny) questions.push(f.productBudgetCny?"已记录整机成本目标。单独核算电路板器件时，最多可分配多少元？":"单板元器件预算上限是多少元？不含制板和贴装。");
   if (isShtDis(f.sensor) && Number(f.points)>1 && !f.bus)
     questions.push("这些 "+f.sensor+" 是否共用一条 I²C 总线？例如共用 I2C1。");

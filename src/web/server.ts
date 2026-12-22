@@ -20,8 +20,9 @@ import {studyFor} from "../engineering/interconnect.ts";
 
 const host="127.0.0.1";
 const publicDir=fileURLToPath(new URL("./public/",import.meta.url));
-const assets=/^\/(?:index\.html|[\w-][\w.-]*\.(?:css|js|woff2|svg))$/;
+const assets=/^\/(?:index\.html|[\w-][\w.-]*\.(?:css|js|wasm|woff2|svg))$/;
 const mime:Record<string,string>={
+  ".wasm":"application/wasm",
   ".png":"image/png",".pdf":"application/pdf",
   ".zip":"application/zip",
   ".js":"text/javascript; charset=utf-8", ".css":"text/css; charset=utf-8",
@@ -143,6 +144,8 @@ export function createServer() {
       const path=url.pathname;
       if(req.method==="GET" || req.method==="HEAD") {
         if(path==="/") return file(res,publicDir,"index.html");
+        if(path==="/print-worker.js") res.setHeader("Content-Security-Policy",
+          "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'");
         if(assets.test(path)) return file(res,publicDir,path.slice(1));
         if(path==="/api/connection" && process.env.WISHBOARD_DESKTOP==="1")
           return sendJson(res,{codex:await connection()});

@@ -1,0 +1,200 @@
+// Millimetres, right handed, +Z is up. Never tessellate the decorative scene.
+import init from "./manifold.js"
+import {dimensionValues} from "./product-intent.js"
+let ready
+async function kernel(){
+ if(!ready)ready=init().then(m=>{m.setup();return m.Manifold})
+ return ready
+}
+export function checkMesh(positions,indices){
+ const edges=new Map()
+ let volume=0
+ if(!indices.length||indices.length%3||positions.length%3||!positions.every(Number.isFinite))throw Error("网格数据不完整")
+ for(let j=0;j<indices.length;j+=3){
+   const A=indices[j],B=indices[j+1],C=indices[j+2]
+   for(const [u,v] of [[A,B],[B,C],[C,A]]){
+     if(u===v||u*3>=positions.length)throw Error("存在无效三角面")
+     const key=Math.min(u,v)*positions.length+Math.max(u,v)
+     const e=edges.get(key)||0
+     if(e===2||e===(u<v?1:-1))throw Error("网格存在重面或方向错误")
+     edges.set(key,e===0?(u<v?1:-1):2)
+   }
+   const [a,b,c]=[A*3,B*3,C*3],p=positions
+   const ab=[0,1,2].map(k=>p[b+k]-p[a+k]),ac=[0,1,2].map(k=>p[c+k]-p[a+k])
+   const nx=ab[1]*ac[2]-ab[2]*ac[1],ny=ab[2]*ac[0]-ab[0]*ac[2],nz=ab[0]*ac[1]-ab[1]*ac[0]
+   if(!(nx*nx+ny*ny+nz*nz>1e-18))throw Error("存在零面积三角面")
+   volume+=(p[a]*nx+p[a+1]*ny+p[a+2]*nz)/6
+ }
+ if(!Number.isFinite(volume)||volume<=0||[...edges.values()].some(e=>e!==2))throw Error("网格未闭合或法向错误")
+ return volume
+}
+export async function generateModel(intent,edits={}){
+ const p=dimensionValues(intent,edits),M=await kernel(),pool=[]
+ const keep=o=>{pool.push(o);return o}
+ const move=(o,x,y,z)=>keep(o.translate([x,y,z]))
+ const rotate=(o,angle)=>keep(o.rotate(angle))
+ const block=(x,y,z,w,d,h)=>move(keep(M.cube([w,d,h],true)),x,y,z+h/2)
+ const disk=(x,y,z,r,h,n=56)=>move(keep(M.cylinder(h,r,r,n)),x,y,z)
+ const join=(...shapes)=>keep(M.union(shapes))
+ const cut=(shape,...tools)=>keep(M.difference([shape,...tools]))
+ const rounded=(x,y,z,w,d,h,r)=>{
+   r=Math.min(r,w/2,d/2)
+   return keep(M.hull([-1,1].flatMap(a=>[-1,1].map(b=>disk(x+a*(w/2-r),y+b*(d/2-r),z,r,h,32)))))
+ }
+ const flipY=(o,y,z)=>move(rotate(o,[90,0,0]),0,y,z)
+ const flipX=(o,x,z)=>move(rotate(o,[0,90,0]),x,0,z)
+ const {width:w,depth:d,height:h,clearance:g,wall:t}=p
+ const deck=6,H=h-deck,holes=[],items=[],features=[]
+ const part=(id,name,solid,material,rise,printAxis="z")=>items.push({id,name,solid,material,rise,printAxis})
+ const feature=(type,x,y,z,extra={})=>features.push({type,x,y,z,...extra})
+ const rr=Math.min(14,w*.14,d*.17)
+ const outer=(z,height,inset=0)=>intent.kind==="disc"?disk(0,0,z,w/2-inset,height,96):
+  rounded(0,0,z,w-inset*2,d-inset*2,height,rr-inset)
+ function body(){
+  const disc=intent.kind==="disc"
+  if(disc&&(w<Math.hypot(...intent.board)+20||w<(intent.screen?100:62)))throw Error("直径不足，需给板角和面板留出间隙")
+  let tray=cut(outer(0,H),outer(t,H,t))
+  const tools=[]
+  const screws=[-1,1].flatMap(a=>[-1,1].map(b=>[a*(disc?(w/2-7)*.707:w/2-8),b*(disc?(d/2-7)*.707:d/2-8)]))
+  for(const [x,y] of screws){
+   tray=join(tray,disk(x,y,t-.5,4.6,H-t+.5,28))
+   tools.push(disk(x,y,H-12,1.3,14,28))
+   holes.push(disk(x,y,H-1,1.7,deck+2,28),disk(x,y,h-2,3.2,3,32))
+   feature("screw",x,y,h-2)
+  }
+  if(intent.usb){
+   tools.push(flipY(rounded(0,0,-8,12,6,16,2.4),d/2,H*.49))
+   feature("input",0,d/2,H*.49)
+  }
+  if(intent.outlet){
+   tools.push(flipX(rounded(0,0,-7,6.8,13,14,2.8),w/2,H*.48))
+   feature("output",w/2,0,H*.48)
+  }
+  if(intent.screen){
+   if(disc){
+     holes.push(rounded(0,0,H-1,66,22,deck+2,3))
+     feature("panelTop",0,0,h)
+   }else{
+     const sw=Math.min(78,w-32),sh=Math.min(H-2*t-1,21)
+     tools.push(flipY(rounded(0,0,-8,sw,sh,16,3),-d/2,H/2))
+     feature("panel",0,-d/2,H/2,{sw,sh})
+   }
+  }
+  if(intent.ctl&&(!disc||w>=88)){
+   const side=w>=166
+   for(const x of [-1,0,1]){
+     const at=side?56+x*10:x*11
+     if(side){
+       tools.push(flipY(disk(at,0,-7,3.15,14,28),-d/2,H/2))
+       feature("key",at,-d/2,H/2)
+     }else{
+       const y=disc?-d*.24:-d/2+10
+       holes.push(disk(at,y,H-1,3.15,deck+2,28));feature("keyTop",at,y,h)
+     }
+   }
+  }
+  if(intent.ventilation&&!disc){
+   for(let j=-3;j<=3;j++)tools.push(flipX(rounded(0,j*4,-8,Math.min(13,H-9),1.8,16,.8),-w/2,H/2))
+  }
+  tray=cut(tray,...tools)
+  part("base","底壳",tray,"body",-32)
+  if(intent.enabled)docking()
+  part("deck","可拆上盖",holes.length?cut(outer(H,deck,.18),...holes):outer(H,deck,.18),"lid",0)
+ }
+ function docking(){
+   const {phone,buds,watch,tablet}=intent
+   const row=(phone?78:0)+(buds?72:0)+(watch?50:0)
+   let left=-row/2
+   const y=tablet?-d/2+46:0
+   function mount(x,y,o,slot=false){
+     // Rectangular locator and 2 x M3 pilot holes. Support feet bolt up from below.
+     const tongue=rounded(x,y,h-3,18,10,4,2)
+     holes.push(rounded(x,y,h-3.15,18+g*2,10+g*2,4,2+g))
+     const drill=[]
+     for(const dx of [-5.5,5.5]){
+       holes.push(disk(x+dx,y,H-1,1.7,deck+2,24))
+       drill.push(disk(x+dx,y,h-4,1.25,7.7,24))
+     }
+     if(slot)holes.push(rounded(x,y-15,H-1,15,7,deck+2,2))
+     return cut(join(o,tongue),...drill)
+   }
+   function puck(x,r,small){
+     const z=h+(small?46:76),a=small?37:67
+     const turn=o=>move(rotate(o,[a,0,0]),x,y,z)
+     const foot=rounded(x,y,h,small?32:40,21,5,5)
+     const arm=rounded(x,y+5,h+3,small?14:19,9,z-h-3,4)
+     const face=turn(disk(0,0,-6,r+4.6,12,80))
+     const seat=turn(disk(0,0,.15,r+g,10,80))
+     const thru=turn(disk(0,0,-26,6.4,30,48))
+     const port=cut(join(arm,foot,face),seat,thru)
+     part(small?"wrist":"handset",small?"手表充电托":"手机磁吸托",mount(x,y,port,true), "trim",42)
+     feature(small?"watch":"phone",x,y,z,{r,a})
+   }
+   if(phone){puck(left+39,p.phoneD/2,false);left+=78}
+   if(buds){
+     const x=left+36
+     const foot=rounded(x,y,h,67,54,9,14)
+     const recess=rounded(x,y,h+4,60+2*g,46+2*g,7,11)
+     const port=rounded(x,y+13,h-1,13,7,12,2)
+     holes.push(rounded(x,y+13,H-1,13,7,deck+2,2))
+     part("earbuds","耳机充电托",mount(x,y,cut(foot,recess,port)),"trim",28)
+     feature("buds",x,y,h+4);left+=72
+   }
+   if(watch)puck(left+25,p.watchD/2,true)
+   if(tablet){
+     const oy=row?d/2-33:0
+     // A replaceable angled comb, two independent feet with a clear cable path between them.
+     const tilt=(90-p.angle)*Math.PI/180,rise=65,dy=Math.tan(tilt)
+     const gap=(p.slot+g*2)/Math.cos(tilt),lead=1-gap
+     const toe=Math.min(-27,lead-7)
+     const profile=[[toe,0],[23,0],[23,5],[9+dy*(rise-5),rise],[1+dy*(rise-5),rise],
+       [1,5],[lead,5],[lead+dy*10,15],[lead-5+dy*10,15],[lead-5,5],[toe,5]]
+     for(const dir of [-1,1]){
+       const x=dir*Math.min(w*.24,48)
+       const stand=move(rotate(keep(M.extrude([profile],30)),[90,0,90]),x-15,oy,h)
+       part(dir<0?"stand-l":"stand-r",dir<0?"平板左支架":"平板右支架",mount(x,oy,stand),"lid",55,"x")
+     }
+     feature("tablet",0,oy+1,h+5,{angle:p.angle,slot:p.slot})
+   }
+ }
+ function oval(){
+   if(h<w+3||w<5*t+8)throw Error("卵形长度或内腔不足，请加长或减薄壁厚")
+   const half=(shrink,up)=>{
+     const pts=[[0,0]]
+     for(let k=0;k<=24;k++){
+       const a=k/24*Math.PI/2
+       pts.push([k===24?0:(w/2-shrink)*Math.cos(a)*(1+(up?-.08:.08)*Math.sin(a)),(h/2-shrink)*Math.sin(a)])
+     }
+     return keep(M.revolve([pts],72))
+   }
+   // Flat split with a registering lip. No claim of water resistance.
+   const lip=move(keep(M.revolve([[[w/2-t-.9,-2],[w/2-t+.5,-2],[w/2-t+.5,2],[w/2-t-.9,2]]],72)),0,0,0)
+   const lower=cut(half(t*0,false),half(t,false))
+   let a=join(rotate(lower,[180,0,0]),lip)
+   const b=cut(half(0,true),half(t,true),disk(0,0,-1,w/2-t+.5+g+.3,3.5,72))
+   if(intent.wired)a=cut(a,disk(0,0,-h/2-1,2.1,2*t+3,28))
+   part("shell-a","下半壳",a,"body",-10,"-z");part("shell-b","上半壳",b,"body",10)
+ }
+ try{
+   if(intent.kind==="ovoid")oval();else body()
+   const parts=items.map(({solid,...meta})=>{
+     if(solid.status()!=="NoError"||solid.isEmpty())throw Error(meta.name+"实体生成失败")
+     const pieces=solid.decompose();pieces.forEach(keep)
+     if(pieces.length!==1)throw Error(meta.name+"存在脱离主体的结构")
+     const mesh=solid.getMesh()
+     const vertices=mesh.vertProperties.slice(),triangles=mesh.triVerts.slice()
+     const volume=checkMesh(vertices,triangles)
+     if(Math.abs(volume-solid.volume())>Math.max(.02,volume*.0001))throw Error("回读体积不符")
+     const {min,max}=solid.boundingBox()
+     return {...meta,vertices,triangles,volume,min,max}
+   })
+   for(let k=0;k<items.length;k++)for(let l=0;l<k;l++){
+     const a=parts[k],b=parts[l]
+     if(a.min.some((v,j)=>v>=b.max[j]-1e-5||b.min[j]>=a.max[j]-1e-5))continue
+     const intersection=keep(items[k].solid.intersect(items[l].solid))
+     if(intersection.status()!=="NoError"||intersection.volume()>.001)throw Error(a.name+"与"+b.name+"有干涉，请调整尺寸")
+   }
+   const dimensions=[0,1,2].map(i=>Math.round(10*(Math.max(...parts.map(r=>r.max[i]))-Math.min(...parts.map(r=>r.min[i]))))/10)
+   return {parts,features,dimensions,parameters:p,version:1}
+ }finally{for(const o of pool.reverse())o.delete()}
+}

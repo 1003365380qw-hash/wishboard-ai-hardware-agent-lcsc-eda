@@ -1,5 +1,6 @@
 import * as T from "./three.module.min.js"
 import {assemble} from "./product-geometry.js"
+import {printAssembly} from "./print-assembly.js"
 
 function studioEnvironment(){
  const c=document.createElement("canvas")
@@ -15,7 +16,7 @@ function studioEnvironment(){
  return map
 }
 
-export function buildScene(root,s){
+export function buildScene(root,s,previous){
  const canvas=root.querySelector("canvas")
  const renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:true,powerPreference:"low-power"})
  renderer.setPixelRatio(Math.min(devicePixelRatio,2))
@@ -26,7 +27,7 @@ export function buildScene(root,s){
  const scene=new T.Scene(),camera=new T.OrthographicCamera(-5,5,5,-5,.01,100)
  const env=studioEnvironment()
  scene.environment=env;scene.environmentIntensity=.78
- const object=assemble(s)
+ const object=s.model?printAssembly(s):assemble(s)
  const outer=new T.Group()
  outer.add(object);scene.add(outer)
  const bounds=new T.Box3().setFromObject(object),center=bounds.getCenter(new T.Vector3()),size=bounds.getSize(new T.Vector3())
@@ -136,8 +137,13 @@ export function buildScene(root,s){
     request()
    }else control(e.key==="Home"?"home":e.key==="-"?"minus":"plus")
  }
+ if(previous){
+   yaw=previous.yaw;pitch=previous.pitch;zoom=previous.zoom
+   control(previous.target?"explode":"full")
+   auto(previous.spin)
+ }
  resize()
- return {control,dispose(){
+ return {control,camera:()=>({yaw,pitch,zoom,target,spin}),dispose(release=true){
    dead=true;cancelAnimationFrame(frame);observer.disconnect()
    scene.traverse(obj=>{
      obj.geometry?.dispose()
@@ -145,6 +151,6 @@ export function buildScene(root,s){
      obj.material?.dispose()
      if(obj.isInstancedMesh)obj.dispose()
    })
-   key.shadow.dispose();env.dispose();renderer.dispose();renderer.forceContextLoss()
+   key.shadow.dispose();env.dispose();renderer.dispose();if(release)renderer.forceContextLoss()
  }}
 }

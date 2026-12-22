@@ -1,6 +1,38 @@
 .product-stage {position:relative;flex:1;min-height:0;background:#eef2f1;overflow:hidden;isolation:isolate}
 .product-stage canvas {display:block;position:absolute;inset:0;width:100%;height:100%;cursor:grab;touch-action:none}
 .product-stage canvas:active {cursor:grabbing}
+.product-stage .product-loader:not([hidden]){background:#fffffff5;padding:9px 15px;border-radius:10px;z-index:2;box-shadow:0 3px 22px #00252912}
+.print-actions{top:18px;left:50%;transform:translateX(-50%);white-space:nowrap}
+.print-actions [data-print=edit]{background:#006f5e;color:white}
+.print-actions [data-print=edit]:hover{background:#00594b;color:white}
+.product-stage.adjusting{margin-right:262px;overflow:visible}
+.adjusting .print-actions{display:none}
+.print-panel{position:absolute;top:0;bottom:0;left:100%;width:262px;background:#fff;border-left:1px solid var(--line);font-size:13px;color:#354842;z-index:3}
+.print-panel:not([hidden]){display:flex;flex-direction:column}
+.print-panel>.row{padding:10px 14px;border-bottom:1px solid var(--line);font-size:15px}
+.print-panel>.row button{height:27px;width:28px;justify-content:center}
+.print-scroll{flex:1;overflow:auto;padding:12px 16px;scrollbar-width:thin}
+.print-scroll p{font-size:12px;line-height:1.65;color:var(--muted);margin:10px 0}
+.print-swatches.row{justify-content:start;gap:8px;margin:1px 0 16px}
+.print-swatches button{width:19px;height:19px;border-radius:100%;border:2px solid white;padding:0;box-shadow:0 0 0 1px #d2dedb}
+.print-swatches button[aria-pressed=true]{outline:2px solid #008975}
+.print-swatches label{margin-left:auto;display:flex;align-items:center;gap:4px}
+.print-panel input{min-height:0;accent-color:#008673;margin:0;padding:0}
+.print-panel input[type=checkbox]{width:14px;height:14px}
+.print-scroll .dim{display:grid;grid-template-columns:1fr auto;align-items:center;gap:6px;margin-bottom:10px;font-size:13px}
+.dim output{color:#007663;font-variant-numeric:tabular-nums}
+.print-scroll .dim input{grid-column:1/-1;width:100%;height:16px;cursor:pointer}
+.print-save{padding:10px 14px 14px;border-top:1px solid var(--line)}
+.print-save span{display:block;font-size:12px;margin-bottom:8px;color:#27645a}
+.print-save>div{display:flex;gap:6px}
+.print-save button{flex:1 0 auto;border-radius:8px;padding:8px 10px;justify-content:center;background:#ecf5f2;color:#075f53;font-size:13px}
+.print-save button:first-child{background:#007965;color:white}
+.print-save button:hover{filter:brightness(.92)}
+@container(max-width:830px){
+ .product-stage:not(.adjusting) .print-actions{left:18px;top:auto;bottom:15px;transform:none}
+ .product-stage .product-tip{display:none}
+ .product-stage.adjusting [data-value=spin]{display:none}
+}
 .product-stage canvas:focus-visible {outline-offset:-3px}
 .product-loader {position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:14px;color:var(--muted)}
 .product-stage .well {position:absolute;gap:1px}

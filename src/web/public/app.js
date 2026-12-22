@@ -118,13 +118,13 @@ async function calculate(settings={},fileData=null) {
  Object.assign(s,cfg,{result,option:0,problem:""})
  upload=fileData
 }
-async function activate(run,sheet) {
+async function activate(run,sheet,keepProduct=false) {
  $("workspace").classList.remove("expanded")
  s.moduleFlow?.dispose()
  s.moduleFlow=null
  s.refining=false
  s.run=run
- s.product=false
+ s.product=keepProduct
  s.moduleQuote=null
  s.tab="preview"
  s.result=null
@@ -186,7 +186,7 @@ function renderStage() {
  scene.innerHTML=!s.run?"":s.tab==="spec"?spec(s):s.run.brief.plan?(s.tab==="preview"?studio(s):conceptParts(s)):!c?empty("尚未生成器件方案",s.problem||"请先补充完整的硬件需求。","spec","查看需求清单"):
    s.tab==="preview"?studio(s):s.tab==="bom"?bom(s):cost(s)
  scene.scrollTop=0
- if($("productStage"))productView=mountProduct($("productStage"),s,flowAt(s))
+ if($("productStage"))productView=mountProduct($("productStage"),s,flowAt(s),download)
  if($("boardwrap")) {
   $("boardwrap").querySelectorAll("[data-code]").forEach(node=>node.dataset.act="part")
   transform()
@@ -292,7 +292,7 @@ async function submitText(text,unlock,fresh) {
  if(continuing){
    s.blocked=null
    renderChat()
- }else await activate(data.run)
+ }else await activate(data.run,undefined,!fresh&&s.product)
  remember()
 }
 async function confirm(draw=false){
@@ -454,6 +454,7 @@ function exportsDialog() {
  const files=s.result?.files||{}
  const links=[["report.html","完整选型报告"],["review.csv","采购复核表"],["comparison.csv","全部方案对比"],["changes.csv","改版价差"],["quote-used.json","本次核价数据"],["quote-template.json","空白报价模板"],["selection.json","全部选型数据"]]
  show("导出文件",(s.run?menu("requirements","file","当前版本需求单","requirements.json"):"")+
+   (s.run?menu("printStudio","cube","3D 结构与打印","尺寸调整 · 3MF / 分件 STL / GLB"):"")+
    (flowAt(s)?.scope?menu("waveCSV","file","当前波形数据","CSV · 801 个采样点")+menu("netlist","file","等效仿真网表","SPICE · 独立测试激励与负载"):"")+
    (flowAt(s)?.result?'<a class="menu-item" href="'+h(flowAt(s).result.url)+'" download>'+i("export",19)+'<span>'+(flowAt(s).result.info.modules?"下载原理图包<small>原理图草稿和记录，不含仿真副本及试验板":"下载当前工程包<small>嘉立创可编辑工程和检查记录")+'</small></span></a>':"")+
    (s.drawing?.kind==="modules"&&!s.readOnly&&!s.blocked?menu("drawSheet","branch",s.drawing.channel?"生成接口板工程":"生成原理图草稿",s.draft?"同时确认当前需求并建立方案版本":"按当前方案的功能模块绘制"):"")+
@@ -586,6 +587,7 @@ const actions={
    finally{el.disabled=false;el.innerHTML=content}
  },
  scopeSettings,
+ printStudio:()=>{modal.close();s.tab="preview";s.product=true;s.openPrint=true;renderStage()},
  waveCSV:()=>download("WishBoard-waveform.csv",sampleCSV(flowAt(s).scope)),
  netlist:()=>download("WishBoard-equivalent.cir",spiceDeck(flowAt(s).scope)),
  duty:n=>{

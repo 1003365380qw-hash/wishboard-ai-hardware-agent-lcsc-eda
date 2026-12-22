@@ -1,5 +1,7 @@
 import {button,h,square} from "./views.js"
 import {icon as i} from "./icons.js"
+import {chargingIntent} from "./product-intent.js"
+import {mountStudio} from "./print-studio.js"
 
 export function productSpec(run,flow){
  const f=run.state.fields,p=run.brief.plan
@@ -12,7 +14,8 @@ export function productSpec(run,flow){
  const controls=String(f.controls||form)
  const wired=/[线線]控|有[线線]|外接按[鍵键]/.test(controls)&&!/(?:不要|[无無]需|取消|不[用含])(?:有[线線]|[线線]控)/.test(controls)
  const oval=/跳[蛋彈弹]|[震振][动動]蛋|[卵蛋][形型]|[椭橢][圆圓]球|[鸽鴿]子蛋/.test(form)||has("motor")&&/(?:[雞鸡]蛋|[椭橢][圆圓]形)/.test(form)
- const kind=shell?"engineering":oval?"ovoid":/喂食|餵食|投饵|投餌|投喂|投餵/.test(text)?"feeder":
+ const dock=chargingIntent(f)
+ const kind=dock.enabled?"station":shell?"engineering":oval?"ovoid":/喂食|餵食|投饵|投餌|投喂|投餵/.test(text)?"feeder":
    /水杯|保温杯|保溫杯|杯盖|杯蓋|饮水杯/.test(text)?"cup":
    /闹钟|鬧鐘|閙钟|闹铃|時鐘|时钟|鬧鍾|计时器|計時器|倒计时|倒計時/.test(text)?"clock":
    /浇水|澆水|灌溉|花盆|土壤|植物/.test(text)?"plant":
@@ -25,6 +28,7 @@ export function productSpec(run,flow){
  const probe=has("probe")||/水温|水溫/.test(text)
  const keys=has("button")||/按键|按鍵/.test(f.features)
  const parts={
+  station:["底座",dock.phone&&"手机磁吸托",dock.watch&&"手表充电托",dock.buds&&"耳机托",dock.outlet&&"有线输出口",dock.tablet&&"双臂平板支架",dock.time&&"时钟面板"].filter(Boolean),
   ovoid:["卵形包胶外壳",...(has("motor")?["偏心电机"]:[]),...(has("battery")?["电池"]:[]),...(wired?["引线护套","线控按键"]:[]),...(has("wireless")?["无线控制"]:[])],
   feeder:["储料仓",has("scale")?"称重出料机构":"定量出料口",...(screen?["显示面板"]:[]),...(keys?["机身按键"]:[]),...(probe?["水温探头"]:[]),...(oxygen?["溶氧探头"]:[])],
   engineering:["盖板","电路板","底座"],cup:["保温杯身",screen?"数显杯盖":"密封盖"],
@@ -46,6 +50,8 @@ export function productPage(s,flow){
  return `<div id="productStage" class="product-stage">
    <canvas id="productCanvas" tabindex="0" aria-label="${h(spec.name)} 3D 预览，可拖动或使用方向键旋转"></canvas>
    <span class="product-loader" role="status">正在装配模型…</span>
+   <div class="well print-actions">${spec.kind==="station"?"":'<button data-print="concept">外观</button>'}<button data-print="edit">${i("export",16)} 结构与打印</button></div>
+   <aside class="print-panel" hidden></aside>
    <div class="well product-modes">${act("full","cube","整机","整机",'aria-pressed="true"')}${act("explode","layers","分解","分解",'aria-pressed="false"')}</div>
    <div class="well product-corner">${act("spin","rotate","自动旋转","自动旋转",'aria-pressed="false"')}${square("expand",document.getElementById("workspace").classList.contains("expanded")?"shrink":"expand","展开或收起画布")}</div>
    <div class="product-tip">${i("rotate",15)} 拖动旋转　滚轮缩放</div>
@@ -57,18 +63,6 @@ export function productPage(s,flow){
  <div class="summary-foot"><span>${h(note)}</span><b>${spec.shell?h(spec.dimensions.join(" × "))+" mm":spec.width&&spec.height?"板框 "+h(spec.width)+" × "+h(spec.height)+" mm":"比例示意"}</b></div></section>`
 }
 
-export function mountProduct(root,s,flow){
- let view,closed=false
- const spec=productSpec(s.run,flow)
- import("./product-scene.js").then(({buildScene})=>{
-   if(closed||!root.isConnected)return
-   view=buildScene(root,spec)
-   root.querySelector(".product-loader").hidden=true
-   root.dataset.ready="true"
- }).catch(e=>{
-   if(closed)return
-   console.error(e)
-   root.querySelector(".product-loader").textContent="未能启动 3D 视图。请检查 WebView2 的硬件加速或重试。"
- })
- return {control:key=>view?.control(key),dispose(){closed=true;view?.dispose()}}
+export function mountProduct(root,s,flow,download){
+ return mountStudio(root,s,productSpec(s.run,flow),download)
 }

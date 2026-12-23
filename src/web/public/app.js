@@ -1,6 +1,6 @@
 import {icon as i} from "./icons.js"
 import {sampleStudy,studyNets,spiceDeck,sampleCSV} from "./scope.js"
-import {conceptParts,pinTable} from "./views.js"
+import {conceptParts,pinTable,sourceDetails} from "./views.js"
 import {desktop,native,initialMode,checkConnection,recentProjects,renderAgent,modeDialog,nextStep,step,finish,buildWithProgress,events} from "./agent.js"
 import {quotaControl} from "./quota.js"
 import {h,button,square,labels,strategies,sources,demos,tabs,feed,spec,bom,cost,empty,opt,codeName,partInfo,money,list,fmt,version} from "./views.js"
@@ -118,7 +118,7 @@ async function calculate(settings={},fileData=null) {
  Object.assign(s,cfg,{result,option:0,problem:""})
  upload=fileData
 }
-async function activate(run,sheet,keepProduct=false) {
+async function activate(run,sheet,keepProduct=false,sourced=null) {
  $("workspace").classList.remove("expanded")
  s.moduleFlow?.dispose()
  s.moduleFlow=null
@@ -126,6 +126,8 @@ async function activate(run,sheet,keepProduct=false) {
  s.run=run
  s.product=keepProduct
  s.moduleQuote=null
+ s.sourced=sourced
+ s.gapsOnly=false
  s.compareCount=null
  s.rtcBoard=null
  s.tab="preview"
@@ -168,7 +170,7 @@ async function openProject({demo="",project=""},revision) {
    const versions=revision?s.versions:data.versions
    Object.assign(s,data,{versions,readOnly:!!revision})
  }else s.readOnly=!!revision&&revision!==s.head
- await activate(data.run,data.sheet)
+ await activate(data.run,data.sheet,false,data.sourced)
  remember()
 }
 function changeTab(tab) {
@@ -661,9 +663,21 @@ const actions={
    try{await submitText("重新分析已保存的回答，按最新要求更新设计。",[])}finally{input.value=draft}
  }),
  module:value=>{
-  const m=s.run.brief.plan.modules[value]
-  show(m.label,'<h3>'+h(m.mpn||"器件待选")+'</h3><p>'+h(m.note)+'</p><p class="muted">'+[m.code,m.brand,m.package].filter(Boolean).map(h).join(" · ")+'</p>'+pinTable(m)+'<div class="end">'+button("tab","list","查看候选器件","primary",'data-value="bom"')+'</div>')
+  const m=(s.sourced?.rows||s.run.brief.plan.modules)[value]
+  show(m.label,'<h3>'+h(m.mpn||"尚未找到适配件")+'</h3><p>'+h(m.note)+'</p><p class="muted">'+[m.code,m.brand,m.package].filter(Boolean).map(h).join(" · ")+'</p>'+sourceDetails(m)+pinTable(m)+'<div class="end">'+button("tab","list","查看候选器件","primary",'data-value="bom"')+'</div>')
  },
+ gaps:()=>{s.gapsOnly=!s.gapsOnly;renderStage()},
+ source:value=>task("根据产品需求查找器件…",async()=>{
+   const result=await events("source",{project:s.project,revision:rev(),anchor:s.anchor,
+      searchId:value==="retry"?s.sourced.id:undefined,
+      model:s.model||undefined,effort:s.effort||undefined},e=>{if(e.stage)$("busy").textContent=e.stage})
+   s.sourced=result.sourced
+   s.gapsOnly=false
+   s.moduleQuote=result.quote
+   s.compareCount=null
+   renderStage()
+ }),
+ saveSource:()=>download("WishBoard-selection.json",JSON.stringify({revision:rev(),...s.sourced},null,2)),
  bulk:()=>{changeTab("cost");if(!s.moduleQuote)return actions.inquire()},
  rtc:()=>task("准备独立计时子板…",async()=>{
    if(!s.rtcBoard){
@@ -683,7 +697,7 @@ const actions={
  }),
  tier:value=>{s.compareCount=Number(value);renderStage()},
  inquire:()=>task("正在核对候选料号与数量档…",async()=>{
-   s.moduleQuote=await api("modules",{project:s.project,revision:rev(),anchor:s.anchor})
+   s.moduleQuote=await api("modules",{project:s.project,revision:rev(),anchor:s.anchor,searchId:s.sourced?.id})
    renderStage()
  }),
  help:()=>show("愿板使用指南",`

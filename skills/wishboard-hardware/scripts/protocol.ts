@@ -23,7 +23,8 @@ const instructions=[
 // Normalize line endings so the same checkout works on Windows and Unix.
 export const policy={name:"wishboard-hardware",version,digest:createHash("sha256")
   .update(JSON.stringify([instructions,schema,read("./protocol.ts"),read("./sections.ts"),read("./experience.ts"),
-    read("./evidence.ts"),read("./limits.ts"),read("../references/regression.md")])).digest("hex")};
+    read("./evidence.ts"),read("./limits.ts"),read("../references/regression.md"),read("./sourcing.ts"),
+    read("../references/sourcing.md")])).digest("hex")};
 
 function requireTrue(condition:unknown,message:string):asserts condition {
   if(!condition)throw Error(message);

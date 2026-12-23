@@ -4,9 +4,16 @@ export type RawDevice={
  symbol:{pins:{pinNumber:string;pinName:string}[]};
  footprint:{pads:{padNumber:string;padId:string;x:number;y:number;width:number;height:number}[]};
 };
-export function verifyDevice(code:string,part:{mpn:string;package:string},device:RawDevice) {
+export function checkLibraryIdentity(code:string,part:{mpn:string},device:RawDevice){
  if(!/^C\d+$/.test(code)||device.key!==code||device.supplierId!==code||
    ![part.mpn,part.mpn+"_"+code].includes(device.name))throw Error(code+" 器件身份与嘉立创库不一致");
+}
+export function nonSoldered(device:RawDevice){
+ return device.symbol?.pins?.some(p=>/^(?:非焊接件|非焊接器件|无需焊接件)$/.test(p.pinName?.trim()));
+}
+export function verifyDevice(code:string,part:{mpn:string;package:string},device:RawDevice) {
+ checkLibraryIdentity(code,part,device);
+ if(nonSoldered(device))throw Error(code+" 非焊接件不能作为板上封装");
  const {pins}=device.symbol,{pads}=device.footprint;
  if(!device.footprintName||!part.package||!pins.length||!pads.length||
    new Set(pins.map(p=>p.pinNumber)).size!==pins.length||

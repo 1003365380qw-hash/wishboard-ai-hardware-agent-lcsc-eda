@@ -3,6 +3,7 @@ import {mkdtemp, rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {dirname,join,resolve} from "node:path";
 import type {Readable} from "node:stream";
+import {validTerm} from "../../skills/wishboard-hardware/scripts/sourcing.ts";
 
 const server="lcsc-mcp", tool="get_component_details_list";
 class QueryError extends Error {}
@@ -23,7 +24,7 @@ async function* messages(stdout:Readable) {
   }
 }
 
-async function query(cwd:string, codes:string[]) {
+async function query(cwd:string, codes:string[], searching:boolean) {
   const child=childProcess.spawn(process.env.WISHBOARD_CODEX_BIN||"codex",["app-server"],{
     cwd, shell:false, windowsHide:true, stdio:["pipe","pipe","ignore"]
   });
@@ -66,19 +67,25 @@ async function query(cwd:string, codes:string[]) {
     send({method:"initialized",params:{}});
     const status=await call("mcpServerStatus/list",{serverName:server,detail:"toolsAndAuthOnly"});
     const entry=status.data?.find((s:{name:string})=>s.name===server);
-    const schema=entry?.tools?.[tool]?.inputSchema;
-    if(entry?.httpUrl!=="https://agent.szlcsc.com/mcp" || !schema?.properties?.product_codes ||
-       !Array.isArray(schema.required) || !schema.required.includes("product_codes"))
-      throw new QueryError("未找到匹配的立创 MCP 地址或批量详情工具");
+    const method=searching?"search_components":tool,field=searching?"keyword":"product_codes";
+    const schema=entry?.tools?.[method]?.inputSchema;
+    if(entry?.httpUrl!=="https://agent.szlcsc.com/mcp" || !schema?.properties?.[field] ||
+       !Array.isArray(schema.required) || !schema.required.includes(field))
+      throw new QueryError(searching?"未找到匹配的立创商城地址或检索工具":"未找到匹配的立创 MCP 地址或批量详情工具");
 
     const start=await call("thread/start",{cwd,ephemeral:true,approvalPolicy:"never",sandbox:"read-only"});
     const threadId=start.thread?.id;
     if(typeof threadId!=="string" || !threadId) throw new QueryError("无法建立 Codex 临时会话");
     const batches:unknown[]=[];
-    for(let i=0;i<codes.length;i+=10) {
-      const result=await call("mcpServer/tool/call",{threadId,server,tool,arguments:{product_codes:codes.slice(i,i+10)}});
+    const started=Date.now();
+    for(let i=0;i<codes.length;i+=searching?1:10) {
+      if(Date.now()-started>90000)throw new QueryError("商城查询超时，未合并不完整结果。");
+      const args=searching?{keyword:codes[i],page_size:8,on_sale_only:true}:{product_codes:codes.slice(i,i+10)};
+      const result=await call("mcpServer/tool/call",{threadId,server,tool:method,arguments:args});
+      if(searching&&result.isError){batches.push(null);continue}
       if(result.isError) throw new QueryError("立创批量详情工具调用失败");
       const data=result.structuredContent??JSON.parse(result.content[0].text);
+      if(searching){batches.push(data);continue}
       if(data?.ok!==true) throw new QueryError("立创批量详情查询失败");
       batches.push(data);
     }
@@ -102,11 +109,19 @@ export async function queryLcsc(codes:string[]):Promise<unknown[]> {
   if(!input.length || new Set(input).size!==input.length ||
      input.some(code=>typeof code!=="string" || !/^C[1-9]\d{0,11}$/.test(code)))
     throw new QueryError("请提供非空、无重复的立创 C 编号列表");
+  return isolated(input,false);
+}
+
+export async function searchLcsc(terms:string[]){
+  if(!Array.isArray(terms)||terms.length>48||!terms.every(validTerm))throw new QueryError("商城检索词无效");
+  return terms.length?isolated([...terms],true):[];
+}
+async function isolated(input:string[],searching:boolean){
   try {
     const temp=resolve(tmpdir());
     const cwd=await mkdtemp(join(temp,"wishboard-lcsc-"));
     if(dirname(resolve(cwd))!==temp) throw new QueryError("临时目录路径异常");
-    try { return await query(cwd,input); }
+    try { return await query(cwd,input,searching); }
     finally { await rm(cwd,{recursive:true,force:true,maxRetries:3}); }
   } catch(error) {
     // 外部异常可能含配置、进程路径、工具原文或 JSON 片段。

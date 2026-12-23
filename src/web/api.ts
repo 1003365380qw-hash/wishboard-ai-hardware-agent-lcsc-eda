@@ -10,7 +10,9 @@ import {example, runParts} from "../parts/command.ts";
 import {bill} from "../parts/csv.ts";
 import {modelList,agentArgs,type AgentOptions} from "../wish/codex.ts";
 import {dialog,viewDialog,checkDialog,confirmDesign,context,saveAnswer,requestSheet,wantsSheet,acceptBudget} from "../wish/dialog.ts";
-import {discuss,type Progress} from "./codex-client.ts";
+import {discuss,planSearch,type Progress} from "./codex-client.ts";
+import {discoveryInput,discover,quotePicks,retryInput} from "../parts/discovery.ts";
+import {selectionKey as searchKey,selectionRecord,loadSelection,saveSelection,type Selection} from "./saved-selection.ts";
 import {startsProduct,detectProduct,physicalModules,libraryMatch} from "../wish/ideas.ts";
 import {queryLcsc} from "../parts/lcsc-client.ts";
 import {lcscQuote} from "../parts/lcsc.ts";
@@ -76,7 +78,8 @@ export function readApi({pathname,searchParams}:URL) {
   if(pathname==="/api/dialog"){
     const d=dialog(required(searchParams.get("project"),"项目名"),version);
     if(!d.run||version&&(d.draft||d.versions.length!==version))throw new RequestError(404,"找不到对话或方案");
-    return viewDialog(d);
+    const cached=selection(searchKey(d.run,d.anchor));
+    return {...viewDialog(d),...(cached?{sourced:cached}:{})};
   }
   if(pathname==="/api/project") return {run:projectRun(required(searchParams.get("project"),"项目名"),version)};
   if(pathname==="/api/demo") return {run:example(required(searchParams.get("name"),"示例名"),version)};
@@ -202,14 +205,51 @@ export async function parts(input:Input) {
   return {dir,report,bills:report.options.map(bill),spec:{fields:run.state.fields,locks:run.state.locks}};
 }
 
-export async function inquire(input:Input) {
+// Only server-derived candidates may introduce new codes for price lookup.
+// Bind them to this exact saved snapshot and keep account prices out of history.
+const searches=new Map<string,Selection>();
+const selection=(key:string)=>searches.get(key)??loadSelection(key);
+function current(input:Input){
   const project=required(input.project,"项目名");
-  const d=input.anchor!==undefined?dialog(project):undefined;
-  const run=d?.anchor===input.anchor&&d?.run?d.run:selected(input,project,revision(input.revision));
+  return selected(input,project,revision(input.revision,true));
+}
+export async function source(input:Input,notify:Progress=()=>{}){
+  const run=current(input),key=searchKey(run,input.anchor);
+  const task=digestOf(["discovery",run.state.fields]);
+  const prior=input.searchId===undefined?undefined:selection(key);
+  if(input.searchId!==undefined&&(!prior||prior.id!==input.searchId))throw new RequestError(409,"原选型已变化，请重新选型。");
+  const request=prior?retryInput(run,prior.rows):discoveryInput(run).input;
+  const options={model:input.model,effort:input.effort} as AgentOptions;
+  try{
+    notify(prior?"根据未通过原因补选，保留已核对料号":"根据当前功能、接口和锁定项整理检索条件");
+    const {model,raw}=await planSearch(request,options);
+    const {quote,...data}=await discover(run,raw,async r=>(await planSearch(r,options,true)).raw,undefined,notify,prior?.rows);
+    if(key!==searchKey(current(input),input.anchor))throw new RequestError(409,"方案已变化，未套用上次选型。");
+    let result=selectionRecord(key,model,data);
+    try{saveSelection(key,result);searches.delete(key)}
+    catch{
+      if(!searches.has(key)&&searches.size>=24)searches.delete(searches.keys().next().value!);
+      result=selectionRecord(key,model,{...data,notices:[...data.notices,"选型仅本次有效，请导出记录。"]});
+      searches.set(key,result);
+    }
+    if(!data.rows.some(m=>m.source==="gap"))journal.retested(task,hardwarePolicy.digest,["parts"]);
+    else noteFailure("parts",Object.assign(Error("存在未通过检索或核库的功能"),{check:"parts"}),task,hardwarePolicy.digest);
+    return {sourced:result,quote};
+  }catch(e){noteFailure("parts",e,task,hardwarePolicy.digest);throw e}
+}
+export async function inquire(input:Input) {
+  const run=current(input);
   const plan=run.brief.plan;
   const batch=run.state.fields.batch??1;
   if(!plan)throw Error("请先生成候选模块");
   if(typeof batch!=="number"||!Number.isSafeInteger(batch)||batch<=0)throw Error("试样数量必须是正整数");
+  if(input.searchId!==undefined){
+    const saved=selection(searchKey(run,input.anchor));
+    if(!saved||saved.id!==input.searchId)throw new RequestError(409,"选型记录已变化，请重新选型。");
+    const result=await quotePicks(saved.rows,batch);
+    if(!result)throw Error("尚无通过库核对的器件。");
+    return result;
+  }
   const picks=physicalModules(run.state.fields,plan.modules,plan.needsPurpose);
   const quantities:Record<string,number>={};
   for(const m of picks)if(m.code&&libraryMatch(m))quantities[m.code]=(quantities[m.code]??0)+1;

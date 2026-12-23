@@ -12,7 +12,7 @@ import type {Choice} from "../parts/types.ts";
 import type {BoardSpec} from "../engineering/layout.ts";
 import {placement} from "../engineering/layout.ts";
 import {defineSchematic} from "../schematic/design.ts";
-import {fork, parts, readApi, RequestError, wish,route,inquire,approve,answer} from "./api.ts";
+import {fork, parts, readApi, RequestError, wish,route,inquire,source,approve,answer} from "./api.ts";
 import {readQuota} from "./codex-client.ts";
 import {loadSheet,saveSheet,sheetKey} from "./saved-sheet.ts";
 import {historySnapshot} from "../agent/history.ts";
@@ -109,6 +109,7 @@ export function createServer() {
   // 只记录本次启动后实际生成的报告。请求永远不能提供磁盘路径。
   const reports=new Map<string,{dir:string,name:string}>();
   let openingEditor=false;
+  let sourcing=false;
   function archiveUrl(dir:string){
     const name="WishBoard-M4.zip",url="/api/files/"+randomUUID()+"/"+name;
     reports.set(url,{dir,name});
@@ -183,7 +184,7 @@ export function createServer() {
         const stage=data.stage;
         if(!entry||entry.name!=="WishBoard-M4.zip"||!["schematic","sim","pcb"].includes(String(stage))||typeof stage!=="string")
           throw new RequestError(400,"请从当前工程选择要打开的图页。");
-        if(openingEditor)throw new RequestError(409,"正在打开嘉立创，请稍候。");
+        if(openingEditor||sourcing)throw new RequestError(409,"正在使用嘉立创，请稍候。");
         openingEditor=true;
         try {
           const out=await new Promise((resolve,reject)=>{
@@ -196,6 +197,16 @@ export function createServer() {
         }finally{openingEditor=false}
       }
       if(path==="/api/modules") return sendJson(res,await inquire(data));
+      if(path==="/api/source"){
+        if(generating||sourcing||openingEditor)throw new RequestError(409,"正在使用器件库，请稍后重试。");
+        sourcing=true;
+        try{
+          if(!req.headers.accept?.includes("application/x-ndjson"))return sendJson(res,await source(data));
+          res.writeHead(200,{"Content-Type":"application/x-ndjson; charset=utf-8"});
+          const result=await source(data,stage=>res.write(JSON.stringify({stage})+"\n"));
+          return res.end(JSON.stringify({result})+"\n");
+        }finally{sourcing=false}
+      }
       if(path==="/api/wish") return sendJson(res,await wish(data));
       if(path==="/api/confirm")return sendJson(res,approve(data));
       if(path==="/api/chat"){
@@ -230,7 +241,7 @@ export function createServer() {
             throw new RequestError(400,"找不到刚刚选定的物料，重新选型后再试。");
           payload={choice:options[data.index],official:data.official===true,spec:data.engineering===true?selection?.spec:undefined};
         }
-        if(generating)throw new RequestError(409,"上一份工程仍在生成中，请稍后重试。");
+        if(generating||sourcing)throw new RequestError(409,"正在核对器件或生成工程，请稍后重试。");
         const id=typeof data.job==="string"&&/^[a-zA-Z0-9-]{12,64}$/.test(data.job)?data.job:"";
         job=id?{id,steps:[]}:undefined;
         const streaming=req.headers.accept==="application/x-ndjson";

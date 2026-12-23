@@ -3,7 +3,7 @@ import { readFileSync, existsSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-function binary() {
+export function binary() {
   if (process.env.LCEDA_PRO_CLI) return process.env.LCEDA_PRO_CLI;
   const config = new URL("../.local/eda.json", import.meta.url);
   return existsSync(config) ? JSON.parse(readFileSync(config, "utf8")).executable : "lceda-pro";

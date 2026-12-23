@@ -7,6 +7,7 @@ import {agentArgs,decodeModel,decisionQuotes,intakeRequest,transportArgs,type Ag
 import type {State} from "../wish/types.ts";
 import {validateReply} from "../../skills/wishboard-hardware/scripts/protocol.ts";
 import {digestOf,noteFailure} from "../../skills/wishboard-hardware/scripts/experience.ts";
+import {sourcingSchema,sourcingRules,reviewSchema,reviewRules} from "../../skills/wishboard-hardware/scripts/sourcing.ts";
 
 // Scoped to this child process. Use the Codex account and official HTTPS Responses
 // transport. No credentials, global settings, MCP tools or project files are read here.
@@ -66,6 +67,33 @@ export async function readQuota(){
     }
   }catch{/* A failed quota lookup must never block conversation. */}
   return quotaSnapshot();
+}
+// Component discovery is a separate read-only turn. It cannot change the brief or invoke tools.
+export async function planSearch(input:object,options:AgentOptions,review=false) {
+  agentArgs(options);
+  let threadId="",message="",model=options.model||process.env.WISHBOARD_CODEX_MODEL||null;
+  for await(const {packet:{id,result,method,params},send,cwd} of events(150000)){
+    if(id===1)send(2,"thread/start",{cwd,model,approvalPolicy:"never",sandbox:"read-only",ephemeral:true,
+      isolatedDynamicTools:true,dynamicTools:[],environments:[],
+      baseInstructions:"你是产品硬件选型工程师，只输出指定格式的结果，不得调用工具。",developerInstructions:review?reviewRules:sourcingRules});
+    if(id===2){
+      threadId=result.thread.id;
+      model=result.model??model;
+      send(3,"turn/start",{threadId,effort:options.effort||undefined,input:[{type:"text",text:JSON.stringify(input)}],outputSchema:review?reviewSchema:sourcingSchema});
+    }
+    if(!threadId||params?.threadId!==threadId)continue;
+    if(method==="item/completed"){
+      const item=params.item;
+      if(item?.type==="agentMessage")message=item.text;
+      if(/ToolCall|commandExecution|webSearch|fileChange/.test(item?.type))throw Error("选型过程中出现工具调用，已停止。");
+    }
+    if(method==="turn/completed"){
+      if(params.turn.status!=="completed"||!message)throw Error("模型未完成选型，原清单未改动。");
+      try{return {model,raw:JSON.parse(message) as unknown}}
+      catch{throw Error("选型答复格式错误，未发送给商城。")}
+    }
+  }
+  throw Error("选型中断，请重试。");
 }
 export async function discuss(text:string,prior:State,options:AgentOptions,history:Turn[],notify:Progress=()=>{}) {
   agentArgs(options);

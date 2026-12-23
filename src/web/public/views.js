@@ -175,7 +175,15 @@ export function preview(s) {
 }
 export function conceptParts(s) {
  const p=s.run.brief.plan,quoted=s.moduleQuote,comparing=s.tab==="cost"
- const verified=p.modules.filter(m=>m.device)
+ const plan=s.sourced,rows=plan?.rows??p.modules,verified=rows.filter(m=>m.device)
+ const external=rows.filter(m=>m.source==="external").length
+ const missing=rows.length-verified.length-external
+ const discovery=!comparing?'<div class="source-panel"><div><strong>'+(plan?'板上封装已核对 '+verified.length+' / '+(rows.length-external)+' 项'+(external?' · 外购件 '+external+' 项':''):'按产品需求查找器件')+
+   '</strong><small>'+(plan?h(plan.model||"当前模型")+' · '+h(new Date(plan.checkedAt).toLocaleString("zh-CN"))+' · 本轮检索 '+plan.terms+' 个关键词':
+   '用当前模型检查遗漏功能，向商城发送器件关键词，再读回嘉立创引脚和焊盘。')+'</small></div><div class="row">'+
+   (plan?button("saveSource","export","选型记录","bare"):"")+
+   (plan?.rows.some(r=>r.retryable)?button("source","refresh","补选缺项","primary",'data-value="retry"'):"")+
+   button("source","spark",plan?"重新选型":"智能选型",plan?"":"primary")+'</div></div>':""
  const count=new Set(verified.map(m=>m.code)).size
  const batch=s.run.state.fields.batch??1
  const priced=comparing?quoted?.rows.find(r=>r.batch===s.compareCount)??quoted:quoted
@@ -186,31 +194,48 @@ export function conceptParts(s) {
    '</tbody></table><h3>'+qty(priced.batch)+' 块采购明细</h3>':""
  const estimate=comparing&&!quoted?'<p class="hint">点击「商城询价」比较 1、5、10、50、100、500、1,000 块的采购价，切换数量不会修改方案。</p>':""
  const detailRow=(m,j)=>{
-   const q=priced?.items?.[m.code],d=m.device
-   return '<tr><td>'+button("module","",h(m.label),"bare",'data-value="'+j+'"')+'</td><td>'+h(m.mpn||"待选型")+'<small>'+h(m.code)+'</small></td><td>'+h(m.package||"—")+
+   if(plan&&!comparing&&s.gapsOnly&&missing&&m.source!=="gap")return ""
+   const off=m.source==="external",q=off?null:priced?.items?.[m.code],d=m.device
+   return '<tr><td>'+button("module","",h(m.label),"bare",'data-value="'+j+'"')+
+    (plan?'<small>'+h(m.quantity)+' 件 / 台 · '+(off?"外购件":m.source==="catalog"?"库内候选":m.device?"商城匹配":"需复核")+'</small>':"")+
+    '</td><td>'+(m.reason?button("module","",h(m.reason),"source-gap",'data-value="'+j+'"'):h(m.mpn||"待选型"))+'<small>'+h(m.code)+'</small></td><td>'+(off?'非焊接件<small>包装 · '+h(m.package)+'</small>':h(m.package||"—"))+
     (d?'<small>'+button("module","",d.pinout.length+' 脚 · '+d.padCount+' 焊盘 ↗',"plain-link",'data-value="'+j+'"')+'</small>':"")+
-    '</td><td>'+(q?qty(q.buy)+(q.spare?'<small>需 '+qty(q.need)+' 件</small>':""):m.code?qty(priced?.batch??batch)+' 件待核':"—")+
+    '</td><td>'+(off?"单独采购":q?qty(q.buy)+(q.spare?'<small>需 '+qty(q.need)+' 件</small>':""):m.code?qty((priced?.batch??batch)*(m.quantity??1))+' 件待核':"—")+
     '</td><td>'+(q?.unit?'¥'+h(q.unit):q?"缺价":"—")+(q?.tierMin?'<small>'+qty(q.tierMin)+' 件起</small>':"")+'</td></tr>'
  }
  return '<section class="scrollpage procurement"><div class="row"><h2>'+(comparing?"批量采购比价":"器件与封装")+' '+tag(h(p.title))+'</h2><div class="row">'+
    (comparing?button("tab","list","物料清单","",'data-value="bom"'):button("bulk","bars","批量比价","",count?"":"disabled"))+
-   button("inquire","refresh",quoted?"刷新报价":"商城询价","primary",count?"":"disabled")+'</div></div>'+
-   '<p class="muted">'+sample+' · 嘉立创库已匹配 '+verified.length+' / '+p.modules.length+' 个模块，点引脚数查看对应焊盘。每个模块暂按 1 件 / 板，同料号合并后按起订量和步长计算。</p>'+
+   button("inquire","refresh",quoted?"刷新报价":"商城询价",comparing?"primary":"",count?"":"disabled")+'</div></div>'+
+   discovery+list(plan?.notices)+
+   (!comparing&&plan&&missing?'<div class="row"><strong>'+missing+' 项待核对</strong>'+button("gaps","list",s.gapsOnly?"查看全部":"只看缺项","plain-link",'aria-pressed="'+!!s.gapsOnly+'"')+'</div>':"")+
+   '<p class="muted">'+sample+' · '+(plan?'候选清单按建议用量试算，未写入工程。':'嘉立创库已匹配 '+verified.length+' / '+rows.length+' 个模块，暂按 1 件 / 板。')+
+   '同料号合并计算。'+(missing?'未匹配的 '+missing+' 项未计价。':'')+(external?'外购件单独核价。':'')+(plan&&!quoted?'报价需重新查询。':'')+'点击功能查看依据。</p>'+
    (s.drawing?.rtc&&!comparing?'<div class="row rtc-entry"><span><strong>独立计时子板</strong><small>3.3 V · I²C · 25.4 × 25.4 mm · 不含主控、显示和充电</small></span>'+
    button("rtc","board",s.rtcBoard?"查看子板":"生成子板并复验","")+'</div>':"")+
    estimate+detail+'<table class="bill"><thead><tr><th>功能</th><th>型号 / 立创编号</th><th>封装与引脚</th><th>采购量</th><th>商城单价</th></tr></thead><tbody>'+
-   p.modules.map(detailRow).join("")+'</tbody></table>'+
+   rows.map(detailRow).join("")+'</tbody></table>'+
    (priced?'<p>'+h(new Date(quoted.queriedAt).toLocaleString("zh-CN"))+' · '+(priced.priced?'已核价 '+priced.priced+' 项，小计 '+money(priced.subtotal,1,4):'本数量没有可用报价')+
    '。缺价不计入小计，不套用其他数量的价格。</p>'+list(quoted.warnings):"")+
    '<p class="hint">核库只确认料号、符号引脚和封装焊盘的对应关系。整板还需核对供电、外围、网络和布线。此处只询价，不下单。</p></section>'
 }
+export function sourceDetails(m){
+ if(!m.keywords)return ""
+ const notes=m.item?'<p>'+h(m.item.title)+'</p>'+list(Object.entries(m.item.specs).map(([k,v])=>k+" · "+v)):""
+ return '<div class="source-info"><strong>'+h(m.reason||"匹配依据")+'</strong>'+
+  (m.proof?.length?'<p>'+m.proof.map(h).join(" · ")+'</p>':"")+
+  (m.review&&m.review!==m.reason?'<p>'+h(m.review)+'</p>':"")+
+  (m.previous?.length?'<h3>此前未通过的原因</h3>'+list(m.previous.map(r=>r.keywords.join(" / ")+" · "+r.reason)):"")+
+  '<p class="muted">检索词 '+(m.keywords.map(h).join(" / ")||"未提供")+' · 查到 '+(m.seen||0)+' 个可比较料号</p>'+notes+
+  (!m.item&&m.related?.length?'<h3>检索到的相关商品 · 未采用</h3>'+list(m.related.map(r=>r.code+" · "+r.mpn+" · "+r.title)):"")+'</div>'
+}
 export function pinTable(m){
+ if(m.source==="external")return '<p class="hint">嘉立创库标记为非焊接件。包装规格不计作板上封装，请单独核对采购单位与装配方式。</p>'
  const d=m.device
  if(!d)return '<p class="hint">尚无匹配的实际封装，保留为功能需求。</p>'
  return '<h3>嘉立创 EDA 库核对</h3><p>'+h(d.footprint)+' · '+d.pinout.length+' 个引脚 · '+d.padCount+' 个焊盘</p>'+
  '<table><thead><tr><th>引脚</th><th>库内名称</th><th>对应焊盘</th></tr></thead><tbody>'+
  d.pinout.map(t=>'<tr><td>'+h(t.number)+'</td><td>'+h(t.name)+'</td><td>'+h(t.number)+(t.pads>1?' × '+t.pads:'')+'</td></tr>').join("")+
- '</tbody></table><p class="muted">库快照只核对引脚与焊盘。模块原理图中的端口编号不能当作芯片脚号。</p>'
+ '</tbody></table><p class="muted">已核对库内引脚与焊盘。模块原理图中的端口编号不能当作芯片脚号。</p>'
 }
 export function bom(s) {
  const c=opt(s)

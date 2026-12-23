@@ -1,5 +1,6 @@
 import {dimensionControls,printIntent} from "./product-intent.js"
-import {printFiles,palettes} from "./print-export.js"
+import {printFiles,palettes,plateFiles} from "./print-export.js"
+import {platePlan} from "./print-plates.js"
 import {icon} from "./icons.js"
 
 export function mountStudio(root,s,spec,download){
@@ -14,6 +15,11 @@ export function mountStudio(root,s,spec,download){
  s.openPrint=false
  try{edits=JSON.parse(localStorage.getItem(key)||"{}")||{}}catch{}
  const resolved=k=>intent.fixed?intent.defaults[k]:edits[k]??intent.defaults[k]
+ let tab="params",machine=[256,256,256]
+ try{
+   const stored=JSON.parse(localStorage.getItem("wishboard:print-bed"))
+   if(Array.isArray(stored)&&stored.length===3&&stored.every(n=>Number.isFinite(n)&&n>=20&&n<=2000))machine=stored
+ }catch{}
  function showPanel(on){
    open=on;panel.hidden=!on
    root.classList.toggle("adjusting",open)
@@ -22,21 +28,61 @@ export function mountStudio(root,s,spec,download){
  const exportButtons=()=>panel.querySelectorAll("[data-format]")
  function form(){
    panel.innerHTML='<div class="row"><strong>结构与打印</strong><button type="button" data-print="close" aria-label="收起">'+icon("close",15)+'</button></div>'+
-    '<div class="print-scroll"><div class="row print-swatches">'+
+    '<div class="print-tabs"><button data-print="params">结构参数</button><button data-print="parts">分件与分盘</button></div>'+
+    '<div class="print-scroll" data-print-tab="params"><div class="row print-swatches">'+
     Object.keys(palettes).map((color,i)=>'<button type="button" data-color="'+color+'" title="'+["珍珠白","石墨黑","雾粉","海蓝"][i]+'" style="background:'+palettes[color][0]+'" aria-pressed="'+(resolved("color")===color)+'" '+(intent.fixed?"disabled":"")+'></button>').join("")+
     '<label><input type="checkbox" data-extras '+(showParts?"checked":"")+'>展示配件</label></div>'+
     (intent.fixed?'<p>已锁定结构尺寸</p>':'')+
     Object.entries(dimensionControls(intent)).map(([k,[name,min,max,step]])=>
-     '<label class="dim"><span>'+name+'</span><output>'+Number(resolved(k))+(k==="angle"?"°":" mm")+'</output>'+
+     '<label class="dim"><span>'+name+'</span><span><input type="number" data-exact="'+k+'" aria-label="'+name+'" min="'+min+'" max="'+max+'" step="any" value="'+Number(resolved(k))+'" '+(intent.fixed?'disabled':'')+'>'+(k==="angle"?"°":" mm")+'</span>'+
      '<input type="range" data-param="'+k+'" min="'+min+'" max="'+max+'" step="'+step+'" value="'+Number(resolved(k))+'" '+(intent.fixed?'disabled':'')+'></label>').join("")+
     '<button type="button" data-print="reset" class="plain-link">恢复需求尺寸</button>'+
-    '<p>未指定的尺寸采用试样值。请实测配件与接口后再切片，按打印机幅面分盘并检查支撑。</p></div>'+
-    '<div class="print-save"><span role="status"></span><div>'+["3mf","zip","glb"].map((f,i)=>'<button type="button" data-format="'+f+'" disabled>'+["3MF","分件 STL","GLB"][i]+'</button>').join("")+'</div></div>'
+   '<p>未指定的尺寸采用试样值。此页导出模型，按打印机尺寸排版请切换到「分件与分盘」。切片前请实测配件与接口。</p></div>'+
+    '<div class="print-scroll" data-print-tab="parts" hidden><strong>成型空间 · 毫米</strong><div class="bed-size">'+machine.map((n,j)=>'<label>'+["宽","深","高"][j]+'<input type="number" data-bed="'+j+'" min="20" max="2000" step="any" value="'+n+'"></label>').join("")+'</div>'+
+    '<p>初始为假设值，请按设备修改。四周留 5 mm，件距 6 mm。尺寸以打印方向为准。</p><div class="bed-report"></div>'+
+    '<p>按包围盒分盘。还需在切片软件检查支撑、底边和喷头避让。</p></div>'+
+    '<div class="print-save"><span role="status"></span><button data-print="plates" disabled>导出分盘 3MF</button><div>'+["3mf","zip","glb"].map((f,i)=>'<button type="button" data-format="'+f+'" disabled>'+["3MF","分件 STL","GLB"][i]+'</button>').join("")+'</div></div>'
+   showTab(tab)
    showPanel(open)
+ }
+ function showTab(next){
+   tab=next
+   panel.querySelectorAll("[data-print-tab]").forEach(n=>n.hidden=n.dataset.printTab!==tab)
+   panel.querySelectorAll(".print-tabs button").forEach(n=>n.setAttribute("aria-pressed",String(n.dataset.print===tab)))
+   panel.querySelector("[data-print=plates]").hidden=tab!=="parts"
+   panel.querySelector(".print-save>div").hidden=tab==="parts"
+   updateBed()
+ }
+ function updateBed(){
+   const output=panel.querySelector(".bed-report"),save=panel.querySelector("[data-print=plates]")
+   save.disabled=true
+   output.replaceChildren()
+   if(!model)return
+   try{
+     const plan=platePlan(model.parts,machine)
+     const group=(text,items,bad)=>{
+       const h=document.createElement("strong")
+       h.textContent=text
+       if(bad)h.className="size-error"
+       output.append(h)
+       for(const p of items){
+         const row=document.createElement("div"),size=document.createElement("small")
+         row.textContent=p.name+(p.rotate?" · 转 90°":"")
+         size.textContent=(p.rotate?[p.width,p.depth,p.height]:p.dimensions).map(n=>+n.toFixed(2)).join(" × ")
+         row.append(size);output.append(row)
+       }
+     }
+     if(plan.oversize.length)group("超出成型空间",plan.oversize,true)
+     plan.plates.forEach((p,i)=>group("第 "+(i+1)+" 盘 · "+p.length+" 件",p,false))
+     save.disabled=!!plan.oversize.length
+     save.textContent=save.disabled?"请调整尺寸后分盘":"导出 "+plan.plates.length+" 盘 3MF · ZIP"
+     try{localStorage.setItem("wishboard:print-bed",JSON.stringify(machine))}catch{}
+   }catch(e){output.textContent=e.message}
  }
  function state(text){
    panel.querySelector(".print-save span").textContent=text
    for(const b of exportButtons())b.disabled=!model
+   updateBed()
  }
  function error(text){
    model=null;root.dataset.ready="false"
@@ -93,6 +139,11 @@ export function mountStudio(root,s,spec,download){
    const b=e.target.closest("button")
    if(!b)return
    const {print,color,format}=b.dataset
+   if(print==="params"||print==="parts")showTab(print)
+   if(print==="plates"&&model){
+     try{download("WishBoard-plates.zip",plateFiles(model,machine))}
+     catch(e){panel.querySelector(".bed-report").textContent=e.message}
+   }
    if(print==="edit"){
      showPanel(!open)
      if(!active){active=true;rebuild()}
@@ -109,10 +160,15 @@ export function mountStudio(root,s,spec,download){
    }
  }
  function input(e){
-   const el=e.target,k=el.dataset.param
+   const el=e.target,k=el.dataset.param||el.dataset.exact
+   if(el.hasAttribute("data-bed")){
+     machine[Number(el.dataset.bed)]=el.valueAsNumber
+     updateBed()
+   }
    if(k){
      edits[k]=el.valueAsNumber
-     el.previousElementSibling.textContent=edits[k]+(k==="angle"?"°":" mm")
+     const other=el.dataset.param?"exact":"param"
+     panel.querySelector('[data-'+other+'="'+k+'"]').value=el.value
      rebuild(110)
    }
    if(el.hasAttribute("data-extras")){

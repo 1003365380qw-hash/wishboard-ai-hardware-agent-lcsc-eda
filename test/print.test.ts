@@ -4,7 +4,8 @@ const web=(path:string)=>import(new URL("../src/web/public/"+path+".js",import.m
 const {generateModel,checkMesh}=await web("print-kernel");
 const {productSpec}=await web("product");
 const {printIntent}=await web("product-intent");
-const {printFiles,stl}=await web("print-export");
+const {printFiles,plateFiles,stl}=await web("print-export");
+const {platePlan,partBounds}=await web("print-plates");
 
 function shape(fields:Record<string,string>,locked=false) {
   const run={state:{fields,locks:locked?["enclosure"]:[]},brief:{}};
@@ -49,4 +50,29 @@ test("卵形、圆形与长方形试样，板框限制、接口和无效几何",
  await assert.rejects(generateModel(box,{width:80}),/宽度/);
  const disc=await generateModel({...box,kind:"disc"},{width:118});
  assert.equal(disc.dimensions[0],disc.dimensions[1]);
+});
+test("分盘使用实际打印方向，校验平台余量、间隔、旋转和高度",async()=>{
+ const a=await generateModel(shape(f),{width:214.25});
+ assert.equal(a.parameters.width,214.25);
+ const original=Buffer.from(printFiles(a,"glb"));
+ const {plates,oversize}=platePlan(a.parts,[256,256,256]);
+ assert.deepEqual(oversize,[]);
+ assert.equal(plates.length,2);
+ assert.deepEqual(plates.flat().map((p:any)=>p.id).sort(),a.parts.map((p:any)=>p.id).sort());
+ for(const plate of plates)for(const p of plate){
+   assert.ok(p.x>=5&&p.y>=5&&p.x+p.width<=251.00001&&p.y+p.depth<=251.00001&&p.height<=256);
+   for(const q of plate)if(q!==p)
+     assert.ok(Math.max(p.x-q.x-q.width,q.x-p.x-p.width,p.y-q.y-q.depth,q.y-p.y-p.depth)>=5.99999);
+ }
+ const zip=Buffer.from(plateFiles(a,[256,256,256]));
+ assert.equal(zip.readUInt32LE(zip.length-22),0x06054b50);
+ assert.equal(zip.readUInt16LE(zip.length-12),3);
+ assert.deepEqual(Buffer.from(printFiles(a,"glb")),original);
+ assert.throws(()=>plateFiles(a,[150,256,256]),/底壳、可拆上盖超出可用成型空间/);
+ const p={id:"a",min:[0,0,0],max:[5,30,70],printAxis:"x"};
+ assert.deepEqual(partBounds(p),[70,30,5]);
+ assert.equal(platePlan([p],[45,100,20]).plates[0][0].rotate,true);
+ assert.equal(platePlan([{...p,printAxis:"-z"}],[100,100,60]).oversize.length,1);
+ assert.throws(()=>platePlan([p],[NaN,90,90]),/尺寸/);
+ assert.throws(()=>platePlan([p,p],[100,100,90]),/重复/);
 });

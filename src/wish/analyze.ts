@@ -245,6 +245,12 @@ export function analyze(prior:State, text:string, model?:Extraction, unlock:Fiel
   }
 
   for(const [key,list] of inputs) {
+    if(key==="product"&&model?.advice&&prior.fields.product&&list.some(f=>f.value!==prior.fields.product)
+      &&!/(?:改名|更名|命名|项目名|产品名|名称改)/.test(simplified)){
+      if(model.advice.intent==="revise"&&inputs.size>1)continue;
+      conflicts.add("当前项目已保留。要另做一款产品，请使用「新建项目」或明确说「新建项目」。");
+      continue;
+    }
     const values=[...new Set(list.map(f=>f.value))];
     const first=list[0];
     let value=first.value;

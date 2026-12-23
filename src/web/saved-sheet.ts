@@ -54,7 +54,8 @@ export function loadSheet(run:Run,suggested?:number){
     const legacyModule=((info.policy?.version==="1.2.0"&&
       info.policy.digest==="32b721874ddebcd89ae415654f2aada3a2d3681707b49b6f20df2527c41f9a8d")||
       (info.policy?.version==="1.3.0"&&info.policy.digest==="c93e5bec7c2405d34211a81287a4e1eda3d9b593735c25827412cff1b57fea1f")||
-      (info.policy?.version==="1.4.0"&&info.policy.digest==="19fef7ddcc48c03c426ecc12885e71b98c78b159734cf1f4f95b421e5530d5fb"))&&
+      (info.policy?.version==="1.4.0"&&info.policy.digest==="19fef7ddcc48c03c426ecc12885e71b98c78b159734cf1f4f95b421e5530d5fb")||
+      (info.policy?.version==="1.5.0"&&info.policy.digest==="9bde4e33b8eb331b37b6904d92ef60dc2ada95e740d86907f9fc7574006718f3"))&&
       info.modules&&!info.channelBoard&&!info.engineering&&!info.manufacturingReady;
     if(info.policy?.digest!==policy.digest&&!legacyModule)return;
     const bytes=readFileSync(join(dir,"frames.json"));

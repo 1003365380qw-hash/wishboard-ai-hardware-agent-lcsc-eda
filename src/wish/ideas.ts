@@ -163,16 +163,19 @@ export function detectProduct(text:string) {
 export function startsProduct(prior:State,text:string,dialog=false) {
  const s=simplify(text), current=simplify(String(prior.fields.product||prior.fields.function||""));
  if(!current||!prior.revision)return false;
+ // Once there is an active conversation, only a top-level instruction can
+ // change project identity. A component request can contain "做一个" anywhere.
+ if(dialog){
+   const request=s.trim().replace(/^(?:(?:请你|请|帮我|麻烦|我想|我要|现在|你)\s*)+/,"");
+   if(/^(?:别|不|取消)/.test(request))return false;
+   if(/^(?:另开|新建|创建|新开|切换到|换成|换)(?:一个|个|一份)?(?:新)?(?:项目|产品|工程|设计项目)|^(?:换个产品|新产品[,:：]|另一个项目|换一个产品)/.test(request))return true;
+   if(/(?:在这|这套|这个|当前|原来|现有|本项目|这款|这版|给它|附加|外观|结构|模型|改成|改为|修改|加上|换成|保留|支架|底座|盖子|外壳|按钮|按键|夹具|把手|开孔|零件|配件)/.test(request)&&
+      !/^(?:另外|另行|单独|独立).{0,9}(?:产品|项目|工程)/.test(request))return false;
+   return /^(?:另外|另行|独立|重新开个项目|单独)(?:再)?(?:帮我)?(?:做|制作|设计|开发|造)/.test(request)&&!!detectProduct(text);
+ }
  if(/^(?:把|再加|增加|新增|加个|改成|改用|改为|去掉|取消|保留|沿用|还是|只要|调整|改一下|换成|更换|锁定|给这)/.test(s)&&!/换个产品|重新设计/.test(s))return false;
  const name=detectProduct(text);
  if(!name||current.includes(name)||find(current)?.[1]===name)return false;
- // 回答一组问题时，称重、喂食等词也可能命中其他产品。
- // “先做一台”是数量，只有明示新任务或单独的产品名才切换对话。
- if(dialog){
-   const request=s.replace(/(?:先|首批|暂时|只)?做\s*[零一二两三四五六七八九十百千万\d]+\s*(?:台|个|块|套|片|只)(?=[\s,。!?]|$)/g,"");
-   return s.trim()===name||/^(?:换个产品|新产品|换一个产品|另一个项目|换成另)/.test(request)||
-     (/^(?:我(?:们)?(?:想|要|需要)?|你|请|帮我|请你|给|再|另外|重新|新建|设计|做|制作|开发|造)/.test(request)&&create.test(request));
- }
  if(/水杯|杯盖|保温杯|随行杯/.test(current)&&/水温|饮水|喝水|重量|称重/.test(s)&&!/新建|另外做/.test(s))return false;
  const explicit=create.test(s)||/^(?:换个产品|我想要|我要一|新产品|换一个|换成另)/.test(s);
  if(!explicit&&/^(?:用|通过|希望|需要|每|加|给它|让它|不要|现在|这款|支持|供电|首批|锁定|采用|保留|把|能否|在|选择)/.test(s))return false;

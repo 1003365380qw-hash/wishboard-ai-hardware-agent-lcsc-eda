@@ -3,7 +3,7 @@
 export function partBounds(p){
  const size=p.max.map((n,i)=>n-p.min[i])
  const [x,y,z]=size
- const dimensions=p.printAxis==="x"?[z,y,x]:size
+ const dimensions=p.printAxis==="x"?[z,y,x]:["y","-y"].includes(p.printAxis)?[x,z,y]:size
  if(dimensions.length!==3||!dimensions.every(n=>Number.isFinite(n)&&n>0))throw Error("零件尺寸异常")
  return dimensions
 }

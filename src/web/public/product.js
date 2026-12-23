@@ -28,7 +28,7 @@ export function productSpec(run,flow){
  const probe=has("probe")||/水温|水溫/.test(text)
  const keys=has("button")||/按键|按鍵/.test(f.features)
  const parts={
-  station:["底座",dock.phone&&"手机磁吸托",dock.watch&&"手表充电托",dock.buds&&"耳机托",dock.outlet&&"有线输出口",dock.tablet&&"双臂平板支架",dock.time&&"时钟面板"].filter(Boolean),
+  station:["底座",dock.phone&&"手机充电位",dock.watch&&"手表充电位",dock.buds&&"耳机充电位",dock.outlet&&"有线输出口",dock.tablet&&"平板支架",dock.time&&"时钟面板"].filter(Boolean),
   ovoid:["卵形包胶外壳",...(has("motor")?["偏心电机"]:[]),...(has("battery")?["电池"]:[]),...(wired?["引线护套","线控按键"]:[]),...(has("wireless")?["无线控制"]:[])],
   feeder:["储料仓",has("scale")?"称重出料机构":"定量出料口",...(screen?["显示面板"]:[]),...(keys?["机身按键"]:[]),...(probe?["水温探头"]:[]),...(oxygen?["溶氧探头"]:[])],
   engineering:["盖板","电路板","底座"],cup:["保温杯身",screen?"数显杯盖":"密封盖"],
@@ -50,9 +50,9 @@ export function productPage(s,flow){
  return `<div id="productStage" class="product-stage">
    <canvas id="productCanvas" tabindex="0" aria-label="${h(spec.name)} 3D 预览，可拖动或使用方向键旋转"></canvas>
    <span class="product-loader" role="status">正在装配模型…</span>
-   <div class="well print-actions">${spec.kind==="station"?"":'<button data-print="concept">外观</button>'}<button data-print="edit">${i("export",16)} 结构与打印</button></div>
-   <aside class="print-panel" hidden></aside>
-   <div class="well product-modes">${act("full","cube","整机","整机",'aria-pressed="true"')}${act("explode","layers","分解","分解",'aria-pressed="false"')}</div>
+   <div class="well print-actions"><button data-print="approve" disabled>${i("check",16)} 确认外观，生成打印件</button></div>
+   <div class="print-panel" hidden></div>
+   <div class="well product-modes">${act("full","cube","整机","整机",'aria-pressed="true"')}${act("explode","layers","分解","分解",'aria-pressed="false"')}${chargingIntent(s.run.state.fields).rotate?act("swivel","rotate","演示支架行程","转动",'aria-pressed="false"'):""}</div>
    <div class="well product-corner">${act("spin","rotate","自动旋转","自动旋转",'aria-pressed="false"')}${square("expand",document.getElementById("workspace").classList.contains("expanded")?"shrink":"expand","展开或收起画布")}</div>
    <div class="product-tip">${i("rotate",15)} 拖动旋转　滚轮缩放</div>
    <div class="well product-zoom">${act("front","","正面","正面")}${act("side","","侧面","侧面")}<em></em>${act("minus","minus","缩小")}${act("reset","","重置视角","100%")}${act("plus","plus","放大")}${act("home","fit","适应画布")}</div>

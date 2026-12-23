@@ -157,6 +157,9 @@ async function activate(run,sheet,keepProduct=false,sourced=null) {
  }else s.tab="spec"
  render()
 }
+function editsStructure(run){
+ return run.brief.changes?.some(c=>["enclosure","mounting"].includes(c.key))&&!!run.brief.plan
+}
 async function openProject({demo="",project=""},revision) {
  const uri=demo?"demo?name="+demo:"dialog?project="+encodeURIComponent(project)
  const data=await api(uri+(revision?"&revision="+revision:""))
@@ -170,7 +173,7 @@ async function openProject({demo="",project=""},revision) {
    const versions=revision?s.versions:data.versions
    Object.assign(s,data,{versions,readOnly:!!revision})
  }else s.readOnly=!!revision&&revision!==s.head
- await activate(data.run,data.sheet,false,data.sourced)
+ await activate(data.run,data.sheet,!!(!demo&&!revision&&data.draft&&editsStructure(data.run)),data.sourced)
  remember()
 }
 function changeTab(tab) {
@@ -288,6 +291,7 @@ async function submitText(text,unlock,fresh) {
   $("pending").hidden=true
   s.blocked=data.run.brief
   renderChat()
+  if(s.product)renderStage()
   return
  }
  $("pending").hidden=true
@@ -296,7 +300,8 @@ async function submitText(text,unlock,fresh) {
  if(continuing){
    s.blocked=null
    renderChat()
- }else await activate(data.run,undefined,!fresh&&s.product)
+   if(s.product)renderStage()
+ }else await activate(data.run,undefined,!fresh&&(s.product||!!editsStructure(data.run)))
  remember()
 }
 async function confirm(draw=false){
@@ -458,7 +463,7 @@ function exportsDialog() {
  const files=s.result?.files||{}
  const links=[["report.html","完整选型报告"],["review.csv","采购复核表"],["comparison.csv","全部方案对比"],["changes.csv","改版价差"],["quote-used.json","本次核价数据"],["quote-template.json","空白报价模板"],["selection.json","全部选型数据"]]
  show("导出文件",(s.run?menu("requirements","file","当前版本需求单","requirements.json"):"")+
-   (s.run?menu("printStudio","cube","3D 结构与打印","尺寸调整 · 3MF / 分件 STL / GLB"):"")+
+   (s.run?menu("printStudio","cube","3D 成品与打印","先确认外观，再生成打印文件"):"")+
    (flowAt(s)?.scope?menu("waveCSV","file","当前波形数据","CSV · 801 个采样点")+menu("netlist","file","等效仿真网表","SPICE · 独立测试激励与负载"):"")+
    (flowAt(s)?.result?'<a class="menu-item" href="'+h(flowAt(s).result.url)+'" download>'+i("export",19)+'<span>'+(flowAt(s).result.info.modules?"下载原理图包<small>原理图草稿和记录，不含仿真副本及试验板":"下载当前工程包<small>嘉立创可编辑工程和检查记录")+'</small></span></a>':"")+
    (s.drawing?.kind==="modules"&&!s.readOnly&&!s.blocked?menu("drawSheet","branch",s.drawing.channel?"生成接口板工程":"生成原理图草稿",s.draft?"同时确认当前需求并建立方案版本":"按当前方案的功能模块绘制"):"")+
@@ -591,7 +596,7 @@ const actions={
    finally{el.disabled=false;el.innerHTML=content}
  },
  scopeSettings,
- printStudio:()=>{modal.close();s.tab="preview";s.product=true;s.openPrint=true;renderStage()},
+ printStudio:()=>{modal.close();s.tab="preview";s.product=true;renderStage()},
  waveCSV:()=>download("WishBoard-waveform.csv",sampleCSV(flowAt(s).scope)),
  netlist:()=>download("WishBoard-equivalent.cir",spiceDeck(flowAt(s).scope)),
  duty:n=>{
@@ -720,6 +725,7 @@ const actions={
  phase:key=>{
    resetView()
    s.product=key==="product"
+   renderChat()
    if(s.product||!flowAt(s))renderStage()
    else flowAt(s).select(key)
  },

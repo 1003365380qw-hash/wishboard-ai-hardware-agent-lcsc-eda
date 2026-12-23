@@ -3,49 +3,17 @@
 .product-stage canvas:active {cursor:grabbing}
 .product-stage .product-loader:not([hidden]){background:#fffffff5;padding:9px 15px;border-radius:10px;z-index:2;box-shadow:0 3px 22px #00252912}
 .print-actions{top:18px;left:50%;transform:translateX(-50%);white-space:nowrap}
-.print-actions [data-print=edit]{background:#006f5e;color:white}
-.print-actions [data-print=edit]:hover{background:#00594b;color:white}
-.product-stage.adjusting{margin-right:262px;overflow:visible}
-.adjusting .print-actions{display:none}
-.print-panel{position:absolute;top:0;bottom:0;left:100%;width:262px;background:#fff;border-left:1px solid var(--line);font-size:13px;color:#354842;z-index:3}
-.print-panel:not([hidden]){display:flex;flex-direction:column}
-.print-panel>.row{padding:10px 14px;border-bottom:1px solid var(--line);font-size:15px}
-.print-panel>.row button{height:27px;width:28px;justify-content:center}
-.print-scroll{flex:1;overflow:auto;padding:12px 16px;scrollbar-width:thin}
-.print-scroll p{font-size:12px;line-height:1.65;color:var(--muted);margin:10px 0}
-.print-swatches.row{justify-content:start;gap:8px;margin:1px 0 16px}
-.print-swatches button{flex:none;width:19px;min-width:19px;height:19px;min-height:19px;border-radius:100%;border:2px solid white;padding:0;box-shadow:0 0 0 1px #d2dedb}
-.print-swatches button[aria-pressed=true]{outline:2px solid #008975}
-.print-swatches label{margin-left:auto;display:flex;align-items:center;gap:4px}
-.print-panel input{min-height:0;accent-color:#008673;margin:0;padding:0}
-.print-panel input[type=checkbox]{width:14px;height:14px}
-.print-scroll .dim{display:grid;grid-template-columns:1fr auto;align-items:center;gap:6px;margin-bottom:10px;font-size:13px}
-.dim output{color:#007663;font-variant-numeric:tabular-nums}
-.print-scroll .dim input[type=range]{grid-column:1/-1;width:100%;height:16px;cursor:pointer}
-.print-panel [hidden]{display:none!important}
-.print-tabs,.bed-size{display:flex;align-items:center;gap:5px}
-.print-tabs{margin:6px 12px;background:#f0f5f4;border-radius:9px;padding:3px}
-.print-tabs button{flex:1;justify-content:center;font-size:13px;min-height:29px;background:transparent;border:0;color:#546460}
-.print-tabs button[aria-pressed=true]{background:white;box-shadow:0 1px 3px #16443a18;border-radius:7px;color:#006c57;font-weight:600}
-.print-scroll input[type=number]{width:72px;height:26px;border-radius:6px;border:1px solid var(--line);padding:2px 4px;text-align:right;font:inherit;font-variant-numeric:tabular-nums}
-.bed-size{margin-top:10px}
-.bed-size label{flex:1;min-width:0;color:var(--muted);font-size:12px}
-.print-scroll .bed-size input{width:100%;margin-top:5px}
-.bed-report strong{display:block;color:#00735c;margin:13px 0 4px}
-.bed-report .size-error{color:#9a5610}
-.bed-report>div{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:7px 0;border-bottom:1px solid var(--line);font-size:12px}
-.bed-report small{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
-.print-save button[data-print=plates]{width:100%;background:#007965;color:white}
-.print-save{padding:10px 14px 14px;border-top:1px solid var(--line)}
-.print-save span{display:block;font-size:12px;margin-bottom:8px;color:#27645a}
-.print-save>div{display:flex;gap:6px}
-.print-save button{flex:1 0 auto;border-radius:8px;padding:8px 10px;justify-content:center;background:#ecf5f2;color:#075f53;font-size:13px}
-.print-save button:first-child{background:#007965;color:white}
-.print-save button:hover{filter:brightness(.92)}
-@container(max-width:830px){
- .product-stage:not(.adjusting) .print-actions{left:18px;top:auto;bottom:15px;transform:none}
+.print-actions button,.product-stage .print-actions button:hover{background:var(--accent);color:white;border-radius:8px;font-weight:600}
+.print-panel{position:absolute;top:70px;left:50%;transform:translateX(-50%);width:340px;max-width:96%;z-index:5;background:white;border-radius:14px;border:1px solid var(--line);padding:17px;box-shadow:0 12px 34px #15212216;font-size:13px}
+.print-panel p{line-height:1.6;color:var(--muted);margin:12px 0}
+.print-formats{display:flex;gap:8px;margin-top:10px}
+.print-panel button{background:#eff5f3;color:#075f53;flex:1;padding:9px 6px;border-radius:7px;justify-content:center;font-size:13px;white-space:nowrap}
+.print-panel>button{width:100%}
+.print-panel button:hover{background:#deefea}
+@container(max-width:880px){
+ .product-stage .print-actions{left:18px;top:auto;bottom:14px;transform:none}
  .product-stage .product-tip{display:none}
- .product-stage.adjusting [data-value=spin]{display:none}
+ .print-panel{top:auto;bottom:68px;left:18px;transform:none}
 }
 .product-stage canvas:focus-visible {outline-offset:-3px}
 .product-loader {position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:14px;color:var(--muted)}
@@ -59,9 +27,10 @@
 .product-tip {position:absolute;display:flex;align-items:center;gap:7px;left:23px;bottom:27px;font-size:12px;color:#5c706c;pointer-events:none}
 .product-info h2 {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .product-info h2 .badge {vertical-align:middle;margin-left:7px}
-.product-info p {display:flex;flex-wrap:wrap;align-items:center;margin:16px 0;gap:12px;font-size:14px;color:#344e48}
+.product-info p {display:flex;flex-wrap:wrap;align-items:center;margin:12px 0;gap:12px;font-size:14px;color:#344e48}
 .product-info em {height:12px;border-left:1px solid #cad7d4}
-.product-info .summary-foot b {color:#3c5551;font-weight:500}
+.product-info .summary-foot {gap:18px;line-height:1.55}
+.product-info .summary-foot b {flex-shrink:0;max-width:47%;text-align:right;color:#3c5551;font-weight:500}
 .process-rail [data-value="product"] b {border-radius:6px}
 .process-rail em:has(+button[data-value="product"]:enabled) {background:var(--line)}
 @container(max-width:925px){

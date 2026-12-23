@@ -1,6 +1,10 @@
 // Millimetres, right handed, +Z is up. Never tessellate the decorative scene.
 import init from "./manifold.js"
 import {dimensionValues} from "./product-intent.js"
+import {handheld} from "./form-handheld.js"
+import {flushDock,swivelStand} from "./form-dock.js"
+import {modules,vessel,engineeringModel} from "./form-modules.js"
+import {inspectAssembly} from "./product-contract.js"
 let ready
 async function kernel(){
  if(!ready)ready=init().then(m=>{m.setup();return m.Manifold})
@@ -29,6 +33,7 @@ export function checkMesh(positions,indices){
  return volume
 }
 export async function generateModel(intent,edits={}){
+ if(intent.engineering)return inspectAssembly(intent,engineeringModel(intent.engineering,checkMesh))
  const p=dimensionValues(intent,edits),M=await kernel(),pool=[]
  const keep=o=>{pool.push(o);return o}
  const move=(o,x,y,z)=>keep(o.translate([x,y,z]))
@@ -45,15 +50,31 @@ export async function generateModel(intent,edits={}){
  const flipX=(o,x,z)=>move(rotate(o,[0,90,0]),x,0,z)
  const {width:w,depth:d,height:h,clearance:g,wall:t}=p
  const deck=6,H=h-deck,holes=[],items=[],features=[]
- const part=(id,name,solid,material,rise,printAxis="z")=>items.push({id,name,solid,material,rise,printAxis})
+ const part=(id,name,solid,material,rise,printAxis="z",meta={})=>items.push({id,name,solid,material,rise,printAxis,...meta})
  const feature=(type,x,y,z,extra={})=>features.push({type,x,y,z,...extra})
+ const fillet=(x,y,z,w,d,h,r)=>{
+   r=Math.min(w/2,d/2,h/2,r)
+   const corner=keep(M.sphere(r,24)),offset=l=>[...new Set([l/2-r,r-l/2])]
+   return keep(M.hull(offset(w).flatMap(dx=>offset(d).flatMap(dy=>offset(h).map(dz=>move(corner,x+dx,y+dy,z+dz))))))
+ }
+ const c={i:intent,p,M,keep,move,rotate,block,disk,join,cut,part,feature,rounded,fillet,holes}
  const rr=Math.min(14,w*.14,d*.17)
  const outer=(z,height,inset=0)=>intent.kind==="disc"?disk(0,0,z,w/2-inset,height,96):
   rounded(0,0,z,w-inset*2,d-inset*2,height,rr-inset)
  function body(){
   const disc=intent.kind==="disc"
   if(disc&&(w<Math.hypot(...intent.board)+20||w<(intent.screen?100:62)))throw Error("直径不足，需给板角和面板留出间隙")
-  let tray=cut(outer(0,H),outer(t,H,t))
+  const surface=(z,height,inset=0)=>{
+    if(disc)return outer(z,height,inset)
+    const r=rr-inset,b=Math.min(1.65,t*.68,height*.29)
+    const profile=[[0,z],[r-b,z]]
+    for(let k=1;k<=5;k++)profile.push([r-b+b*Math.sin(k*Math.PI/10),z+b-b*Math.cos(k*Math.PI/10)])
+    for(let k=5;k>=0;k--)profile.push([r-b+b*Math.sin(k*Math.PI/10),z+height-b+b*Math.cos(k*Math.PI/10)])
+    profile.push([0,z+height])
+    const corner=keep(M.revolve([profile],56))
+    return keep(M.hull([-1,1].flatMap(a=>[-1,1].map(b=>move(corner,a*(w/2-rr),b*(d/2-rr),0)))))
+  }
+  let tray=cut(surface(0,H),outer(t,H,t))
   const tools=[]
   const screws=[-1,1].flatMap(a=>[-1,1].map(b=>[a*(disc?(w/2-7)*.707:w/2-8),b*(disc?(d/2-7)*.707:d/2-8)]))
   for(const [x,y] of screws){
@@ -80,7 +101,7 @@ export async function generateModel(intent,edits={}){
      feature("panel",0,-d/2,H/2,{sw,sh})
    }
   }
-  if(intent.ctl&&(!disc||w>=88)){
+  if(intent.ctl&&intent.profile!=="pad"&&(!disc||w>=88)){
    const side=w>=166
    for(const x of [-1,0,1]){
      const at=side?56+x*10:x*11
@@ -96,10 +117,12 @@ export async function generateModel(intent,edits={}){
   if(intent.ventilation&&!disc){
    for(let j=-3;j<=3;j++)tools.push(flipX(rounded(0,j*4,-8,Math.min(13,H-9),1.8,16,.8),-w/2,H/2))
   }
+  modules(c,tools)
   tray=cut(tray,...tools)
   part("base","底壳",tray,"body",-32)
   if(intent.enabled)docking()
-  part("deck","可拆上盖",holes.length?cut(outer(H,deck,.18),...holes):outer(H,deck,.18),"lid",0)
+  const lid=surface(H,deck,.18)
+  part("deck","可拆上盖",holes.length?cut(lid,...holes):lid,"lid",0)
  }
  function docking(){
    const {phone,buds,watch,tablet}=intent
@@ -119,6 +142,7 @@ export async function generateModel(intent,edits={}){
      return cut(join(o,tongue),...drill)
    }
    function puck(x,r,small){
+     if(intent.flat)return flushDock(c,x,y,r,small?"wrist":"handset",small?"平放手表托":"平放手机托",small?"watch":"phone")
      const z=h+(small?46:76),a=small?37:67
      const turn=o=>move(rotate(o,[a,0,0]),x,y,z)
      const foot=rounded(x,y,h,small?32:40,21,5,5)
@@ -131,7 +155,8 @@ export async function generateModel(intent,edits={}){
      feature(small?"watch":"phone",x,y,z,{r,a})
    }
    if(phone){puck(left+39,p.phoneD/2,false);left+=78}
-   if(buds){
+   if(buds&&intent.flat){flushDock(c,left+36,y,19,"earbuds","平放耳机托","buds");left+=72}
+   else if(buds){
      const x=left+36
      const foot=rounded(x,y,h,67,54,9,14)
      const recess=rounded(x,y,h+4,60+2*g,46+2*g,7,11)
@@ -143,6 +168,7 @@ export async function generateModel(intent,edits={}){
    if(watch)puck(left+25,p.watchD/2,true)
    if(tablet){
      const oy=row?d/2-33:0
+     if(intent.high)return swivelStand(c,oy)
      // A replaceable angled comb, two independent feet with a clear cable path between them.
      const tilt=(90-p.angle)*Math.PI/180,rise=65,dy=Math.tan(tilt)
      const gap=(p.slot+g*2)/Math.cos(tilt),lead=1-gap
@@ -157,26 +183,8 @@ export async function generateModel(intent,edits={}){
      feature("tablet",0,oy+1,h+5,{angle:p.angle,slot:p.slot})
    }
  }
- function oval(){
-   if(h<w+3||w<5*t+8)throw Error("卵形长度或内腔不足，请加长或减薄壁厚")
-   const half=(shrink,up)=>{
-     const pts=[[0,0]]
-     for(let k=0;k<=24;k++){
-       const a=k/24*Math.PI/2
-       pts.push([k===24?0:(w/2-shrink)*Math.cos(a)*(1+(up?-.08:.08)*Math.sin(a)),(h/2-shrink)*Math.sin(a)])
-     }
-     return keep(M.revolve([pts],72))
-   }
-   // Flat split with a registering lip. No claim of water resistance.
-   const lip=move(keep(M.revolve([[[w/2-t-.9,-2],[w/2-t+.5,-2],[w/2-t+.5,2],[w/2-t-.9,2]]],72)),0,0,0)
-   const lower=cut(half(t*0,false),half(t,false))
-   let a=join(rotate(lower,[180,0,0]),lip)
-   const b=cut(half(0,true),half(t,true),disk(0,0,-1,w/2-t+.5+g+.3,3.5,72))
-   if(intent.wired)a=cut(a,disk(0,0,-h/2-1,2.1,2*t+3,28))
-   part("shell-a","下半壳",a,"body",-10,"-z");part("shell-b","上半壳",b,"body",10)
- }
  try{
-   if(intent.kind==="ovoid")oval();else body()
+   if(intent.kind==="ovoid")handheld(c);else if(intent.kind==="cup")vessel(c);else body()
    const parts=items.map(({solid,...meta})=>{
      if(solid.status()!=="NoError"||solid.isEmpty())throw Error(meta.name+"实体生成失败")
      const pieces=solid.decompose();pieces.forEach(keep)
@@ -194,7 +202,17 @@ export async function generateModel(intent,edits={}){
      const intersection=keep(items[k].solid.intersect(items[l].solid))
      if(intersection.status()!=="NoError"||intersection.volume()>.001)throw Error(a.name+"与"+b.name+"有干涉，请调整尺寸")
    }
+   if(intent.rotate){
+     const cradle=items.find(v=>v.id==="cradle"),column=items.find(v=>v.id==="column")
+     const [,y]=cradle.pivot
+     const centered=move(cradle.solid,0,-y,0)
+     for(const fraction of [-.5,-.375,-.25,-.125,.125,.25,.375,.5]){
+       const pos=move(rotate(centered,[0,0,p.sweep*fraction]),0,y,0)
+       const overlap=keep(pos.intersect(column.solid))
+       if(overlap.status()!=="NoError"||overlap.volume()>.001)throw Error("支架转动时与立柱干涉，请检查转轴和限位槽")
+     }
+   }
    const dimensions=[0,1,2].map(i=>Math.round(10*(Math.max(...parts.map(r=>r.max[i]))-Math.min(...parts.map(r=>r.min[i]))))/10)
-   return {parts,features,dimensions,parameters:p,version:1}
+   return inspectAssembly(intent,{parts,features,dimensions,parameters:p,version:2})
  }finally{for(const o of pool.reverse())o.delete()}
 }

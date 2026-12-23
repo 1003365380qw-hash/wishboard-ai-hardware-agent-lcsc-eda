@@ -1,5 +1,4 @@
 import * as T from "./three.module.min.js"
-import {assemble} from "./product-geometry.js"
 import {printAssembly} from "./print-assembly.js"
 
 function studioEnvironment(){
@@ -27,7 +26,11 @@ export function buildScene(root,s,previous){
  const scene=new T.Scene(),camera=new T.OrthographicCamera(-5,5,5,-5,.01,100)
  const env=studioEnvironment()
  scene.environment=env;scene.environmentIntensity=.78
- const object=s.model?printAssembly(s):assemble(s)
+ const object=printAssembly(s)
+ const pivot=object.children.find(g=>g.userData.pivot)
+ const sweep=s.model.features.find(f=>f.type==="pivot")?.sweep||0
+ let swinging=false,phase=0
+ if(pivot)pivot.position.copy(pivot.userData.pivot)
  const outer=new T.Group()
  outer.add(object);scene.add(outer)
  const bounds=new T.Box3().setFromObject(object),center=bounds.getCenter(new T.Vector3()),size=bounds.getSize(new T.Vector3())
@@ -53,7 +56,7 @@ export function buildScene(root,s,previous){
    new T.MeshBasicMaterial({transparent:true,map:new T.CanvasTexture(surf),depthWrite:false}))
  contact.rotation.x=-Math.PI/2;scene.add(contact)
  const pi=Math.PI,reduce=matchMedia("(prefers-reduced-motion: reduce)").matches
- const initial={yaw:s.kind==="ovoid"?-.15:s.kind==="feeder"?.44:.58,pitch:s.kind==="engineering"||s.kind==="case"?.57:s.kind==="feeder"?.21:.38}
+ const initial={yaw:s.kind==="ovoid"?-.16:s.kind==="feeder"?.44:.52,pitch:s.kind==="ovoid"?.09:s.kind==="engineering"||s.kind==="case"?.57:s.kind==="feeder"?.21:s.kind==="station"?.48:.38}
  let {yaw,pitch}=initial,zoom=1,spin=false,drag=null,frame=0,last=0,split=0,target=0,dead=false
  let w=0,h=0
  const ctl=name=>root.querySelector('[data-value="'+name+'"]')
@@ -72,7 +75,14 @@ export function buildScene(root,s,previous){
      if(reduce)split=target
    }
    const t=split*split*(3-2*split)
-   const rise=object.children.map(g=>g.position.y=g.userData.rise*t)
+   if(swinging&&pivot){phase+=elapsed*1.35;pivot.rotation.y=Math.sin(phase)*sweep*pi/360}
+   const rise=object.children.map(g=>{
+     const delta=g.userData.rise*t
+     g.position.y=(g.userData.pivot?.y||0)+delta
+     g.position.z=(g.userData.pivot?.z||0)+(g.userData.pull||0)*t
+     if(g.userData.cord)g.visible=t<.04
+     return delta
+   })
    const offset=(Math.max(...rise)+Math.min(...rise))/2*scale
    outer.position.y=-offset
    floor.position.y=-size.y*scale/2+Math.min(...rise)*scale-offset-.018
@@ -91,7 +101,7 @@ export function buildScene(root,s,previous){
    camera.lookAt(0,0,0);camera.updateProjectionMatrix()
    renderer.render(scene,camera)
    ctl("reset").textContent=Math.round(zoom*100)+"%"
-   if(spin||split!==target)request()
+   if(spin||swinging||split!==target)request()
  }
  function resize(){
    w=root.clientWidth;h=root.clientHeight
@@ -107,6 +117,11 @@ export function buildScene(root,s,previous){
    if(name==="home"||name==="reset"){yaw=initial.yaw;pitch=initial.pitch;zoom=1}
    if(name==="front"||name==="side"){pitch=.025;yaw=name==="front"?0:pi/2;zoom=1}
    if(name==="spin")auto(!spin)
+   if(pivot&&name!=="spin"){
+     swinging=name==="swivel"&&!swinging
+     if(!swinging){pivot.rotation.y=0;phase=0}
+     ctl("swivel")?.setAttribute("aria-pressed",String(swinging))
+   }
    if(name==="plus"||name==="minus")zoom=clamp(zoom+(name==="plus"?.1:-.1),.45,3)
    if(name==="explode"||name==="full"){
      target=Number(name==="explode")

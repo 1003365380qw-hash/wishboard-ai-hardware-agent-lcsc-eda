@@ -33,11 +33,11 @@ function archive(files){
  return concat([...local,cd,header(0x06054b50,0,central.length*65537,cd.length,offset),new Uint8Array(2)])
 }
 import {platePlan,partBounds} from "./print-plates.js"
-function bed(p){
+export function bed(p){
  const v=p.vertices,axis=p.printAxis,data=new Float32Array(v.length)
  for(let k=0;k<v.length;k+=3){
    const [x,y,z]=[v[k],v[k+1],v[k+2]]
-   data.set(axis==="x"?[-z,y,x]:axis==="-z"?[x,-y,-z]:[x,y,z],k)
+   data.set(axis==="x"?[-z,y,x]:axis==="-z"?[x,-y,-z]:axis==="y"?[x,-z,y]:axis==="-y"?[x,z,-y]:[x,y,z],k)
  }
  const min=[Infinity,Infinity,Infinity],max=min.map(a=>-a)
  data.forEach((v,k)=>{min[k%3]=Math.min(min[k%3],v);max[k%3]=Math.max(max[k%3],v)})
@@ -73,20 +73,23 @@ export function threeMF(model,placements){
    }
    for(let k=0;k<v.length;k+=3)b.push('<vertex x="'+v[k]+'" y="'+v[k+1]+'" z="'+v[k+2]+'"/>')
    for(let k=0;k<t.length;k+=3)f.push('<triangle v1="'+t[k]+'" v2="'+t[k+1]+'" v3="'+t[k+2]+'"/>')
-   objects.push('<object id="'+(i+1)+'" name="'+p.id+'" type="model"><mesh><vertices>'+b.join("")+'</vertices><triangles>'+f.join("")+'</triangles></mesh></object>')
+   objects.push('<object id="'+(i+1)+'" name="'+p.id+'" type="model" pid="99" pindex="'+materialId(p)+'"><mesh><vertices>'+b.join("")+'</vertices><triangles>'+f.join("")+'</triangles></mesh></object>')
    if(pos){x=pos.x;y=pos.y}
    else if(x&&x+width>280){x=0;y+=row+8;row=0}
    build.push('<item objectid="'+(i+1)+'" transform="1 0 0 0 1 0 0 0 1 '+x+' '+y+' 0"/>')
    x+=Math.ceil(width)+8;row=Math.max(row,Math.ceil(depth))
  }
+ const colors=palettes[model.parameters.color].map((hex,j)=>'<base name="finish-'+j+'" displaycolor="'+hex.toUpperCase()+'"/>').join("")
  return archive({
   "[Content_Types].xml":enc('<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>'),
   "_rels/.rels":enc('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>'),
-  "3D/3dmodel.model":enc('<model unit="millimeter" xml:lang="zh-CN" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources>'+objects.join("")+'</resources><build>'+build.join("")+'</build></model>')
+  "3D/3dmodel.model":enc('<model unit="millimeter" xml:lang="zh-CN" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources><basematerials id="99">'+colors+'</basematerials>'+objects.join("")+'</resources><build>'+build.join("")+'</build></model>')
  })
 }
-export const palettes={pearl:["#e2e6e3","#254841","#415553"],graphite:["#404647","#222929","#596766"],rose:["#d89e9b","#c48885","#a66767"],marine:["#90b6cd","#18394b","#315a70"]}
-export const materialId=p=>["lid","body","trim"].indexOf(p.material)
+export const palettes={pearl:["#eeeae1","#cdc8bd","#454f54","#c2a275"],graphite:["#474951","#22252d","#191c22","#adaaa5"],
+ rose:["#c78397","#bc7c90","#85435b","#deb381"],marine:["#89afc4","#325772","#202f46","#b1bcc1"],sage:["#b2c7b9","#80a097","#274e48","#cba276"]}
+for(const palette of Object.values(palettes))palette.push("#8ab4bc","#de493e")
+export const materialId=p=>["lid","body","trim","metal","glass","signal"].indexOf(p.material)
 export function glb(model){
  const binary=[],doc={asset:{version:"2.0",generator:"WishBoard"},scene:0,scenes:[{nodes:[]}],nodes:[],meshes:[],bufferViews:[],accessors:[],buffers:[],materials:[]}
  let offset=0
@@ -119,7 +122,7 @@ export function plateFiles(model,dimensions){
  const files={"plates.json":enc(JSON.stringify({...plan,units:"mm"},null,2))}
  plan.plates.forEach((plate,j)=>{
    const parts=plate.map(pos=>model.parts.find(p=>p.id===pos.id))
-   files["plate-"+(j+1)+".3mf"]=threeMF({parts},plate)
+   files["plate-"+(j+1)+".3mf"]=threeMF({...model,parts},plate)
  })
  return archive(files)
 }
@@ -127,7 +130,7 @@ export function printFiles(model,format){
  if(format==="glb")return glb(model)
  if(format==="3mf")return threeMF(model)
  const {version,parameters,dimensions,parts}=model
- const metadata={version,units:"mm",parameters,dimensions,parts:parts.map(p=>({id:p.id,name:p.name,volume:p.volume,
+ const metadata={version,units:"mm",parameters,dimensions,external:model.external,parts:parts.map(p=>({id:p.id,name:p.name,volume:p.volume,
    assemblyMin:p.min,assemblyMax:p.max,printAxis:p.printAxis,printDimensions:partBounds(p)}))}
  const files={"dimensions.json":enc(JSON.stringify(metadata,null,2)),
    "README.txt":enc("WishBoard 结构试样 · 毫米\n按设备幅面分别排版并检查支撑、配合、紧固与稳定性。请先试印接口。展示配件、电子件和紧固件不含在打印件中。未做强度、防水、安全或功能验证。\n")}

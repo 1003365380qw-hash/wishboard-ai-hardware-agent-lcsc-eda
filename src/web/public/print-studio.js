@@ -1,186 +1,106 @@
-import {dimensionControls,printIntent} from "./product-intent.js"
-import {printFiles,palettes,plateFiles} from "./print-export.js"
-import {platePlan} from "./print-plates.js"
+import {printIntent} from "./product-intent.js"
+import {assemblyId} from "./product-contract.js"
 import {icon} from "./icons.js"
 
 export function mountStudio(root,s,spec,download){
- const intent=printIntent(s.run,spec)
- const key="wishboard:cad:1:"+JSON.stringify([s.project,s.run.state.revision,intent])
+ const intent=printIntent(s.run,spec),info=root.nextElementSibling
  const loader=root.querySelector(".product-loader"),panel=root.querySelector(".print-panel")
- const info=root.nextElementSibling
- const status=info.querySelector(".summary-foot"),badge=info.querySelector(".badge")
- const original=[status.innerHTML,badge.textContent]
- let edits={},view,worker,timer,disposed=false,model,epoch=0,showParts=true
- let active=intent.enabled||s.openPrint,open=!!s.openPrint
- s.openPrint=false
- try{edits=JSON.parse(localStorage.getItem(key)||"{}")||{}}catch{}
- const resolved=k=>intent.fixed?intent.defaults[k]:edits[k]??intent.defaults[k]
- let tab="params",machine=[256,256,256]
- try{
-   const stored=JSON.parse(localStorage.getItem("wishboard:print-bed"))
-   if(Array.isArray(stored)&&stored.length===3&&stored.every(n=>Number.isFinite(n)&&n>=20&&n<=2000))machine=stored
- }catch{}
- function showPanel(on){
-   open=on;panel.hidden=!on
-   root.classList.toggle("adjusting",open)
-   root.querySelector("[data-print=edit]").setAttribute("aria-expanded",String(open))
- }
- const exportButtons=()=>panel.querySelectorAll("[data-format]")
- function form(){
-   panel.innerHTML='<div class="row"><strong>结构与打印</strong><button type="button" data-print="close" aria-label="收起">'+icon("close",15)+'</button></div>'+
-    '<div class="print-tabs"><button data-print="params">结构参数</button><button data-print="parts">分件与分盘</button></div>'+
-    '<div class="print-scroll" data-print-tab="params"><div class="row print-swatches">'+
-    Object.keys(palettes).map((color,i)=>'<button type="button" data-color="'+color+'" title="'+["珍珠白","石墨黑","雾粉","海蓝"][i]+'" style="background:'+palettes[color][0]+'" aria-pressed="'+(resolved("color")===color)+'" '+(intent.fixed?"disabled":"")+'></button>').join("")+
-    '<label><input type="checkbox" data-extras '+(showParts?"checked":"")+'>展示配件</label></div>'+
-    (intent.fixed?'<p>已锁定结构尺寸</p>':'')+
-    Object.entries(dimensionControls(intent)).map(([k,[name,min,max,step]])=>
-     '<label class="dim"><span>'+name+'</span><span><input type="number" data-exact="'+k+'" aria-label="'+name+'" min="'+min+'" max="'+max+'" step="any" value="'+Number(resolved(k))+'" '+(intent.fixed?'disabled':'')+'>'+(k==="angle"?"°":" mm")+'</span>'+
-     '<input type="range" data-param="'+k+'" min="'+min+'" max="'+max+'" step="'+step+'" value="'+Number(resolved(k))+'" '+(intent.fixed?'disabled':'')+'></label>').join("")+
-    '<button type="button" data-print="reset" class="plain-link">恢复需求尺寸</button>'+
-   '<p>未指定的尺寸采用试样值。此页导出模型，按打印机尺寸排版请切换到「分件与分盘」。切片前请实测配件与接口。</p></div>'+
-    '<div class="print-scroll" data-print-tab="parts" hidden><strong>成型空间 · 毫米</strong><div class="bed-size">'+machine.map((n,j)=>'<label>'+["宽","深","高"][j]+'<input type="number" data-bed="'+j+'" min="20" max="2000" step="any" value="'+n+'"></label>').join("")+'</div>'+
-    '<p>初始为假设值，请按设备修改。四周留 5 mm，件距 6 mm。尺寸以打印方向为准。</p><div class="bed-report"></div>'+
-    '<p>按包围盒分盘。还需在切片软件检查支撑、底边和喷头避让。</p></div>'+
-    '<div class="print-save"><span role="status"></span><button data-print="plates" disabled>导出分盘 3MF</button><div>'+["3mf","zip","glb"].map((f,i)=>'<button type="button" data-format="'+f+'" disabled>'+["3MF","分件 STL","GLB"][i]+'</button>').join("")+'</div></div>'
-   showTab(tab)
-   showPanel(open)
- }
- function showTab(next){
-   tab=next
-   panel.querySelectorAll("[data-print-tab]").forEach(n=>n.hidden=n.dataset.printTab!==tab)
-   panel.querySelectorAll(".print-tabs button").forEach(n=>n.setAttribute("aria-pressed",String(n.dataset.print===tab)))
-   panel.querySelector("[data-print=plates]").hidden=tab!=="parts"
-   panel.querySelector(".print-save>div").hidden=tab==="parts"
-   updateBed()
- }
- function updateBed(){
-   const output=panel.querySelector(".bed-report"),save=panel.querySelector("[data-print=plates]")
-   save.disabled=true
-   output.replaceChildren()
-   if(!model)return
-   try{
-     const plan=platePlan(model.parts,machine)
-     const group=(text,items,bad)=>{
-       const h=document.createElement("strong")
-       h.textContent=text
-       if(bad)h.className="size-error"
-       output.append(h)
-       for(const p of items){
-         const row=document.createElement("div"),size=document.createElement("small")
-         row.textContent=p.name+(p.rotate?" · 转 90°":"")
-         size.textContent=(p.rotate?[p.width,p.depth,p.height]:p.dimensions).map(n=>+n.toFixed(2)).join(" × ")
-         row.append(size);output.append(row)
-       }
-     }
-     if(plan.oversize.length)group("超出成型空间",plan.oversize,true)
-     plan.plates.forEach((p,i)=>group("第 "+(i+1)+" 盘 · "+p.length+" 件",p,false))
-     save.disabled=!!plan.oversize.length
-     save.textContent=save.disabled?"请调整尺寸后分盘":"导出 "+plan.plates.length+" 盘 3MF · ZIP"
-     try{localStorage.setItem("wishboard:print-bed",JSON.stringify(machine))}catch{}
-   }catch(e){output.textContent=e.message}
- }
- function state(text){
-   panel.querySelector(".print-save span").textContent=text
-   for(const b of exportButtons())b.disabled=!model
-   updateBed()
+ const bar=root.querySelector(".print-actions"),action=bar.querySelector("button")
+ const status=info.querySelector(".summary-foot"),badge=info.querySelector(".badge"),list=info.querySelector("p")
+ const key=[s.project,s.anchor,s.run,s.demo],input=document.getElementById("text")
+ const current=()=>root.isConnected&&!disposed&&key.every((x,j)=>x===[s.project,s.anchor,s.run,s.demo][j])
+ let worker,model,token,view,disposed=false,output,printing=false
+ const btn=(text,prop,value)=>{
+   const b=document.createElement("button");b.type="button";b.dataset[prop]=value;b.textContent=text;return b
  }
  function error(text){
-   model=null;root.dataset.ready="false"
-   loader.hidden=false;loader.textContent=text;state(text)
-   status.firstElementChild.textContent="本组参数未通过，暂停导出"
-   status.lastElementChild.textContent=""
-   if(active)showPanel(true)
+   if(!current())return
+   output=null;action.disabled=true;panel.hidden=true
+   status.firstElementChild.textContent=text
+   loader.hidden=!!view;loader.textContent=text
+   action.textContent="需修改设计"
+   root.dataset.ready="false"
  }
- async function display(ticket){
+ function ready(){
+   const pending=[...model.plan.pending]
+   if(s.run.brief.advice?.questions?.some(q=>/支架|旋[转轉]|[壳殼]|尺寸|外[观觀]|造型|[结結][构構]|配色/.test(q)))pending.push("请先回答结构问题")
+   if(s.blocked||s.run.brief.conflicts?.length||s.run.brief.confirmations?.length)pending.push("待确认的需求")
+   const p=model.parameters
+   const summary=intent.kind==="ovoid"?"主体 Ø"+p.width+" × "+p.height+" mm":
+     intent.kind==="station"?(intent.flat?"充电位平放 · ":"")+(intent.high?"立柱 "+p.post+" mm · ":"")+(intent.rotate?"水平旋转 "+p.sweep+"° · ":"")+"底座 "+p.width+" × "+p.depth+" mm":
+     model.dimensions.join(" × ")+" mm"
+   status.lastElementChild.textContent=summary
+   status.firstElementChild.textContent=pending.length?"尚未落实 · "+pending.join("、")+"。请在对话中调整":
+      "在左侧对话修改外观 · 未指定尺寸按试样估算 · 装配待实测"+(model.external.length?" · 另配 "+model.external.join("、"):"")
+   badge.textContent=model.parts.length+" 个结构件"
+   list.replaceChildren()
+   for(const p of model.parts){
+     if(list.childElementCount)list.append(document.createElement("em"))
+     const t=document.createElement("span");t.textContent=p.name;list.append(t)
+   }
+   list.title=model.external.length?"另配 · "+model.external.join("、"):""
+   action.disabled=!!pending.length
+   if(pending.length)action.textContent="待补齐结构"
+   root.dataset.ready="true";root.dataset.parts=String(model.parts.length)
+   loader.hidden=true
+ }
+ function showFiles(plan){
+   panel.replaceChildren()
+   const title=document.createElement("strong"),outside=document.createElement("p"),formats=document.createElement("div")
+   title.textContent=model.parts.length+" 件已核对 · 毫米"
+   formats.className="print-formats"
+   for(const [fmt,label] of [["3mf","3MF"],["zip","分件 STL"],["glb","GLB"]])formats.append(btn(label,"format",fmt))
+   outside.textContent=(model.external.length?"另配（不打印） · "+model.external.join("、")+"。":"")+"打印文件仅含结构件。请先切片核对配合与支撑。"
+   panel.append(title,formats,outside)
+   if(output.plates)panel.append(btn("分盘 3MF · "+plan.plates.length+" 盘 · "+plan.bed.join(" × ")+" mm","format","plates"))
+   else panel.append("以下零件超出假设平台，未分盘 · "+plan.oversize.map(p=>p.name).join("、"))
+   action.innerHTML=icon("export",16)+" 下载打印文件"
+   action.disabled=false;action.dataset.print="files";panel.hidden=false
+   status.firstElementChild.textContent="已按确认的装配回读打印文件 · 外购件另配"
+ }
+ async function message({data}){
+   if(!current())return
    try{
-     const {buildScene}=await import("./product-scene.js")
-     if(disposed||ticket!==epoch||!root.isConnected)return
-     const previous=view?.camera()
-     view?.dispose(false)
-     view=buildScene(root,model?{...spec,model,intent,showParts}:spec,previous)
-     root.querySelector("canvas").style.opacity="1"
-     loader.hidden=true;root.dataset.ready="true"
-     if(model){
-       const text=model.parts.length+" 件 · 网格闭合 · 无实体干涉"
-       state(text)
-       status.firstElementChild.textContent=(intent.shapeKnown?"结构试样":"控制盒试样")+" · "+(showParts?"展示配件不打印 · ":"")+"装配与强度待实测"
-       status.lastElementChild.textContent=model.dimensions.join(" × ")+" mm"
-       badge.textContent=model.parts.length+" 个打印件"
-       try{localStorage.setItem(key,JSON.stringify(edits))}catch{}
-     }else{
-       status.innerHTML=original[0];badge.textContent=original[1]
+     if(data.error)throw Error(data.error)
+     if(data.output){
+       if(!printing||await assemblyId(model)!==token)throw Error("预览已变化，请重新确认")
+       if(!current())return
+       printing=false;output=data.output;showFiles(data.plan)
+       worker.terminate()
+       return
      }
-   }catch(e){console.error(e);error("3D 视图加载失败，请检查硬件加速")}
- }
- function rebuild(delay=0){
-   worker?.terminate();clearTimeout(timer)
-   const ticket=++epoch
-   model=null;root.dataset.ready="false"
-   state("计算尺寸并检查实体…")
-   loader.hidden=false;loader.textContent=active?"正在重建结构…":"正在装配模型…"
-   if(!active)return display(ticket)
-   if(view)root.querySelector("canvas").style.opacity=".35"
-   status.firstElementChild.textContent="正在检查结构";status.lastElementChild.textContent=""
-   timer=setTimeout(()=>{
-     try{
-       const w=worker=new Worker(new URL("./print-worker.js",import.meta.url),{type:"module"})
-       w.onmessage=({data})=>{
-        w.terminate()
-        if(disposed||ticket!==epoch)return
-        if(data.error)return error(data.error)
-        model=data.model;display(ticket)
-       }
-       w.onerror=()=>{w.terminate();if(!disposed&&ticket===epoch)error("无法启动结构计算，请重新载入工作站")}
-       w.postMessage({intent,edits})
-     }catch(e){error(e.message)}
-   },delay)
+     model=data.model;token=data.token
+     const {buildScene}=await import("./product-scene.js")
+     if(token!==await assemblyId(model))throw Error("装配与预览不同步")
+     if(!current())return
+     view=buildScene(root,{...spec,model,intent})
+     ready()
+   }catch(e){error(e.message)}
  }
  function click(e){
    const b=e.target.closest("button")
-   if(!b)return
-   const {print,color,format}=b.dataset
-   if(print==="params"||print==="parts")showTab(print)
-   if(print==="plates"&&model){
-     try{download("WishBoard-plates.zip",plateFiles(model,machine))}
-     catch(e){panel.querySelector(".bed-report").textContent=e.message}
-   }
-   if(print==="edit"){
-     showPanel(!open)
-     if(!active){active=true;rebuild()}
-   }
-   if(print==="close")showPanel(false)
-   if(print==="concept"){active=false;showPanel(false);rebuild()}
-   if(print==="reset"||color){
-     edits=color?{...edits,color}:{}
-     form();rebuild()
-   }
-   if(format&&model){
-     try{download("WishBoard-"+intent.kind+"."+format,printFiles(model,format))}
-     catch(e){error(e.message)}
-   }
+   if(!b||!current()||document.querySelector(".topbar")?.inert)return
+   if(b===action&&output){panel.hidden=!panel.hidden;return}
+   if(b===action&&model&&!printing&&!action.disabled){
+     if(input?.value.trim()){input.focus();status.firstElementChild.textContent="有未发送的修改，请先发送或清空后再确认";return}
+     printing=true;action.disabled=true;action.textContent="正在生成并回读…"
+     worker.postMessage({action:"print",token})
+   }else if(b.dataset.format&&output?.[b.dataset.format]){
+     const f=b.dataset.format
+     download("WishBoard-"+intent.kind+"-"+token.slice(0,8)+(f==="plates"?"-plates.zip":"."+f),output[f])
+   }else if(!panel.contains(b))panel.hidden=true
  }
- function input(e){
-   const el=e.target,k=el.dataset.param||el.dataset.exact
-   if(el.hasAttribute("data-bed")){
-     machine[Number(el.dataset.bed)]=el.valueAsNumber
-     updateBed()
-   }
-   if(k){
-     edits[k]=el.valueAsNumber
-     const other=el.dataset.param?"exact":"param"
-     panel.querySelector('[data-'+other+'="'+k+'"]').value=el.value
-     rebuild(110)
-   }
-   if(el.hasAttribute("data-extras")){
-     showParts=el.checked
-     if(model)display(epoch)
-   }
- }
- root.addEventListener("click",click);panel.addEventListener("input",input)
- form();rebuild()
+ function close(e){if(e.key==="Escape"||!root.contains(e.target)||e.target.tagName==="CANVAS")panel.hidden=true}
+ root.addEventListener("click",click)
+ document.addEventListener("pointerdown",close);document.addEventListener("keydown",close)
+ try{
+   worker=new Worker(new URL("./print-worker.js",import.meta.url),{type:"module"})
+   worker.onmessage=message;worker.onerror=()=>error("结构计算中断，请重新打开预览")
+   worker.postMessage({intent})
+ }catch(e){error(e.message)}
  return {control:k=>view?.control(k),dispose(){
-   disposed=true;worker?.terminate();clearTimeout(timer)
-   root.removeEventListener("click",click);panel.removeEventListener("input",input)
-   view?.dispose()
+   disposed=true;worker?.terminate();view?.dispose()
+   document.removeEventListener("pointerdown",close);document.removeEventListener("keydown",close)
+   root.removeEventListener("click",click)
  }}
 }

@@ -185,6 +185,21 @@ export async function generateModel(intent,edits={}){
  }
  try{
    if(intent.kind==="ovoid")handheld(c);else if(intent.kind==="cup")vessel(c);else body()
+   for(const item of items){
+     const patch=intent.local?.[item.id]
+     if(!patch)continue
+     if(patch.color){
+       if(!/^#[a-f\d]{6}$/i.test(patch.color))throw Error("零件颜色无效")
+       item.finish=patch.color
+     }
+     const scale=["x","y","z"].map(k=>patch[k]??1)
+     if(scale.some(v=>v!==1)){
+       if(!scale.every(v=>Number.isFinite(v)&&v>=.8&&v<=1.2))throw Error("局部尺寸超出可调整范围")
+       const {min,max}=item.solid.boundingBox()
+       const offset=scale.map((v,k)=>(1-v)*(k===2?min[k]:(min[k]+max[k])/2))
+       item.solid=move(keep(item.solid.scale(scale)),...offset)
+     }
+   }
    const parts=items.map(({solid,...meta})=>{
      if(solid.status()!=="NoError"||solid.isEmpty())throw Error(meta.name+"实体生成失败")
      const pieces=solid.decompose();pieces.forEach(keep)

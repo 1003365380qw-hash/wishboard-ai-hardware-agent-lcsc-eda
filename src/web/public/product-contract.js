@@ -61,7 +61,13 @@ export function inspectAssembly(i,m){
  if(i.flat&&m.features.some(f=>["phone","watch","buds"].includes(f.type)&&(!f.flush||f.a!==0)))throw Error("平放要求与充电位方向不一致")
  if(i.rotate&&!m.features.some(f=>f.type==="pivot"&&f.sweep===m.parameters.sweep))throw Error("水平转轴或行程与需求不一致")
  const external=[...new Set(m.features.map(f=>accessories[f.type]).filter(Boolean))]
- return {...m,plan,external}
+ const finishes=[...new Set(m.parts.map(p=>p.finish).filter(Boolean))]
+ const parts=m.parts.map(p=>{
+   const color=i.local?.[p.id]?.color
+   if(p.finish!==color||color&&!/^#[a-f\d]{6}$/i.test(color))throw Error("零件颜色与修改记录不一致")
+   return color?{...p,finishIndex:6+finishes.indexOf(color)}:p
+ })
+ return {...m,parts,finishes,plan,external}
 }
 // Fingerprint the actual assembly, including placement, geometry, appearance,
 // external features and units. No UI state, account details or chat are stored.

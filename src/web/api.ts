@@ -9,10 +9,11 @@ import {lockedEdit} from "../wish/analyze.ts";
 import {example, runParts} from "../parts/command.ts";
 import {bill} from "../parts/csv.ts";
 import {modelList,agentArgs,type AgentOptions} from "../wish/codex.ts";
-import {dialog,viewDialog,checkDialog,confirmDesign,context,saveAnswer,requestSheet,wantsSheet,acceptBudget} from "../wish/dialog.ts";
+import {dialog,viewDialog,checkDialog,confirmDesign,context,saveAnswer,savePartAnswer,requestSheet,wantsSheet,acceptBudget} from "../wish/dialog.ts";
 import {discuss,planSearch,type Progress} from "./codex-client.ts";
+import {editParts,imageInputs} from "./part-edit.ts";
 import {discoveryInput,discover,quotePicks,retryInput} from "../parts/discovery.ts";
-import {selectionKey as searchKey,selectionRecord,loadSelection,saveSelection,type Selection} from "./saved-selection.ts";
+import {selectionKey as searchKey,selectionRecord,loadSelection,saveSelection,previousCandidates,type Selection} from "./saved-selection.ts";
 import {startsProduct,detectProduct,physicalModules,libraryMatch} from "../wish/ideas.ts";
 import {queryLcsc} from "../parts/lcsc-client.ts";
 import {lcscQuote} from "../parts/lcsc.ts";
@@ -79,7 +80,7 @@ export function readApi({pathname,searchParams}:URL) {
     const d=dialog(required(searchParams.get("project"),"项目名"),version);
     if(!d.run||version&&(d.draft||d.versions.length!==version))throw new RequestError(404,"找不到对话或方案");
     const cached=selection(searchKey(d.run,d.anchor));
-    return {...viewDialog(d),...(cached?{sourced:cached}:{})};
+    return {...viewDialog(d),...(cached?{sourced:cached}:{previousCandidates:previousCandidates(d.run,d.anchor)})};
   }
   if(pathname==="/api/project") return {run:projectRun(required(searchParams.get("project"),"项目名"),version)};
   if(pathname==="/api/demo") return {run:example(required(searchParams.get("name"),"示例名"),version)};
@@ -133,8 +134,23 @@ export async function answer(input:Input,notify?:Progress){
   const unlock=input.unlock??[];
   if(!Array.isArray(unlock)||!unlock.every(isField)||new Set(unlock).size!==unlock.length)throw Error("无效的解锁字段");
   const d=checkDialog(project,input.anchor);
-  if(d.run&&!unlock.length&&wantsSheet(text))return requestSheet(d,text);
-  if(!unlock.length){
+  const images=imageInputs(input.images);
+  const options={model:input.model,effort:input.effort} as AgentOptions;
+  if(input.scope!==undefined){
+    if(!d.run||unlock.length)throw Error("请先打开产品，并单独处理约束变更。");
+    const task=digestOf([project,d.anchor,input.scope,text,images]);
+    try{
+      const edit=await editParts(viewDialog(d).run!,input.scope,text,images,options,notify);
+      const saved=savePartAnswer(d,text,edit.summary,{images,targets:edit.targets},edit.partDesign);
+      if(edit.partDesign)journal.retested(task,hardwarePolicy.digest,["enclosure"]);
+      return saved;
+    }catch(error){
+      noteFailure("enclosure",error,task,hardwarePolicy.digest);
+      throw error;
+    }
+  }
+  if(d.run&&!unlock.length&&!images.length&&wantsSheet(text))return requestSheet(d,text);
+  if(!unlock.length&&!images.length){
     const confirmed=acceptBudget(d,text);
     if(confirmed)return confirmed;
   }
@@ -142,11 +158,11 @@ export async function answer(input:Input,notify?:Progress){
   const blocked=lockedEdit(prior,text,unlock);
   if(blocked)return {saved:false,run:blocked};
   const active={...prior,locks:prior.locks.filter(k=>!unlock.includes(k))};
-  const task=digestOf([active.fields,active.locks,text,history]);
+  const task=digestOf([active.fields,active.locks,text,history,...images]);
   try{
-    const {extraction,...metrics}=await discuss(text,active,{model:input.model,effort:input.effort} as AgentOptions,history,notify);
+    const {extraction,...metrics}=await discuss(text,active,options,history,notify,images);
     notify?.("正在保存对话");
-    const answer=saveAnswer(d,prior,text,unlock,extraction,metrics);
+    const answer=saveAnswer(d,prior,text,unlock,extraction,metrics,{images});
     const mismatch=answer.run?.brief.confirmations?.length?"数量不一致，等待用户确认":undefined;
     if(mismatch)noteFailure("intake",mismatch,task,hardwarePolicy.digest);
     if(answer.saved)journal.retested(task,hardwarePolicy.digest,answer.run?.brief.status==="ready_for_review"&&!mismatch?

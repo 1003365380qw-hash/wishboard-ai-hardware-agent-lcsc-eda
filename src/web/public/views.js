@@ -34,7 +34,9 @@ export function transcript(chat){
    const q=t.questions||[]
    const questions=q.length>1?'<ol class="questions">'+q.slice(0,5).map(t=>'<li>'+h(t)+'</li>').join("")+'</ol>':
      q.length?'<p class="next-q">'+h(q[0])+'</p>':""
-   return user(t.user)+assistant('<p>'+h(t.reply)+'</p>'+questions)
+   const refs=(t.images||[]).map(url=>'<button type="button" data-act="reference" data-value="'+h(url)+'"><img loading="lazy" src="'+h(url)+'" alt="参考图"></button>').join("")
+   const targets=t.targets?.length?'<small>仅修改 · '+t.targets.map(h).join("、")+'</small>':""
+   return '<div class="request">'+(refs?'<div class="chat-images">'+refs+'</div>':"")+targets+h(t.user)+'</div>'+assistant('<p>'+h(t.reply)+'</p>'+questions)
  }).join("")
 }
 const hint=(t,icon="alert")=>'<div class="hint">'+i(icon,16)+'<div>'+t+'</div></div>'

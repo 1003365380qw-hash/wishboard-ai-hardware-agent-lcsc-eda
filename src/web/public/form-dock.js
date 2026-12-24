@@ -25,7 +25,7 @@ export function swivelStand(c,y){
  }
  const foot=rounded(0,y,z,53,34,5,13)
  const tongue=rounded(0,y,z-3,30,18,4,5)
- const stem=rounded(0,y,z+3,26,17,post-6,8)
+ const stem=rounded(0,y,z+3,i.local?.column?.stem??26,17,post-6,8)
  const bearing=disk(0,y,top-5,18,5,96)
  const pin=disk(0,y,top-.6,6.5,10,72)
  const stop=disk(0,y+13,top-.25,1.9,3.25,40)
@@ -38,7 +38,8 @@ export function swivelStand(c,y){
  }
  const hub=disk(0,y,top,18,10,96)
  const a=slot+g*2
- const core=fillet(0,0,38,108,6,66,2.95)
+ const width=i.local?.cradle?.back??108
+ const core=fillet(0,0,38,width,6,66,2.95)
  const wings=[-1,1].map(sign=>join(
    fillet(sign*36,-a/2-3,7,32,a+15,7,3),
    fillet(sign*36,-a-6,12,32,6,16,2.9)))

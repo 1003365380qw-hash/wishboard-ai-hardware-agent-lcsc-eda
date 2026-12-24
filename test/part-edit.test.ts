@@ -1,0 +1,61 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import type {Run} from "../src/wish/store.ts";
+import {editParts,imageInputs} from "../src/web/part-edit.ts";
+
+const load=(file:string)=>import(new URL("../src/web/public/"+file+".js",import.meta.url).href);
+const {productSpec}=await load("product");
+const {printIntent}=await load("product-intent");
+const {generateModel}=await load("print-kernel");
+const {assemblyId}=await load("product-contract");
+const {fabricate}=await load("print-check");
+const sample=(product:string,features="")=>({state:{fields:{product,features},locks:[]},brief:{plan:{modules:[]}}} as unknown as Run);
+const dock=sample("手机无线充电站","平板支架 左右水平旋转180度 高立柱，手机无线充平放");
+const intent=(r:Run)=>printIntent(r,productSpec(r));
+const before=await generateModel(intent(dock)),token=await assemblyId(before);
+const stub=(...changes:object[])=>async()=>({model:"test",raw:{reply:"按要求调整",changes}});
+const tint={id:"cradle",key:"color",value:"#00DCAA"};
+
+test("多选仅修改指定件，装配重建与确认后打印回读一致",async()=>{
+ const result=await editParts(dock,{ids:["column","cradle"],token},"更改立柱和托架",[],{},undefined,
+   stub(tint,{id:"column",key:"stem",value:"30"},{id:"column",key:"post",value:"142"}));
+ assert.equal(result.targets.length,2);
+ assert.equal(result.partDesign?.edits.cradle.color,"#00dcaa");
+ const i=intent({...dock,partDesign:result.partDesign});
+ const after=await generateModel(i);
+ assert.equal(after.parameters.post,142);
+ for(const p of before.parts){
+   const updated=after.parts.find((q:{id:string})=>q.id===p.id);
+   if(["column","cradle"].includes(p.id))assert.notDeepEqual(updated.vertices,p.vertices);
+   else assert.deepEqual(updated,p);
+ }
+ await assert.rejects(fabricate(i,after,token),/变化/);
+ const {output}=await fabricate(i,after,await assemblyId(after));
+ assert.ok(output.glb.length&&output.zip.length&&output["3mf"].length);
+ assert.match(Buffer.from(output["3mf"]).toString("utf8"),/#00dcaa/i);
+});
+
+test("过期模型、重复选择、越界、隐式联动、未选零件和锁定项都不得写入",async()=>{
+ const edit=(ids:string[],patch:object,tag=token,r=dock)=>editParts(r,{ids,token:tag},"改一下",[],{},undefined,stub(patch));
+ await assert.rejects(edit(["column"],tint),/超出所选/);
+ await assert.rejects(edit(["column","column"],tint),/重新选择/);
+ await assert.rejects(edit(["column"],{id:"column",key:"post",value:"130"}),/超出所选/);
+ await assert.rejects(edit(["column"],{id:"column",key:"stem",value:"60"}),/超出范围/);
+ await assert.rejects(edit(["cradle"],tint,"0".repeat(64)),/不一致/);
+ await assert.rejects(edit(["cradle"],tint,token,{...dock,state:{...dock.state,locks:["mounting"]}}),/已锁定/);
+ const consult=await editParts(dock,{ids:["column"],token},"有什么建议",[],{},undefined,stub());
+ assert.equal(consult.partDesign,undefined);
+ assert.equal(dock.partDesign,undefined);
+});
+
+test("不同产品支持单件改色与恢复，拒绝畸形附件",async()=>{
+ assert.throws(()=>imageInputs(["data:image/jpeg;base64,/9j/"]),/损坏/);
+ assert.throws(()=>imageInputs(["https://example.invalid/a.png"]),/格式/);
+ assert.throws(()=>imageInputs(Array(5).fill("")),/最多/);
+ const run=sample("桌面闹钟"),model=await generateModel(intent(run)),id=model.parts[0].id;
+ const change=await editParts(run,{ids:[id],token:await assemblyId(model)},"改颜色",[],{},undefined,stub({...tint,id}));
+ const edited={...run,partDesign:change.partDesign},preview=await generateModel(intent(edited));
+ assert.equal(preview.parts[0].finish,"#00dcaa");
+ const reset=await editParts(edited,{ids:[id],token:await assemblyId(preview)},"恢复",[],{},undefined,stub({id,key:"reset",value:""}));
+ assert.equal(await assemblyId(await generateModel(intent({...run,partDesign:reset.partDesign}))),await assemblyId(model));
+});

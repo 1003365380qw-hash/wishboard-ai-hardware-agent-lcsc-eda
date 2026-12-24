@@ -13,7 +13,7 @@ import test, {type TestContext} from "node:test";
 import {createServer} from "../src/web/server.ts";
 import {available} from "../src/schematic/build.ts";
 import {bill} from "../src/parts/csv.ts";
-import {dialog,context,saveAnswer,wantsSheet} from "../src/wish/dialog.ts";
+import {dialog,context,saveAnswer,savePartAnswer,wantsSheet} from "../src/wish/dialog.ts";
 import {decodeModel} from "../src/wish/codex.ts";
 import {quotaSnapshot} from "../src/web/codex-client.ts";
 import quote from "../examples/parts/tiers-demo.json" with {type:"json"};
@@ -51,6 +51,30 @@ async function workbench(t:TestContext) {
   }
   return {base,request,json};
 }
+
+test("参考图与零件选择随同一条聊天保存，项目重开保留局部修改，商城查询拒绝空词",async t=>{
+  const {json,request}=await workbench(t);
+  const project="桌面夜灯",d=dialog(project);
+  const saved=saveAnswer(d,context(d,project).prior,project,[],{
+    facts:[{key:"product",value:project,evidence:project}],issues:[],
+    advice:{intent:"design",shape:"wide",summary:"已记录。",blocks:["led"],question:""}
+  });
+  assert.ok(saved.saved);
+  const bytes=Buffer.from([255,216,255,...Array(40).fill(0),255,217]);
+  const images=["data:image/jpeg;base64,"+bytes.toString("base64")];
+  const patch={profile:"case",edits:{base:{color:"#006655"}}};
+  const result=savePartAnswer(dialog(project),"按图改色","已修改。",{images,targets:["底壳"]},patch);
+  assert.equal(result.versions.length,0);
+  assert.deepEqual(dialog(project).run?.partDesign,patch);
+  const turn=result.chat.at(-1)!;
+  assert.deepEqual(turn.targets,["底壳"]);
+  assert.equal(turn.images?.length,1);
+  const url=turn.images![0],res=await request(url);
+  assert.equal(res.headers.get("content-type"),"image/jpeg");
+  assert.deepEqual(Buffer.from(await res.arrayBuffer()),bytes);
+  assert.equal((await request(url.replace("n=0","n=1"))).status,404);
+  await json("/api/candidates",{term:" "},400);
+});
 
 test("一条短答确认两项，模型格式错误原线程只修正一次，不重问、不多存聊天或版本",async t=>{
   const {json}=await workbench(t);

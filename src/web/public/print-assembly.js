@@ -1,5 +1,5 @@
 import * as T from "./three.module.min.js"
-import {palettes,materialId} from "./print-export.js"
+import {finishes,materialId} from "./print-export.js"
 const rad=Math.PI/180
 function mesh(g,geometry,color,x,y,z,metalness=.06,roughness=.48){
  const node=new T.Mesh(geometry,new T.MeshStandardMaterial({color,roughness,metalness}))
@@ -53,7 +53,7 @@ function wire(g,pts,r,color){
 }
 export function printAssembly(s){
  const {model,intent}=s
- const colors=palettes[model.parameters.color],root=new T.Group()
+ const colors=finishes(model),root=new T.Group()
  const layer=(rise=0,pull=0)=>{const g=new T.Group();g.userData={rise,pull};root.add(g);return g}
  for(const p of model.parts){
    const g=layer(p.rise,p.pull),metal=p.material==="metal"

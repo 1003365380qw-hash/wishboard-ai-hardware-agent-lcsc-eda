@@ -9,6 +9,7 @@ import {modelMenu,modelLabel,depth} from "./model-menu.js"
 import {studio,sequence,flowAt,animate,report} from "./studio.js"
 import {mountProduct} from "./product.js"
 import {population} from "./populated.js"
+import {attachments} from "./attachments.js"
 function agentSettings(){
  if(modal.open)modal.close()
  picker.toggle()
@@ -17,6 +18,7 @@ const modal=$("modal"), input=$("text"), scene=$("scene")
 const s={demo:"dual",project:"",run:null,result:null,option:0,tab:"preview",view:"iso",engine:"codex",mode:initialMode(),
   source:"snapshot",strategy:"cost",sparePct:0,strict:false,head:0,unlock:[],zoom:100,rotation:0,x:0,y:0,labels:true}
 let working=false,toastTimer,upload=null,pendingWish=false
+const refs=attachments(s,()=>working||input.disabled,toast)
 const picker=modelMenu(s,$("engine"),renderChat)
 const rev=()=>s.run?.state.revision||0
 const name=()=>s.demo?demos[s.demo]:s.project||"新设计"
@@ -102,11 +104,12 @@ function resetView() {
  Object.assign(s,{zoom:100,x:0,y:0,rotation:0})
 }
 function resetProject() {
+ refs.clear()
  $("chatError").hidden=true
  $("workspace").classList.remove("expanded")
  Object.assign(s,{result:null,option:0,unlock:[],view:"iso",blocked:null,source:"snapshot",problem:"",
    strategy:"cost",strict:false,sparePct:0,tab:"preview",chat:[],versions:[],anchor:"",draft:false,readOnly:false,reason:"",product:false,
-   drawing:null,population:null,refining:false,moduleFlow:null})
+   drawing:null,population:null,refining:false,moduleFlow:null,previousCandidates:null})
  upload=null
  input.value=""
  resetView()
@@ -159,11 +162,12 @@ async function activate(run,sheet,keepProduct=false,sourced=null) {
  render()
 }
 function editsStructure(run){
- return run.brief.changes?.some(c=>["enclosure","mounting"].includes(c.key))&&!!run.brief.plan
+ return !!run.brief.plan&&(!!run.partDesign||run.brief.changes?.some(c=>["enclosure","mounting"].includes(c.key)))
 }
 async function openProject({demo="",project=""},revision) {
  const uri=demo?"demo?name="+demo:"dialog?project="+encodeURIComponent(project)
  const data=await api(uri+(revision?"&revision="+revision:""))
+ if(revision)refs.clear()
  if(!revision) {
   resetProject()
   s.demo=demo
@@ -172,7 +176,7 @@ async function openProject({demo="",project=""},revision) {
  }
  if(!demo){
    const versions=revision?s.versions:data.versions
-   Object.assign(s,data,{versions,readOnly:!!revision})
+   Object.assign(s,data,{versions,readOnly:!!revision,previousCandidates:data.previousCandidates})
  }else s.readOnly=!!revision&&revision!==s.head
  await activate(data.run,data.sheet,!!(!demo&&!revision&&data.draft&&editsStructure(data.run)),data.sourced)
  remember()
@@ -258,13 +262,13 @@ function projectDialog(copy=false,send=false) {
      throw Error("项目已存在，请改名或从项目库中打开。")
    await task("正在创建项目…",async()=>{
     const run=copy?(await api("fork",{demo:s.demo,project,revision:rev()})).run:null
-    const text=input.value,unlock=s.unlock
+    const text=input.value,unlock=s.unlock,images=s.images
     if(!copy)resetProject()
     Object.assign(s,{demo:"",project,run,head:run?.state.revision||0,blocked:null})
     if(run){
      await openProject({project})
     }else render()
-    if(pendingWish)await submitText(text,unlock)
+    if(pendingWish){refs.clear(images);await submitText(text,unlock)}
     else input.value=""
    })
    if(!modal.open)input.focus()
@@ -272,6 +276,8 @@ function projectDialog(copy=false,send=false) {
  }
 }
 async function submitText(text,unlock,fresh) {
+ const images=s.images.slice(),scope=s.selection?{ids:s.selection.ids,token:s.selection.token}:undefined
+ if(!text.trim()&&images.length)text="请分析参考图，说明你理解的设计需求和需要确认的细节。"
  if(!text.trim())return
  $("pending").hidden=false
  $("pending").textContent=text
@@ -279,7 +285,7 @@ async function submitText(text,unlock,fresh) {
  input.value=""
  fitText()
  const data=await events("chat",{project:fresh||s.project,anchor:fresh?"":s.anchor||"",text,unlock:fresh?[]:unlock,
-   model:s.model||undefined,effort:s.effort||undefined})
+   images,scope,model:s.model||undefined,effort:s.effort||undefined})
  quota.refresh(true)
  if(fresh&&data.saved){
    const next=input.value
@@ -296,18 +302,20 @@ async function submitText(text,unlock,fresh) {
   return
  }
  $("pending").hidden=true
- const continuing=!fresh&&!s.draft&&!data.draft&&data.run.state.revision===rev()
- Object.assign(s,data,{head:data.versions.length,refining:false})
+ refs.clear()
+ s.explodeNext=!!scope
+ const continuing=!scope&&!fresh&&!s.draft&&!data.draft&&data.run.state.revision===rev()
+ Object.assign(s,data,{head:data.versions.length,refining:false,previousCandidates:null})
  if(continuing){
    s.blocked=null
    renderChat()
    if(s.product)renderStage()
- }else await activate(data.run,undefined,!fresh&&(s.product||!!editsStructure(data.run)))
+ }else await activate(data.run,undefined,!fresh&&(!!scope||s.product||!!editsStructure(data.run)))
  remember()
 }
 async function confirm(draw=false){
  if((!s.draft&&!draw)||!last()||s.blocked||s.reason||draw&&!s.drawing)return
- if(input.value.trim()||s.unlock.length){
+ if(input.value.trim()||s.unlock.length||s.images.length||s.loadingImages){
   $("chatError").textContent="先把尚未发送的修改发给我，再确认方案。"
   $("chatError").hidden=false
   $("feed").scrollTop=$("feed").scrollHeight
@@ -565,11 +573,11 @@ $("resize").onkeydown=e=>{if(["ArrowLeft","ArrowRight"].includes(e.key))resize($
 $("resize").ondblclick=()=>{$("workspace").style.removeProperty("--chat");localStorage.removeItem("wb.width")}
 new ResizeObserver(callouts).observe(scene)
 const submit=()=>task("正在读取本项目对话",async()=>{
- const text=input.value.trim()
+ const text=input.value.trim()||(s.images.length?"请分析参考图，说明你理解的设计需求和需要确认的细节。":"")
  $("pending").textContent=text
  $("pending").hidden=false
  $("feed").scrollTop=$("feed").scrollHeight
- if(s.run||!s.project) {
+ if((s.run||!s.project)&&!(s.run&&!s.demo&&(s.selection||s.images.length))) {
   const result=await api("route",{demo:s.demo,project:s.project,revision:rev(),anchor:s.anchor,text})
   if(result.fresh)return submitText(text,[],result.project)
   if(s.demo)return projectDialog(true,true)
@@ -577,10 +585,11 @@ const submit=()=>task("正在读取本项目对话",async()=>{
  return submitText(text,s.unlock)
 },true)
 const actions={
+ reference:url=>show("参考图",'<img class="ref-full" alt="参考图" src="'+h(url)+'">',true),
  acceptMeaning:()=>{
    const text=s.run?.brief.confirmations?.[0]?.reply
    if(!text||!s.draft)return
-   if(input.value.trim()){input.focus();return toast("请先发送或清空正在编辑的内容")}
+   if(input.value.trim()||s.selection||s.images.length||s.loadingImages){input.focus();return toast("请先发送或清空正在编辑的内容")}
    input.value=text
    submit()
  },
@@ -666,6 +675,7 @@ const actions={
  locks:showLocks,
  engine:agentSettings,
  reanalyze:()=>task("Codex 正在重新核对已回答的问题…",async()=>{
+   if(s.selection||s.images.length||s.loadingImages)return toast("请先发送或清空已选零件和参考图")
    const draft=input.value
    try{await submitText("重新分析已保存的回答，按最新要求更新设计。",[])}finally{input.value=draft}
  }),
@@ -679,7 +689,31 @@ const actions={
  },
  module:value=>{
   const m=(s.sourced?.rows||s.run.brief.plan.modules)[value]
-  show(m.label,'<h3>'+h(m.mpn||"尚未找到适配件")+'</h3><p>'+h(m.note)+'</p><p class="muted">'+[m.code,m.brand,m.package].filter(Boolean).map(h).join(" · ")+'</p>'+sourceDetails(m)+pinTable(m)+'<div class="end">'+button("tab","list","查看候选器件","primary",'data-value="bom"')+'</div>')
+  show(m.label,'<h3>'+h(m.mpn||"尚未找到适配件")+'</h3><p>'+h(m.note)+'</p><p class="muted">'+[m.code,m.brand,m.package].filter(Boolean).map(h).join(" · ")+'</p>'+sourceDetails(m)+pinTable(m)+'<div class="end">'+button("candidates","list","查看候选器件","primary",attr(value))+'</div>')
+ },
+ candidates:value=>{
+  const m=(s.sourced?.rows||s.run.brief.plan.modules)[value]
+  const prior=!s.sourced&&s.previousCandidates?.find(p=>p.key===m.key)
+  const term=m.keywords?.[0]||m.mpn||prior?.term||m.label
+  const search=!s.demo&&!s.readOnly?button("source","spark",s.sourced?"重新选型":"智能选型","",attr("")):""
+  show(m.label+" · 候选器件",'<form id="lookup"><input maxlength="48" required aria-label="检索词" value="'+h(term)+'"><button class="primary">查询商城</button></form>'+
+    '<p class="muted">仅发送上方检索词。相关商品需核对接口与封装，不会自动替换清单。</p><div id="hits" aria-live="polite"></div>'+
+    '<div class="end">'+button("module","","返回依据","",attr(value))+search+'</div>')
+  const hits=$("hits"),form=$("lookup")
+  function display(rows,empty){
+    hits.innerHTML=rows.length?rows.map(p=>'<article><b>'+h(p.mpn||p.title)+'</b>　'+h(p.code)+'<small>'+[p.brand,p.package,p.title].filter(Boolean).map(h).join(" · ")+'</small></article>').join(""):'<p class="hint">'+h(empty)+'</p>'
+  }
+  const cached=[...(m.item?[m.item]:m.code?[m]:[]),...(m.related||[]),...(prior?.rows||[])]
+  display([...new Map(cached.map(p=>[p.code,p])).values()],m.reason||"目前没有已匹配的候选，可调整关键词查询商城。")
+  if(prior?.rows.length)hits.insertAdjacentHTML("afterbegin",'<small>含本项目上次检索结果 · 仅供参考，需重新核验</small>')
+  form.onsubmit=async e=>{
+    e.preventDefault()
+    const b=form.querySelector("button")
+    b.disabled=true;hits.textContent="正在查询立创商城…"
+    try{display((await api("candidates",{term:form.querySelector("input").value})).rows,"未找到匹配商品，请换用型号或更短的关键词。")}
+    catch(error){hits.textContent=error.message}
+    finally{b.disabled=false}
+  }
  },
  gaps:()=>{s.gapsOnly=!s.gapsOnly;renderStage()},
  source:value=>task("根据产品需求查找器件…",async()=>{
@@ -864,7 +898,9 @@ input.addEventListener("keydown",e=>{
 })
 $("wish").onsubmit=e=>{
  e.preventDefault()
- if(!input.value.trim()||working||!last())return
+ if(working||!last()||!input.value.trim()&&!s.images.length)return
+ if(s.loadingImages)return toast("请等待图片读取完成")
+ if(s.images.length||s.selection)return submit()
  if(s.draft&&!s.reason&&!s.blocked&&/^(?:(?:确认|確認)(?:需求|修改)?[，, ]*)?(?:生成|开始|開始|做)(?:做|生成)?(?:第[一二两12]|首|新|下一)版(?:方案)?[。！! ]*$/.test(input.value.trim())){
    input.value="";fitText();confirm();return
  }

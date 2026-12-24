@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="/studio.css">
   <link rel="stylesheet" href="/conversation.css">
   <link rel="stylesheet" href="/product.css">
+  <link rel="stylesheet" href="/attachments.css">
   <script type="module" src="/app.js"></script>
 </head>
 <body class="welcome">
@@ -51,8 +52,11 @@
       <div id="nextAction"></div>
       <div id="quick"></div>
       <form id="wish">
-        <textarea rows="2" aria-label="硬件需求" id="text" maxlength="2000" placeholder="描述你的硬件想法，或继续修改需求…" required></textarea>
+        <div id="targets" hidden></div><div id="references" hidden></div>
+        <input type="file" id="images" hidden accept="image/jpeg,image/png,image/webp" multiple>
+        <textarea rows="2" aria-label="硬件需求" id="text" maxlength="2000" placeholder="描述你的硬件想法，或继续修改需求…"></textarea>
         <div class="composer-tools">
+          <button type="button" class="bare square" id="attach" title="添加参考图，也可粘贴或拖入图片" aria-label="添加参考图"><i data-ico="plus"></i></button>
           <button type="button" id="engine" class="bare" data-act="engine"></button>
           <button type="button" id="quota" class="bare" data-act="quota" aria-label="Codex 剩余额度" aria-haspopup="dialog"></button>
           <button type="button" id="locks" class="bare" data-act="locks"></button>

@@ -10,6 +10,24 @@ export function mountStudio(root,s,spec,download){
  const key=[s.project,s.anchor,s.run,s.demo],input=document.getElementById("text")
  const current=()=>root.isConnected&&!disposed&&key.every((x,j)=>x===[s.project,s.anchor,s.run,s.demo][j])
  let worker,model,token,view,disposed=false,output,printing=false
+ const picking=!s.demo&&!s.readOnly&&!intent.engineering
+ const tip=root.querySelector(".product-tip")
+ function sync(){
+   const ids=s.selection?.token===token?s.selection.ids:[]
+   for(const b of list.querySelectorAll("[data-piece]"))b.setAttribute("aria-pressed",String(ids.includes(b.dataset.piece)))
+   view?.highlight(ids)
+   if(picking)tip.textContent=root.dataset.split==="true"?
+     (ids.length?"已选 "+ids.length+" 件 · 在对话中描述修改":"点击零件可多选 · 再点取消"):"拖动旋转　滚轮缩放　分解后可选零件"
+ }
+ function pick(id){
+   if(!picking||!current()||printing||document.querySelector(".topbar")?.inert)return
+   if(root.dataset.split!=="true")view.control("explode")
+   const ids=[...(s.selection?.ids||[])]
+   if(ids.includes(id))ids.splice(ids.indexOf(id),1)
+   else ids.push(id)
+   s.selection=ids.length?{token,ids,names:ids.map(k=>model.parts.find(p=>p.id===k).name)}:null
+   s.renderSelection()
+ }
  const btn=(text,prop,value)=>{
    const b=document.createElement("button");b.type="button";b.dataset[prop]=value;b.textContent=text;return b
  }
@@ -36,7 +54,12 @@ export function mountStudio(root,s,spec,download){
    list.replaceChildren()
    for(const p of model.parts){
      if(list.childElementCount)list.append(document.createElement("em"))
-     const t=document.createElement("span");t.textContent=p.name;list.append(t)
+     if(picking){
+       const b=btn(p.name,"piece",p.id)
+       b.onclick=()=>pick(p.id);b.title="选择或取消选择，可多选";list.append(b)
+     }else{
+       const t=document.createElement("span");t.textContent=p.name;list.append(t)
+     }
    }
    list.title=model.external.length?"另配 · "+model.external.join("、"):""
    action.disabled=!!pending.length
@@ -73,8 +96,17 @@ export function mountStudio(root,s,spec,download){
      const {buildScene}=await import("./product-scene.js")
      if(token!==await assemblyId(model))throw Error("装配与预览不同步")
      if(!current())return
-     view=buildScene(root,{...spec,model,intent})
+     view=buildScene(root,{...spec,model,intent,onPick:pick,onSplit:on=>{
+       if(!on&&s.selection){s.selection=null;s.renderSelection()}
+       sync()
+     }})
      ready()
+     if(picking){
+       s.syncSelected=sync
+       if(s.selection&&s.selection.token!==token){s.selection=null;s.renderSelection()}
+       if(s.explodeNext||s.selection)view.control("explode")
+       s.explodeNext=false;sync()
+     }
    }catch(e){error(e.message)}
  }
  function click(e){
@@ -82,7 +114,8 @@ export function mountStudio(root,s,spec,download){
    if(!b||!current()||document.querySelector(".topbar")?.inert)return
    if(b===action&&output){panel.hidden=!panel.hidden;return}
    if(b===action&&model&&!printing&&!action.disabled){
-     if(input?.value.trim()){input.focus();status.firstElementChild.textContent="有未发送的修改，请先发送或清空后再确认";return}
+     if(input?.value.trim()||s.images?.length||s.loadingImages){input.focus();status.firstElementChild.textContent="有未发送的修改，请先发送或清空后再确认";return}
+     if(s.selection){s.selection=null;s.renderSelection();status.firstElementChild.textContent="已取消高亮，请核对原色后再确认";return}
      printing=true;action.disabled=true;action.textContent="正在生成并回读…"
      worker.postMessage({action:"print",token})
    }else if(b.dataset.format&&output?.[b.dataset.format]){
@@ -99,6 +132,7 @@ export function mountStudio(root,s,spec,download){
    worker.postMessage({intent})
  }catch(e){error(e.message)}
  return {control:k=>view?.control(k),dispose(){
+   if(s.syncSelected===sync)s.syncSelected=null
    disposed=true;worker?.terminate();view?.dispose()
    document.removeEventListener("pointerdown",close);document.removeEventListener("keydown",close)
    root.removeEventListener("click",click)

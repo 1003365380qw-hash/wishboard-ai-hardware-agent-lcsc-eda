@@ -27,6 +27,23 @@ export function buildScene(root,s,previous){
  const env=studioEnvironment()
  scene.environment=env;scene.environmentIntensity=.78
  const object=printAssembly(s)
+ const ray=new T.Raycaster(),pickables=[]
+ object.traverse(node=>{
+   if(node.userData.part){
+     node.userData.baseColor=node.material.color.clone()
+     pickables.push(node)
+   }
+ })
+ function highlight(ids){
+   for(const node of pickables){
+     const active=ids.includes(node.userData.part)
+     node.material.color.copy(node.userData.baseColor)
+     if(active)node.material.color.lerp(new T.Color("#00836d"),.85)
+     node.material.emissive.set(active?"#00a889":"#000000")
+     node.material.emissiveIntensity=active?.64:0
+   }
+   request()
+ }
  const pivot=object.children.find(g=>g.userData.pivot)
  const sweep=s.model.features.find(f=>f.type==="pivot")?.sweep||0
  let swinging=false,phase=0
@@ -125,6 +142,8 @@ export function buildScene(root,s,previous){
    if(name==="plus"||name==="minus")zoom=clamp(zoom+(name==="plus"?.1:-.1),.45,3)
    if(name==="explode"||name==="full"){
      target=Number(name==="explode")
+     root.dataset.split=String(!!target)
+     s.onSplit?.(!!target)
      for(const k of ["explode","full"])ctl(k).setAttribute("aria-pressed",String(k===name))
    }
    request()
@@ -137,10 +156,21 @@ export function buildScene(root,s,previous){
  }
  canvas.onpointermove=e=>{
    if(drag?.id!==e.pointerId)return
+   if(!drag.moved&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<5)return
+   drag.moved=true
    yaw=drag.yaw-(e.clientX-drag.x)*.008;pitch=clamp(drag.pitch+(e.clientY-drag.y)*.008,-1.53,1.53)
    request()
  }
- canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=()=>{drag=null}
+ canvas.onpointerup=e=>{
+   if(target&&drag?.id===e.pointerId&&!drag.moved){
+     const r=canvas.getBoundingClientRect()
+     ray.setFromCamera({x:2*(e.clientX-r.left)/r.width-1,y:1-2*(e.clientY-r.top)/r.height},camera)
+     const hit=ray.intersectObjects(pickables,false)[0]
+     if(hit)s.onPick?.(hit.object.userData.part)
+   }
+   drag=null
+ }
+ canvas.onpointercancel=canvas.onlostpointercapture=()=>{drag=null}
  canvas.onwheel=e=>{if(!e.ctrlKey){e.preventDefault();control(e.deltaY<0?"plus":"minus")}}
  canvas.ondblclick=()=>control("home")
  canvas.onkeydown=e=>{
@@ -158,7 +188,7 @@ export function buildScene(root,s,previous){
    auto(previous.spin)
  }
  resize()
- return {control,camera:()=>({yaw,pitch,zoom,target,spin}),dispose(release=true){
+ return {control,highlight,camera:()=>({yaw,pitch,zoom,target,spin}),dispose(release=true){
    dead=true;cancelAnimationFrame(frame);observer.disconnect()
    scene.traverse(obj=>{
      obj.geometry?.dispose()

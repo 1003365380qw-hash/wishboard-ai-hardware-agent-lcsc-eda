@@ -9,6 +9,7 @@ import { isField, type Brief, type Field, type State } from "./types.ts";
 
 export type Run = {
   state:State, brief:Brief,
+  partDesign?:{profile:string,edits:Record<string,Record<string,number|string>>},
   metrics?:Omit<ReturnType<typeof withCodex>,"extraction">,
   unlocked:Field[],
 };

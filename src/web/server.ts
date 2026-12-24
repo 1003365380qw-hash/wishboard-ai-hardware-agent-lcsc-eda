@@ -14,6 +14,9 @@ import {placement} from "../engineering/layout.ts";
 import {defineSchematic} from "../schematic/design.ts";
 import {fork, parts, readApi, RequestError, wish,route,inquire,source,approve,answer} from "./api.ts";
 import {readQuota} from "./codex-client.ts";
+import {searchLcsc} from "../parts/lcsc-client.ts";
+import {readSearch} from "../parts/discovery.ts";
+import {directory} from "../wish/store.ts";
 import {loadSheet,saveSheet,sheetKey} from "./saved-sheet.ts";
 import {historySnapshot} from "../agent/history.ts";
 import {studyFor} from "../engineering/interconnect.ts";
@@ -55,13 +58,14 @@ function localUrl(req:IncomingMessage) {
 async function body(req:IncomingMessage):Promise<Record<string,unknown>> {
   if(req.headers["content-type"]?.split(";")[0].trim().toLowerCase()!=="application/json")
     throw new RequestError(415,"请使用 application/json 提交");
-  const tooLarge=new RequestError(413,"提交内容超过 1 MiB");
-  if(Number(req.headers["content-length"])>maxBytes) throw tooLarge;
+  const limit=req.url==="/api/chat"?6*maxBytes:maxBytes;
+  const tooLarge=new RequestError(413,"提交内容超过 "+limit/maxBytes+" MiB");
+  if(Number(req.headers["content-length"])>limit) throw tooLarge;
   let size=0;
   const chunks:Buffer[]=[];
   for await(const chunk of req.iterator({destroyOnReturn:false})) {
     size+=chunk.length;
-    if(size>maxBytes) throw tooLarge;
+    if(size>limit) throw tooLarge;
     chunks.push(chunk);
   }
   let data;
@@ -146,6 +150,20 @@ export function createServer() {
       const path=url.pathname;
       if(req.method==="GET" || req.method==="HEAD") {
         if(path==="/") return file(res,publicDir,"index.html");
+        if(path==="/api/reference"){
+          const project=directory(url.searchParams.get("project")||"");
+          const seq=url.searchParams.get("seq")||"",n=url.searchParams.get("n")||"";
+          if(!/^\d{8}$/.test(seq)||!/^([0-3])$/.test(n))throw new RequestError(404,"找不到图片");
+          let dir=project;
+          for(const k of ["dialog",seq]){
+            dir=join(dir,k);
+            if(!lstatSync(dir,{throwIfNoEntry:false})?.isDirectory())throw new RequestError(404,"找不到图片");
+          }
+          const pic=join(dir,"ref-"+n+".jpg");
+          if(!lstatSync(pic,{throwIfNoEntry:false})?.isFile())throw new RequestError(404,"找不到图片");
+          res.setHeader("Content-Type","image/jpeg");
+          return res.end(readFileSync(pic));
+        }
         if(path==="/print-worker.js") res.setHeader("Content-Security-Policy",
           "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'");
         if(assets.test(path)) return file(res,publicDir,path.slice(1));
@@ -180,6 +198,13 @@ export function createServer() {
       if(req.method!=="POST") throw new RequestError(405,"请求方法不支持");
       const data=await body(req);
       if(path==="/api/route") return sendJson(res,route(data));
+      if(path==="/api/candidates"){
+        const term=typeof data.term==="string"?data.term.trim():"";
+        if(!term||term.length>48)throw new RequestError(400,"请输入 1 至 48 字的器件检索词");
+        const rows=readSearch((await searchLcsc([term]))[0]);
+        if(!rows)throw new RequestError(502,"未收到有效的商城结果，请检查立创授权后重试。");
+        return sendJson(res,{rows});
+      }
       if(path==="/api/eda"){
         const entry=typeof data.url==="string"&&reports.get(data.url);
         const stage=data.stage;

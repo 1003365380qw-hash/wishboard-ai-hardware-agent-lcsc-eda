@@ -11,7 +11,8 @@ import type {Turn} from "./codex.ts";
 import {isReadOnly} from "../../skills/wishboard-hardware/scripts/protocol.ts";
 import {visibleQuestions} from "./brief.ts";
 
-type Message=Turn&{version?:number};
+type Message=Turn&{version?:number,images?:string[],targets?:string[]};
+export type Attachments={images:string[],targets?:string[]};
 type Mark={version:number,title:string,at:number};
 type RecordItem={run:Run,confirmed:boolean};
 type Dialog={
@@ -84,7 +85,7 @@ function add(d:Dialog,record:RecordItem,legacy=false) {
   }
   const last=d.lastDesign?.state;
   const same=last&&keys.every(key=>last.fields[key]===s.fields[key])&&last.locks.length===s.locks.length&&s.locks.every(k=>last.locks.includes(k));
-  d.draft=!confirmed&&(!same||!!b.confirmations?.length);
+  d.draft=!confirmed&&(!same||!!b.confirmations?.length||JSON.stringify(d.lastDesign?.partDesign)!==JSON.stringify(run.partDesign));
   d.run=d.draft?mapped:d.lastDesign;
 }
 
@@ -115,6 +116,12 @@ export function dialog(project:string,version?:number):Dialog {
     const run:Run=JSON.parse(readFileSync(path,"utf8"));
     validate(run,project);
     add(d,{run,confirmed:meta.confirmed});
+    const row=d.chat.at(-1);
+    if(row&&!meta.confirmed){
+      if(Number.isInteger(meta.pictures)&&meta.pictures>0&&meta.pictures<=4)
+        row.images=Array.from({length:meta.pictures},(_,n)=>"/api/reference?project="+encodeURIComponent(project)+"&seq="+name+"&n="+n);
+      if(Array.isArray(meta.targets))row.targets=meta.targets.filter((v:unknown)=>typeof v==="string");
+    }
     d.seq++;
     d.anchor=last+"."+d.seq;
     d.updatedAt=lstatSync(info).mtime.toISOString();
@@ -181,12 +188,13 @@ export function requestSheet(d:Dialog,text:string) {
   delete run.metrics;
   return {saved:true,...append(d,run,false)};
 }
-function append(d:Dialog,run:Run,confirmed:boolean) {
+function append(d:Dialog,run:Run,confirmed:boolean,refs?:Attachments) {
   const current=dialog(run.state.project);
   if(d.anchor!==current.anchor)throw conflict();
   mkdirSync(d.root,{recursive:true});
   const stage=mkdtempSync(join(d.root,".pending-"));
-  writeFileSync(join(stage,"event.json"),JSON.stringify({parent:d.anchor,confirmed}));
+  refs?.images.forEach((url,n)=>writeFileSync(join(stage,"ref-"+n+".jpg"),Buffer.from(url.split(",")[1],"base64")));
+  writeFileSync(join(stage,"event.json"),JSON.stringify({parent:d.anchor,confirmed,pictures:refs?.images.length,targets:refs?.targets}));
   writeRun(stage,run);
   publish(stage,join(d.root,numbering(d.seq+1)));
   return viewDialog(dialog(run.state.project));
@@ -228,15 +236,25 @@ export function acceptBudget(d:Dialog,text:string){
   next.unlocked=[];
   return {saved:true,...append(d,next,false)};
 }
-export function saveAnswer(d:Dialog,prior:State,text:string,unlock:Field[],extraction:Extraction,metrics?:Run["metrics"]) {
+export function savePartAnswer(d:Dialog,text:string,summary:string,refs:Attachments,partDesign?:Run["partDesign"]){
+  if(!d.run)throw Error("请先打开产品");
+  const run=structuredClone(d.run),b=run.brief;
+  b.text=text;b.changes=[];b.engine="codex";
+  b.advice={question:"",shape:"wide",blocks:[],...b.advice,intent:partDesign?"revise":"consult",summary,decisions:[]};
+  delete run.metrics;
+  if(partDesign)run.partDesign=partDesign;
+  return {saved:true,...append(d,run,false,refs)};
+}
+export function saveAnswer(d:Dialog,prior:State,text:string,unlock:Field[],extraction:Extraction,metrics?:Run["metrics"],refs?:Attachments) {
   const run:Run={...analyze(prior,text,extraction,unlock),unlocked:unlock,metrics};
+  if(d.run?.partDesign)run.partDesign=d.run.partDesign;
   if(run.brief.status==="blocked")return {saved:false,run};
   run.state.revision=run.brief.revision=d.versions.length;
   for(const change of run.brief.changes) {
     const origin=run.state.sources[change.key];
     if(origin)origin.revision=d.versions.length+1;
   }
-  return {saved:true,...append(d,run,false)};
+  return {saved:true,...append(d,run,false,refs)};
 }
 export function confirmDesign(project:string,anchor:unknown) {
   const d=checkDialog(project,anchor);

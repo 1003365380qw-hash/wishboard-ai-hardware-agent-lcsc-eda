@@ -8,8 +8,17 @@ import type {Run} from "../wish/store.ts";
 
 type Result=Omit<Awaited<ReturnType<typeof discover>>,"quote">;
 export type Selection=Result&{model:string|null,id:string};
-export const selectionKey=(run:Run,anchor:unknown)=>digestOf([run.state.project,run.state.revision,anchor,run.state.fields,
-  run.state.sources,run.state.locks,run.brief.plan,run.brief.advice?.decisions,policy.digest]);
+const snapshot=(run:Run,anchor:unknown,digest:string)=>digestOf([run.state.project,run.state.revision,anchor,run.state.fields,
+  run.state.sources,run.state.locks,run.brief.plan,run.brief.advice?.decisions,digest]);
+export const selectionKey=(run:Run,anchor:unknown)=>snapshot(run,anchor,policy.digest);
+
+// Preserve search leads from the same 1.6 snapshot for display only. Never carry
+// a previous policy's selection id, device approval or price into the new BOM.
+export function previousCandidates(run:Run,anchor:unknown){
+ const saved=loadSelection(snapshot(run,anchor,"ec3c4235604e811e4318bc0195b7441d5fff144033608ee2c938e5f94cb4e007"));
+ return saved?.rows.map(({key,keywords,item,related})=>({key,term:keywords?.[0],
+   rows:[...(item?[item]:[]),...(related??[])].map(({code,mpn,brand,title,package:pkg})=>({code,mpn,brand,title,package:pkg}))}));
+}
 
 // Only persist the technical evidence. A restored selection requires a fresh
 // account lookup for prices. Neither a quote nor a project path is accepted.

@@ -66,7 +66,10 @@ export function printIntent(run,spec){
  const unsupported=body.match(/伸[缩縮]臂|升降[机機]构|万向[球节]|萬向[球節]|折[疊叠]铰链|折[疊叠]鉸鏈|俯仰翻[转轉]|柔性[铰鉸][链鏈]|螺[纹紋][盖蓋]/g)||[]
  if(a.axisPending)unsupported.push("请明确左右水平旋转角度，暂不支持俯仰翻转")
  if(radial&&size.length&&size[0]!==size[1])unsupported.push("非等径截面")
- return {kind,...a,machine,usb,screen,ctl,ventilation,board,baseW,baseD,wired:spec.wired,defaults,fixed,
+ const local=run.partDesign?.profile===spec.kind?run.partDesign.edits:{}
+ if(a.high&&local.column?.post!=null)defaults.post=local.column.post
+ if(a.high&&local.cradle?.angle!=null)defaults.angle=local.cradle.angle
+ return {kind,...a,machine,usb,screen,ctl,ventilation,board,baseW,baseD,wired:spec.wired,defaults,fixed,local,
    profile:spec.kind,unsupported,levels:spec.levels,motor:spec.motor,battery:spec.battery,probe:spec.probe,oxygen:spec.oxygen,
    engineering:spec.shell||undefined}
 }

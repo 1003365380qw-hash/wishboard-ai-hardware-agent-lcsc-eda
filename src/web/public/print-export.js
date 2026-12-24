@@ -79,7 +79,7 @@ export function threeMF(model,placements){
    build.push('<item objectid="'+(i+1)+'" transform="1 0 0 0 1 0 0 0 1 '+x+' '+y+' 0"/>')
    x+=Math.ceil(width)+8;row=Math.max(row,Math.ceil(depth))
  }
- const colors=palettes[model.parameters.color].map((hex,j)=>'<base name="finish-'+j+'" displaycolor="'+hex.toUpperCase()+'"/>').join("")
+ const colors=finishes(model).map((hex,j)=>'<base name="finish-'+j+'" displaycolor="'+hex.toUpperCase()+'"/>').join("")
  return archive({
   "[Content_Types].xml":enc('<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>'),
   "_rels/.rels":enc('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>'),
@@ -89,11 +89,12 @@ export function threeMF(model,placements){
 export const palettes={pearl:["#eeeae1","#cdc8bd","#454f54","#c2a275"],graphite:["#474951","#22252d","#191c22","#adaaa5"],
  rose:["#c78397","#bc7c90","#85435b","#deb381"],marine:["#89afc4","#325772","#202f46","#b1bcc1"],sage:["#b2c7b9","#80a097","#274e48","#cba276"]}
 for(const palette of Object.values(palettes))palette.push("#8ab4bc","#de493e")
-export const materialId=p=>["lid","body","trim","metal","glass","signal"].indexOf(p.material)
+export const finishes=model=>[...palettes[model.parameters.color],...(model.finishes||[])]
+export const materialId=p=>p.finishIndex??["lid","body","trim","metal","glass","signal"].indexOf(p.material)
 export function glb(model){
  const binary=[],doc={asset:{version:"2.0",generator:"WishBoard"},scene:0,scenes:[{nodes:[]}],nodes:[],meshes:[],bufferViews:[],accessors:[],buffers:[],materials:[]}
  let offset=0
- for(const hex of palettes[model.parameters.color]){
+ for(const hex of finishes(model)){
    const rgb=hex.slice(1).match(/../g).map(x=>Math.pow(parseInt(x,16)/255,2.2))
    doc.materials.push({pbrMetallicRoughness:{baseColorFactor:[...rgb,1],metallicFactor:.14,roughnessFactor:.52}})
  }

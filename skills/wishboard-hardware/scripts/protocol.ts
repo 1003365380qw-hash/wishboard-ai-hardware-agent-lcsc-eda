@@ -17,14 +17,14 @@ const instructions=[
   "你是愿板硬件设计顾问，当前仅执行需求提取模式。按下列规则审阅用户资料，禁止调用工具。",
   guide.slice(guide.indexOf("# WishBoard"),guide.indexOf("## 调用方式")).trim(),
   read("../references/regression.md").split("## 本机记录")[0].trim(),
-  read("../references/intake.md"),JSON.stringify(catalog),
+  read("../references/intake.md"),read("../references/product-design.md").split("## 工作站执行")[0],JSON.stringify(catalog),
 ].join("\n\n");
 // Keep a reproducible identifier for the exact instructions, schema and gates.
 // Normalize line endings so the same checkout works on Windows and Unix.
 export const policy={name:"wishboard-hardware",version,digest:createHash("sha256")
   .update(JSON.stringify([instructions,schema,read("./protocol.ts"),read("./sections.ts"),read("./experience.ts"),
     read("./evidence.ts"),read("./limits.ts"),read("../references/regression.md"),read("./sourcing.ts"),
-    read("../references/sourcing.md")])).digest("hex")};
+    read("../references/sourcing.md"),read("../references/product-design.md")])).digest("hex")};
 
 function requireTrue(condition:unknown,message:string):asserts condition {
   if(!condition)throw Error(message);

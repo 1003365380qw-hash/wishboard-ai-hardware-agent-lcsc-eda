@@ -31,13 +31,13 @@ const scope:Record<Stage,Check[]>={
 };
 export const digestOf=(data:unknown)=>createHash("sha256").update(JSON.stringify(data)).digest("hex");
 const patterns:[Check,RegExp][]=[
- ["connection",/超时|连接失败|断开|timeout|UNKNOWN_OR_STILL_RUNNING|会话|启动嘉立创|Codex CLI/i],
+ ["connection",/超时|连接失败|断开|timeout|UNKNOWN_OR_STILL_RUNNING|会话|启动嘉立创|EDA client is not running|Codex CLI/i],
  ["quantity",/本地解析结果不一致|数量不一致|测点数量/],["address",/地址|同址/],
  ["sections",/分区|区框|跨框|漏件|越界/],["constraints",/锁定|冲突|约束/],
  ["netlist",/Netlist Error|网表|网络差异|电气检查|ERC\b/i],
  ["fabrication",/光绘|飞针|Gerber|制板文件|钻孔/i],["pinout",/焊盘|脚序|极性|封装|引脚/],
  ["copper",/地铜|铜层|铺铜|图层|POURED/i],["simulation",/仿真|截止频率|最低电压|上升时间/],
- ["route",/DRC|布线|飞线|过孔|铜线/i],["enclosure",/外壳|闭合|装配/],
+ ["route",/DRC|布线|飞线|过孔|铜线|丝印/i],["enclosure",/外壳|闭合|装配/],
  ["response",/答复|模型|格式错误|协议/],["parts",/物料|报价|选型/]
 ];
 export function classify(reason:unknown,stage:Stage):Check{

@@ -45,7 +45,7 @@ export function generate(dir:string,design:Diagram,spec:BoardSpec,layout:Layout,
    const before=simulate(design,layout,0,"placed");
    progress("布线前总线与电源仿真",{kind:"estimate",report:before.report,wave:before.wave});
    progress("按焊盘连接 "+layout.board.layers+" 层板铜线",{kind:"layout",board:layout.board,place:layout.pcb.place,
-     pads:footprints.map(({ref,pads})=>({ref,pads:pads.map(({at,width,height,num,layer})=>({at,width,height,num,layer}))}))});
+     pads:footprints.map(({ref,pads})=>({ref,pads:pads.map(({at,width,height,num,layer,net})=>({at,width,height,num,layer,net}))}))});
  }
  route(layout,footprints,event=>progress?.("",event));
  const sim=simulate(design,layout);
@@ -139,7 +139,7 @@ export function verifyRouting(dir:string,project:string,layout:Layout,files:stri
  }
  // 独立复读实际生成的光绘、钻孔、飞针文件，不能只看导出命令的返回值。
  const script=fileURLToPath(new URL("./fabrication.py",import.meta.url));
- const processResult=spawnSync("python",["-I","-X","utf8",script,join(dir,"design.json"),gerber],
+ const processResult=spawnSync("python",["-I","-X","utf8",script,join(dir,"design.json"),gerber,join(dir,"native-pcb.json")],
    {encoding:"utf8",timeout:30000,windowsHide:true});
  const fabrication=processResult.status===0?JSON.parse(processResult.stdout):null;
  if(fabrication?.passed===true&&fabrication.segmentsByLayer.reduce((s:number,n:number)=>s+n,0)===native.traces.length){

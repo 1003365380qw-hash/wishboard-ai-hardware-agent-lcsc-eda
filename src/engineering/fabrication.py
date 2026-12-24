@@ -61,7 +61,7 @@ def segments(raw, plane=False):
     return result
 
 
-def check(design, path):
+def check(design, path, ports=None):
     pcb, board = design["pcb"], design["board"]
     with zipfile.ZipFile(path) as archive:
         names = archive.namelist()
@@ -69,6 +69,17 @@ def check(design, path):
                 "压缩包有重名项或体积超出本板型范围")
         def text(name):
             return archive.read(name).decode("utf-8-sig")
+        # Check stroke presence within the reserved label regions. This is not OCR.
+        silk_hits = {}
+        if ports:
+            silk = text("Gerber_TopSilkscreenLayer.GTO")
+            require("%FSLAX45Y45*%" in silk and "%MOMM*%" in silk, "丝印坐标格式变化")
+            points = [(int(x)/2540, int(y)/2540) for x,y in re.findall(r"X(-?\d+)Y(-?\d+)D01\*",silk)]
+            for ref, label in ports.items():
+                x, y, size = label["x"], label["y"], label["fontSize"]
+                hits = sum(x-3 <= u <= x+size*len(label["value"])+3 and y-3 <= v <= y+size+3 for u,v in points)
+                require(hits >= len(label["value"]), "接口丝印区域缺少笔画 "+ref)
+                silk_hits[ref] = hits
         outlines = text("Gerber_BoardOutlineLayer.GKO")
         require("%FSLAX45Y45*%" in outlines and "%MOMM*%" in outlines, "板框坐标格式变化")
         poly = [(int(a)/100000, int(b)/100000) for a, b in re.findall(r"G01X(-?\d+)Y(-?\d+)D0[12]\*", outlines)]
@@ -128,14 +139,15 @@ def check(design, path):
         for pin in pins:
             expected=8 if env and pin=="J1_7" else 2 if pin in through else 1
             require(observed[pin]==expected,"飞针引脚记录不完整 "+pin)
-    return {"passed":True,"segmentsByLayer":counts,"layerFiles":list(layers.values()),"vias":len(pcb["vias"]),
+    return {"passed":True,"portSilkStrokeEnds":silk_hits,"segmentsByLayer":counts,"layerFiles":list(layers.values()),"vias":len(pcb["vias"]),
             "components":len(pcb["place"]),"connectedPins":len(pins)-len(islands),"isolatedPins":len(islands),
             "scope":"核对矩形板框、各铜层走线端点和线宽、地铜存在性、过孔、贴装位置、飞针网络。未比对全部填铜多边形、阻焊与钢网。"}
 
 
 if __name__=="__main__":
     try:
-        result = check(json.loads(Path(sys.argv[1]).read_text(encoding="utf-8")), Path(sys.argv[2]))
+        ports = json.loads(Path(sys.argv[3]).read_text(encoding="utf-8"))["portSilk"] if len(sys.argv)>3 else {}
+        result = check(json.loads(Path(sys.argv[1]).read_text(encoding="utf-8")), Path(sys.argv[2]), ports)
     except (ValueError,TypeError,IndexError,KeyError,OSError,zipfile.BadZipFile) as exc:
         result = {"passed":False,"reason":str(exc)[:130]}
     print(json.dumps(result,ensure_ascii=False))

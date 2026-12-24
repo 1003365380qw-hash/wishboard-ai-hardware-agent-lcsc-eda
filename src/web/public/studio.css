@@ -43,6 +43,13 @@
 .drafting .boardwrap>svg{overflow:visible;pointer-events:none}
 .drafting .boardwrap>.artifact{height:100%}
 .drafting .live-pcb{filter:drop-shadow(0 12px 18px #07131d6b)}
+.drafting.night.page-pcb{background:#080913 radial-gradient(#232333 1px,transparent 1px) 0 0 / 22px 22px}
+.page-pcb .view-controls .well button{padding:0 8px}
+.live-pcb [data-net]:hover{filter:brightness(1.6)}
+@container(max-width:1070px){
+ .page-pcb .view-controls .play-tray{position:absolute;top:44px}
+ .page-pcb.drafting.night .boardwrap{top:96px}
+}
 .drafting .live-sheet{font-family:"IBM Plex Sans","Microsoft YaHei UI",sans-serif}
 .drafting .well,.drafting .playback{border:1px solid var(--stroke);background:var(--control);border-radius:9px;color:var(--canvasInk)}
 .drafting .well button,.drafting a{color:var(--canvasInk);font-size:13px}

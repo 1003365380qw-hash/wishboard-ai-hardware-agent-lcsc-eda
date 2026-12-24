@@ -1,5 +1,6 @@
 import {icon as i} from "./icons.js"
 import {boardSvg} from "./board.js"
+import {population,populationSvg} from "./populated.js"
 import {conceptSvg} from "./concept.js"
 
 export const labels={product:"应用场景",function:"核心功能",mcu:"主控",sensor:"传感器",points:"测点数量",bus:"传感器总线",outputs:"数据输出",excludeOutputs:"排除的输出",features:"附加要求",power:"供电方式",voltageV:"输入电压",boardMm:"板框尺寸",layers:"PCB 层数",holes:"安装孔",mounting:"孔位与安装",batch:"首批数量",budgetCny:"单板器件预算",productBudgetCny:"单台整机成本上限",controls:"控制方式",enclosure:"外壳",connector:"接口位置",indicator:"指示灯位置",traces:"指定走线",rhErrorPct:"湿度误差上限",minFlashKB:"最低 Flash",requireParts:"指定料号",excludeParts:"排除的料件"}
@@ -145,11 +146,13 @@ const stats=(c,r)=>`<div class="metrics">
  ${metric("物料种类",c.rows.length+' <small>种</small>')}
  ${metric("单板预算余量",money(c.marginMicros,r.batch),c.marginMicros<0?"warn":"")}
 </div>`
-export function preview(s) {
+export function preview(s,flow) {
  const {option}=s, c=opt(s),r=s.result?.report,f=s.run.state.fields,p=s.run.brief.plan
  const view=s.view==="top"?s.view:"iso"
  const [width,height]=String(f.boardMm).split("x").map(Number)
- const board=p?conceptSvg(f,p,view,s.labels):boardSvg({choice:c,points:f.points,width,height,holes:f.holes,view})
+ const assembly=population(s,flow)
+ const note=assembly?assembly.parts.length+" 个位号 · "+(assembly.placed?"实际布局 · 封装外形示意":flow?.plan?"原理图分区示意 · 未绑定封装":"预计分区 · 未绑定封装"):p?"功能示意 · 器件待验证":"布局示意，非实际 PCB"
+ const board=assembly?populationSvg(assembly,view,s.labels):p?conceptSvg(f,p,view,s.labels):boardSvg({choice:c,points:f.points,width,height,holes:f.holes,view})
  return `<div class="canvas ${view==="top"?"top-view":""}" id="canvas">
    <div class="boardwrap" id="boardwrap">${board}</div>
    <div class="modes well">
@@ -159,13 +162,13 @@ export function preview(s) {
     <div class="corner well">${square("labels","tags","显示或隐藏器件标注")}${square("expand","expand","展开或收起画布")}</div>
    <div class="callouts" id="callouts"></div>
    <div class="canvas-note"><svg width="41" height="38" viewBox="0 0 44 40" aria-hidden="true"><path d="M16 26V5" stroke="#4783ca" stroke-width="1.6"/><path d="M16 26 3 34" stroke="#bc594d" stroke-width="1.6"/><path d="M16 26 38 31" stroke="#159776" stroke-width="1.6"/><circle cx="16" cy="26" r="2.5" fill="#627773"/><circle cx="16" cy="5" r="2.5" fill="#4783ca"/><circle cx="3" cy="34" r="2.5" fill="#bc594d"/><circle cx="38" cy="31" r="2.5" fill="#159776"/></svg>
-      <span>${f.boardMm?fmt("boardMm",f.boardMm):"尺寸待定"}${f.layers?" · "+h(f.layers)+" 层板":""}<small>${p?"功能示意 · 器件待验证":"布局示意，非实际 PCB"}</small></span>
+      <span>${f.boardMm?fmt("boardMm",f.boardMm):"尺寸待定"}${f.layers?" · "+h(f.layers)+" 层板":""}<small>${note}</small></span>
    </div>
    <div class="zoom well">${square("minus","minus","缩小")}<button class="bare zoom-value" title="重置缩放" data-act="fit">${s.zoom}%</button>${square("plus","plus","放大")}<em></em>${square("rotate","rotate","旋转 90°")}${square("fit","fit","适应画布")}</div>
   </div>
   <section class="overview">
    ${p?`<div class="row"><h2>${h(p.title)} ${tag("概念板")}</h2>${button("tab","list","候选器件","plain-link",'data-value="bom"')}</div>
-    <div class="plan-chips">${p.modules.map((m,j)=>button("module","","<em>"+String(j+1).padStart(2,"0")+"</em>"+h(m.label),"",'data-value="'+j+'"')).join("")}</div>
+    <div class="plan-chips">${(s.sourced?.rows||p.modules).map((m,j)=>button("module","","<em>"+String(j+1).padStart(2,"0")+"</em>"+h(m.label),"",'data-value="'+j+'"')).join("")}</div>
     <div class="summary-foot"><span>${p.needsPurpose?"先确认主要功能，再细化板上模块":"候选模块待核对，暂不估算整板价格"}</span>${button("spec","arrow","需求清单","plain-link")}</div>`:`
    <div class="row"><div class="row current"><h2>方案概览</h2>${button("compare","","方案 "+String(option+1).padStart(2,"0")+" · "+strategies[s.strategy]+i("down",13),"bare plan-select")}</div>${button("cost","","查看成本明细"+i("arrow",15),"plain-link")}</div>
    ${stats(c,r)}

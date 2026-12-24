@@ -1,4 +1,5 @@
 import {channelSpec} from "../engineering/channels.ts";
+import {moduleDesign} from "../schematic/modules.ts";
 import {physicalModules,libraryMatch} from "./ideas.ts";
 import {supportsRTC} from "../engineering/rtc.ts";
 import {existsSync,lstatSync,mkdirSync,mkdtempSync,readFileSync,readdirSync,writeFileSync} from "node:fs";
@@ -139,7 +140,16 @@ export function viewDialog(d:Dialog) {
     run.brief.plan={...p,modules:physicalModules(run.state.fields,p.modules,p.needsPurpose)
       .map(m=>({...m,device:libraryMatch(m)}))};
   }
-  return {run,anchor:d.anchor,chat,versions:d.versions,draft:d.draft,reason:review(d),drawing:drawingOffer(d)};
+  const drawing=drawingOffer(d);
+  let population;
+  if(run?.brief.plan&&!drawing?.channel&&!run.brief.plan.needsPurpose){
+    try{
+      const {design,sections}=moduleDesign(run,drawing?.suggested);
+      population={parts:design.parts.map(({id,value,pins})=>({id,value,
+        pins:Object.entries(pins).map(([num,net])=>({num,net}))})),sections};
+    }catch{ /* Missing interfaces or explicitly passive circuit. Keep functional view only. */ }
+  }
+  return {run,population:population??null,anchor:d.anchor,chat,versions:d.versions,draft:d.draft,reason:review(d),drawing};
 }
 export function drawingOffer(d:Dialog){
   const b=d.run?.brief,p=b?.plan;

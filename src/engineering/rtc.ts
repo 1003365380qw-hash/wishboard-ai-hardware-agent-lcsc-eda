@@ -31,16 +31,16 @@ export function rtcPlan(){
  };
  // Pin 1 is unused. The datasheet requires every N.C. (5–12) and unused VBAT (14) to ground.
  add("U1","C722469",["NC",v,"INT_N","NC",...Array(10).fill(g),"SDA","SCL"],[390,440],[500,500]);
- add("C1","C14663",[v,g],[390,270],[347.44,232],180);
- add("J1","C2932698",[v,"INT_N",g],[880,260],[425,110]);
+ add("C1","C14663",[v,g],[390,290],[347.44,232],180);
+ add("J1","C2932698",[v,"INT_N",g],[880,280],[425,110]);
  add("R3","C23162",[v,"INT_N"],[880,380],[395.34,181]);
  add("J2","C2932698",["SCL","SDA",g],[880,520],[425,900]);
  add("R1","C23162",[v,"SCL"],[750,630],[295.34,795]);
  add("R2","C23162",[v,"SDA"],[1000,630],[454.66,795],180);
- addSection(sections,"时钟与去耦",["U1","C1"],110,215,625,735);
+ addSection(sections,"时钟与去耦",["U1","C1"],110,235,625,735);
  addSection(sections,"总线接口与上拉",["J2","R1","R2"],640,450,1140,735);
- addSection(sections,"电源与闹钟中断",["J1","R3"],640,215,1140,435);
- const silk=Object.fromEntries(Object.entries({U1:[470,490],R1:[189,782],R2:[523,782],R3:[437,172],
+ addSection(sections,"电源与闹钟中断",["J1","R3"],640,235,1140,435);
+ const silk=Object.fromEntries(Object.entries({U1:[737,490],R1:[189,782],R2:[523,782],R3:[465,172],
    C1:[217,251],J1:[605,100],J2:[605,890]}).map(([id,[x,y]])=>[id,{x,y,fontSize:27,strokeWidth:5,angle:0,origin:"LEFT_BOTTOM"}]));
  return {design,layout,sections,silk,bom:"\uFEFF"+records.join("\r\n")+"\r\n"};
 }

@@ -8,6 +8,7 @@ const $=id=>document.getElementById(id)
 import {modelMenu,modelLabel,depth} from "./model-menu.js"
 import {studio,sequence,flowAt,animate,report} from "./studio.js"
 import {mountProduct} from "./product.js"
+import {population} from "./populated.js"
 function agentSettings(){
  if(modal.open)modal.close()
  picker.toggle()
@@ -105,7 +106,7 @@ function resetProject() {
  $("workspace").classList.remove("expanded")
  Object.assign(s,{result:null,option:0,unlock:[],view:"iso",blocked:null,source:"snapshot",problem:"",
    strategy:"cost",strict:false,sparePct:0,tab:"preview",chat:[],versions:[],anchor:"",draft:false,readOnly:false,reason:"",product:false,
-   drawing:null,refining:false,moduleFlow:null})
+   drawing:null,population:null,refining:false,moduleFlow:null})
  upload=null
  input.value=""
  resetView()
@@ -491,6 +492,7 @@ function callouts() {
  const root=$("callouts")
  if(!root)return
  root.innerHTML=""
+ if($("boardwrap")?.querySelector(".populated"))return
  if(!s.labels||s.zoom!==100||s.x||s.y||s.rotation%360||!opt(s))return
  const c=opt(s)
  const box=root.getBoundingClientRect(),w=box.width,ht=box.height
@@ -667,6 +669,14 @@ const actions={
    const draft=input.value
    try{await submitText("重新分析已保存的回答，按最新要求更新设计。",[])}finally{input.value=draft}
  }),
+ position:id=>{
+   const f=flowAt(s),a=population(s,f),p=a?.parts.find(p=>p.id===id)
+   if(!p)return
+   const pins=p.pads||p.pins||f?.parts?.find(m=>m.ref===id)?.pins||[]
+   const table=pins.length?'<table><thead><tr><th>'+(a.placed?"焊盘":"逻辑端口")+'</th><th>网络</th></tr></thead><tbody>'+
+      pins.map(v=>'<tr><td>'+h(v.num)+'</td><td>'+h(v.net||"—")+'</td></tr>').join("")+'</tbody></table>':""
+   show(id+" · "+p.value,'<h3>'+h(p.section)+'</h3><p>'+h(a.placed?"板上坐标 "+p.at.slice(0,2).map(v=>(v*.0254).toFixed(2)).join(" × ")+" mm · 旋转 "+p.at[2]+"°":"模块草稿，封装和参数待核对。图中位置仅示意分区。")+'</p>'+table)
+ },
  module:value=>{
   const m=(s.sourced?.rows||s.run.brief.plan.modules)[value]
   show(m.label,'<h3>'+h(m.mpn||"尚未找到适配件")+'</h3><p>'+h(m.note)+'</p><p class="muted">'+[m.code,m.brand,m.package].filter(Boolean).map(h).join(" · ")+'</p>'+sourceDetails(m)+pinTable(m)+'<div class="end">'+button("tab","list","查看候选器件","primary",'data-value="bom"')+'</div>')
@@ -692,7 +702,7 @@ const actions={
    }
    const {url,png,pdf,top,bottom,wave,info}=s.rtcBoard
    const r=info.rtcBoard
-   const links=[[png,"原理图"],[top,"顶层"],[bottom,"底层"],[wave,"总线上升时间"]]
+   const links=[[s.rtcBoard.populated,"装配示意"],[s.rtcBoard.routing,"布线与标注"],[png,"原理图"],[top,"顶层"],[bottom,"底层"],[wave,"总线上升时间"]]
    show("独立计时子板 · 已完成复验",'<p>'+h(info.scope)+'</p><div class="rtc-checks">'+
      links.filter(([href])=>href).map(([href,label])=>'<a target="_blank" rel="noreferrer" href="'+h(href)+'"><img src="'+h(href)+'" alt="'+label+'">'+label+' ↗</a>').join("")+
      '</div><p>已核对 '+info.parts+' 个元件 · '+info.nets+' 个网络 · '+r.traces+' 段走线 · '+r.vias+' 个过孔 · '+r.rats+' 条飞线</p>'+
@@ -732,6 +742,7 @@ const actions={
  orbit:key=>productView?.control(key),
  follow:()=>{const f=flowAt(s);resetView();f.select(f.stage,false)},
  layer:n=>{flowAt(s).layer=Number(n);renderStage()},
+ markings:()=>{const f=flowAt(s);f.markings=f.markings===false;renderStage()},
  simulation:key=>{const f=flowAt(s);f.after=key==="after";f.start=null;f.paused=null;renderStage()},
  symbol:key=>{const f=flowAt(s);f.native=key==="native";f.start=null;f.paused=null;resetView();renderStage()},
  play:()=>flowAt(s).play(),
@@ -796,9 +807,9 @@ async function produce(value) {
  }
 }
 document.addEventListener("change",e=>{
- if(e.target.id==="board-net"&&flowAt(s)?.scope){
+ if(e.target.id==="board-net"&&flowAt(s)?.layout){
    const f=flowAt(s)
-   f.focusNet=f.result.study.nets.includes(e.target.value)?e.target.value:""
+   f.focusNet=e.target.value
    f.start=null;f.paused=null
    renderStage()
  }

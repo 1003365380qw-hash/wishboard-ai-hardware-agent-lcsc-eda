@@ -129,6 +129,7 @@ export function createServer() {
       catch(e){studyError=e instanceof Error?e.message:"互连试验板未生成"}
     }
     return {info,study,studyError,url:archiveUrl(dir),png:preview("native.png"),pdf:preview("native.pdf"),
+      populated:preview("populated.svg"),routing:preview("routing.svg"),
       top:preview("top.svg"),bottom:preview("bottom.svg"),assembly:preview(info.engineering?.rendered?"assembly.png":"assembly.svg"),
       wave:preview("waveforms.svg"),inners:Array.from({length:Math.min(30,layers-2)},(_,i)=>preview("inner-"+(i+1)+".svg"))};
   }
@@ -166,7 +167,7 @@ export function createServer() {
               !lstatSync(dirname(entry.dir),{throwIfNoEntry:false})?.isDirectory())
             throw new RequestError(404,"找不到报告，请重新选型");
           return file(res,entry.dir,entry.name,!/^inner-\d{1,2}\.svg$/.test(entry.name)&&
-            !["native.png","native.pdf","top.svg","bottom.svg","assembly.svg","assembly.png","waveforms.svg"].includes(entry.name));
+            !["native.png","native.pdf","top.svg","bottom.svg","populated.svg","routing.svg","assembly.svg","assembly.png","waveforms.svg"].includes(entry.name));
         }
         const data=readApi(url);
         if("drawing" in data&&data.drawing?.kind==="modules"&&!data.draft&&data.run){

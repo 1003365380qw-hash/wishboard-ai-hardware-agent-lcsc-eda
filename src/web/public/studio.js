@@ -1,6 +1,7 @@
 import {icon as i} from "./icons.js"
 import {h,button,square,preview} from "./views.js"
 import {sheet,plots,pcb} from "./drawings.js"
+import {boardNets} from "./pcb-art.js"
 import {productPage} from "./product.js"
 import {scopeDrawing,sampleStudy,drawSample} from "./scope.js"
 
@@ -62,6 +63,7 @@ export function sequence(kind,refresh){
     break
    case "estimate": f.estimate=frame;schedule("sim");break
    case "layout": f.layout=frame;schedule("pcb");break
+   case "artwork": f.artwork=frame;refreshSoon();break
    case "track": case "via":
     f.copper.push(frame);if(f.stage==="pcb")refreshSoon()
     break
@@ -159,14 +161,16 @@ function player(f){
    content=pcb(f)
    const n=f.layout.board.layers||2
    options=["全部","顶层","底层"].map((label,j)=>setting("layer",j,label,f.layer===j)).join("")
-   if(f.scope)options+='<select id="board-net" aria-label="高亮网络"><option value="">全部网络</option>'+
-     final.study.nets.map(net=>'<option '+(f.focusNet===net?"selected":"")+'>'+h(net)+'</option>').join("")+'</select>'
+   options+=setting("markings","","标注",f.markings!==false)+'<select id="board-net" aria-label="高亮网络"><option value="">全部网络</option>'+
+     boardNets(f).map(net=>'<option '+(f.focusNet===net?"selected":"")+'>'+h(net)+'</option>').join("")+'</select>'
    if(n>2)options+='<select id="inner-layer" aria-label="选择内层" style="background:transparent;color:inherit;border:0;padding:6px">'+
     '<option value="0">内层</option>'+Array.from({length:n-2},(_,i)=>'<option style="color:#16435d" value="'+(15+i)+'" '+(f.layer===15+i?"selected":"")+'>L'+(i+2)+' · 内层 '+(i+1)+'</option>').join("")+'</select>'
    key=f.layer===1?"L1 · 顶层":f.layer===2?"L"+n+" · 底层":f.layer?"L"+(f.layer-13)+" · 内层 "+(f.layer-14):n+" 层 · 全部走线"
-   detail=f.scope?"排针互连试验板 · 未铺地铜 · 非产品 PCB":"顶视 · 隐藏铺铜"
-   if(f.focusNet)key=h(f.focusNet)+" · "+f.result.study.vias.filter(v=>v.net===f.focusNet).length+" 个端点　·　"+key
-   source=f.layer?link(f.layer===1?final?.top:f.layer===2?final?.bottom:final?.inners?.[f.layer-15],"原图"):""
+   const poured=f.artwork?.fills.some(p=>p.layer===(f.layer||2))
+   detail=f.scope?"排针互连试验板 · 未铺地铜 · 非产品 PCB":"顶红 · 底蓝 · "+(poured?"地铜已回读":f.layer===1?"顶层无铺铜":"未显示地铜")+" · "+f.layout.pads.length+" 个位号"+(f.markings===false?"":" · 框线与网名为辅助标注")
+   if(f.focusNet)key=h(f.focusNet)+" · "+f.layout.pads.flatMap(p=>p.pads).filter(v=>v.net===f.focusNet).length+" 个焊盘　·　"+key
+   source=f.layer?link(f.layer===1?final?.top:f.layer===2?final?.bottom:final?.inners?.[f.layer-15],"原图"):link(final?.routing,"原图")
+   if(!f.scope&&final?.populated)options+=setting("phase","concept","装配",false)
  }else if(k==="shell"){
    const url=final?.assembly||"data:image/svg+xml;charset=utf-8,"+encodeURIComponent(f.shell.assembly)
    content='<img class="artifact" src="'+h(url)+'" alt="样壳装配分解图">'
@@ -234,7 +238,7 @@ function inspector(f){
 export function studio(s){
  const f=flowAt(s)
  if(s.product)return stageBar(f,true)+productPage(s,f)
- if(!f||viewOf(f)==="concept")return stageBar(f)+preview(s)+(f?.live&&f.pin?'<div class="resume-live">'+button("follow","arrow","跟随工程进度","primary")+'</div>':"")
+ if(!f||viewOf(f)==="concept")return stageBar(f)+preview(s,f)+(f?.live&&f.pin?'<div class="resume-live">'+button("follow","arrow","跟随工程进度","primary")+'</div>':"")
  return stageBar(f)+player(f)+inspector(f)
 }
 export function animate(f){

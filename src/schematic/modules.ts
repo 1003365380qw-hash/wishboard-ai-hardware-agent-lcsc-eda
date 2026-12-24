@@ -82,11 +82,22 @@ export function moduleDesign(run:Run,suggested?:number) {
   add({id:"U2",title:keys.has("charge")?"充电及稳压":"输入保护与稳压",
     nets:[g,vin,logic,...(hasLoad?[load]:[]),...(keys.has("charge")?["VBAT"]:[])]});
   if(keys.has("charge"))add({id:"J"+(++j),title:"电池接口",nets:["VBAT",g]});
-  else passive("C2","CIN_TBD",[vin,g]);
+  passive("C2","CIN_TBD",[vin,g]);
   const power=design.parts.map(p=>p.id);
   add({id:"U1",title:"主控接口",nets:[logic,g,...signals]});
   for(const column of groups.values())column.forEach(add);
   passive("C1","CDEC_TBD",[logic,g]);
+  // These are explicit draft positions. Keep the supply domain and section
+  // of the load. Values and the need for local parts depend on the final IC.
+  let cap=2;
+  for(const [key,column] of groups){
+    if(!["clock","adc","scale","memory","timer","wireless","comm","motion","env","baro","audio","signal","motor","drive","display","oxygen","phoneTx","budsTx","watchTx","tabletOut"].includes(key))continue;
+    for(const rail of (actuators.has(key)?[logic,load]:[logic])){
+      const id="C"+(++cap),title=rail===logic?"CDEC_TBD":"CBULK_TBD",nets=[rail,g];
+      passive(id,title,nets);
+      column.push({id,title,nets});
+    }
+  }
   pulls.forEach((net,k)=>passive("R"+(k+1),"RPU_TBD",[logic,net]));
   const sections=arrange(design,groups,power,keys.has("charge"));
   const bom=csv([["位号","功能","网络","核对状态"],...design.parts.map(p=>[p.id,names[p.id],Object.values(p.pins).join(" / "),"逻辑草稿，待选型"])]);
@@ -96,6 +107,7 @@ export function moduleDesign(run:Run,suggested?:number) {
     ...(signals.has("O2_ADC")?["溶氧探头经调理后接入模拟采集口，量程及校准待核对。"]:[]),
     ...(stop?["按键仅为逻辑请求。独立停机回路、断电与故障响应均未设计或验证。"]:[]),
     ...(signals.has("SDA")?["共享 I²C 接口的电压、地址和上拉阻值待校核。"]:[])];
+  if(cap>2)notes.push("按模块预留逻辑去耦与负载储能电容。定值、耐压及模块内部已有的器件须按选型复核，不可直接采购或制板。");
   return {design,bom,notes,sections};
 }
 
@@ -113,7 +125,8 @@ function arrange(design:Diagram,groups:Map<string,Module[]>,power:string[],charg
   };
   const group=(title:string,...keys:string[])=>{
     const modules=keys.flatMap(k=>groups.get(k)??[]);
-    return block(modules.length===1?modules[0].title:title,modules.map(m=>[m.id]));
+    const main=modules.filter(m=>!m.id.startsWith("C"));
+    return block(main.length===1?main[0].title:title,modules.map(m=>[m.id]));
   };
   const pulls=design.parts.filter(p=>p.id.startsWith("R")).map(p=>p.id);
   const columns=[

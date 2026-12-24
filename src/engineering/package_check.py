@@ -24,13 +24,24 @@ def inspect(path):
         if required-set(bundle.namelist()):
             raise ValueError(required-set(bundle.namelist()))
         original=bundle.read("Gerber.zip")
-        clean=check(design,io.BytesIO(original))
-        if clean!=json.loads(bundle.read("fabrication.json")):
+        report=json.loads(bundle.read("fabrication.json"))
+        ports={}
+        if "portSilkStrokeEnds" in report:
+            ports=json.loads(bundle.read("native-pcb.json"))["portSilk"]
+            for name in ["routing.svg","populated.svg","top.svg","bottom.svg"]:
+                if b"<svg" not in bundle.read(name):
+                    raise ValueError("工程包缺图 "+name)
+        clean=check(design,io.BytesIO(original),ports)
+        if "portSilkStrokeEnds" not in report:
+            clean.pop("portSilkStrokeEnds")
+        if clean!=report:
             raise ValueError("制造复核与重读结果不符")
         with ZipFile(io.BytesIO(original)) as source:
             entries={k:source.read(k) for k in source.namelist()}
     def missing(items):
         del items["Gerber_BottomLayer.GBL"]
+    def blankPorts(items):
+        items["Gerber_TopSilkscreenLayer.GTO"]=b"%FSLAX45Y45*%\n%MOMM*%\nM02*"
     def shifted(items):
         name="Gerber_TopLayer.GTL"
         header,lines=items[name].split(b"G04 Track Start*")
@@ -55,6 +66,8 @@ def inspect(path):
         items["Drill_PTH_Through_Via.DRL"]=b"METRIC,LZ,0000.00000\nG90\nT1C0.4\nX0.01Y0.01\n"
     rejected=[]
     mutations=[missing,shifted,drill if design["pcb"]["vias"] else extraVia,swapped,extraLayer]
+    if ports:
+        mutations.append(blankPorts)
     if design["board"]["layers"]>2:
         mutations.extend([missingInner,noFill])
     for alter in mutations:
@@ -65,7 +78,7 @@ def inspect(path):
             for k,v in modified.items():
                 out.writestr(k,v)
         try:
-            check(design,corrupt)
+            check(design,corrupt,ports)
         except (ValueError,KeyError):
             rejected.append(alter.__name__)
         else:

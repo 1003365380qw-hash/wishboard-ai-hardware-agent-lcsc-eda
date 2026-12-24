@@ -7,6 +7,7 @@ import {policy} from "../../skills/wishboard-hardware/scripts/protocol.ts";
 import {evidence} from "../../skills/wishboard-hardware/scripts/evidence.ts";
 import {digestOf,journal,noteFailure,type Check} from "../../skills/wishboard-hardware/scripts/experience.ts";
 import {channelSpec} from "../engineering/channels.ts";
+import {readBoardArt} from "../engineering/board-art.ts";
 import {physicalModules} from "../wish/ideas.ts";
 
 // A drawing belongs to one confirmed module design. Follow-up questions leave
@@ -98,6 +99,13 @@ export function loadSheet(run:Run,suggested?:number){
          !layout.pads.every((f:{ref:string,pads:{at:number[],width:number,height:number}[]})=>Object.hasOwn(layout.place,f.ref)&&
            f.pads.every(p=>xy(p.at)&&Number.isFinite(p.width)&&Number.isFinite(p.height)))||
          tracks.some((t:{kind:string})=>t.kind!=="track")||JSON.stringify(tracks.map((t:{track:unknown})=>t.track))!==JSON.stringify(d.pcb.tracks))invalid("恢复板框或走线不符");
+      check="copper";
+      const boardFile=join(dir,"WishBoard-M4","pcb","PCB1.epcb2");
+      const refs=Object.keys(d.pcb.place);
+      if(!file(boardFile)||!Array.isArray(info.channelBoard.planes))invalid("恢复工程缺少铜层记录");
+      const art=readBoardArt(boardFile,d.board,info.channelBoard.planes,refs);
+      if(art.missing.length||refs.some(id=>!art.silk[id]))invalid("恢复工程缺少地铜或位号");
+      frames.push(art);
       passed.push("constraints",...report.passed);
       for(const key of ["files","copper","netlist","board"])frames.push({kind:"gate",key});
     }else if(frames.length)invalid("恢复图纸含未知绘制步骤");

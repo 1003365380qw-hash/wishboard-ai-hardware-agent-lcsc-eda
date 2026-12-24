@@ -76,43 +76,7 @@ export function sheet(flow){
 const color=(t,side)=>t.net==="GND"?"#7aa3d8":t.net==="VBUS"?"#ff9262":t.net==="VCC3V3"?"#f0bb68":
  t.net==="SDA"?"#52ece0":t.net==="SCL"?"#beaaff":side===2?"#74baff":"#5cdbb3"
 
-export function pcb(flow){
- const {layout:{board:{width:w,height:ht},place,pads},layer,copper}=flow
- const side=Number(layer)||0
- const focus=flow.focusNet
- const dim=(net,shape)=>focus&&net!==focus?'<g opacity=".13">'+shape+'</g>':shape
- const labels=[],solder=pads.map(({ref,pads:lands})=>{
-  const [x,y,a]=place[ref]
-  const channel=!!flow.plan?.channel
-  const dx=flow.scope?0:channel?(ref[0]==="J"?-84:88):ref==="R6"||ref==="D1"?70:0
-  const dy=flow.scope?(y>ht/2?62:-62):channel?0:({J1:-108,J2:76,U3:0,R4:-45,C7:-48,R6:0,D1:0})[ref]??(ref[0]==="U"?90:47)
-  const match=lands.filter(p=>p.net===focus)
-  if(side<=1||flow.scope)labels.push(dim(match.length?focus:null,label(ref+(focus&&match.length?" · "+match.map(p=>p.num).join("/"):""),x+dx,ht-y-dy+9)))
-  return `<g transform="translate(${x} ${y}) rotate(${a})">`+lands.filter(p=>side<=1||p.layer===12||(channel?ref[0]==="J":ref==="J2"||ref==="J1"&&p.num==="7")).map(({at:[u,v],width:b,height:d,net})=>
-     flow.scope?dim(net,`<circle cx="${u}" cy="${v}" r="30"/><circle cx="${u}" cy="${v}" r="18" fill="#0b2634"/>`):
-     `<rect x="${u-b/2}" y="${v-d/2}" width="${b}" height="${d}" rx="3"/>`).join("")+"</g>"
- }).join("")
- const paths=[],holes=[]
- for(const [j,op] of copper.entries()){
-   const start=j*45
-   if(op.kind==="via"){
-     const {at,diameter,drill}=op.via
-     holes.push(dim(op.via.net,`<g transform="translate(${at})" ${show(start,120)}><circle r="${diameter/2}" fill="#e8c184"/><circle r="${drill/2}" fill="#091e2c"/></g>`))
-     continue
-   }
-   const t=op.track
-   if(side&&side!==t.layer)continue
-   const stroke=focus?(t.layer===1?"#59edc1":"#73bfff"):color(t,t.layer)
-   paths.push(dim(t.net,path("M"+t.points.join("L"),`stroke="${stroke}" stroke-width="${t.width}" opacity="${!focus&&!side&&t.layer===2?.62:1}" ${ink(start,310)}`)))
- }
- return svg(`-30 -30 ${w+60} ${ht+60}`,`<defs>
- <linearGradient id="substrate" x1="0" x2=".9" y2="1"><stop stop-color="#184554"/><stop offset="1" stop-color="#0b293c"/></linearGradient>
- <linearGradient id="contact" x1="0" x2=".3" y2="1"><stop stop-color="#fff0bb"/><stop offset="1" stop-color="#d7a461"/></linearGradient>
- </defs><rect width="${w}" height="${ht}" fill="url(#substrate)" stroke="#598a98" stroke-width="3"/>
- <g transform="translate(0 ${ht}) scale(1 -1)"><g fill="none" stroke-linecap="round" stroke-linejoin="round">${paths.join("")}</g>
- <g fill="url(#contact)" stroke="#edce95" stroke-width="1">${solder}</g>${holes.join("")}</g>
- <g font-weight="500" font-size="27" fill="#edf9ff" stroke="#123846" stroke-width="6" paint-order="stroke">${labels.join("")}</g>`,"live-pcb")
-}
+export {renderPcb as pcb} from "./pcb-art.js"
 
 export function plots(data){
  if(data.channel){

@@ -24,6 +24,9 @@ import {evidence} from "../../skills/wishboard-hardware/scripts/evidence.ts";
 import {compareBoard} from "../agent/native-board.ts";
 import {rtcPlan,rtcScope,connectRTC,rtcStudy,supportsRTC} from "../engineering/rtc.ts";
 import {checkBindings} from "../parts/bind.ts";
+import {markPorts,readBoardArt} from "../engineering/board-art.ts";
+import {renderPcb} from "../web/public/pcb-art.js";
+import {population,populationSvg} from "../web/public/populated.js";
 
 const scripts=fileURLToPath(new URL("../../.agents/skills/easyeda-eprj3/scripts/",import.meta.url));
 export const available=()=>existsSync(join(scripts,"build.js"));
@@ -240,6 +243,8 @@ function buildProject(task:string,design:Diagram,bom:string,sections:Section[],o
    progress("仿真复核 3.3 V 总线上升时间");
    progress("按实际引脚和焊盘布线",{kind:"layout",board:layout.board,place:layout.pcb.place,pads:geo.footprints});
    connectRTC(layout,geo.footprints);
+   for(const track of layout.pcb.tracks)progress("",{kind:"track",track});
+   for(const via of layout.pcb.vias)progress("",{kind:"via",via});
    const cpl=["Designator,Mid X,Mid Y,Layer,Rotation",...Object.entries(layout.pcb.place).map(([ref,[x,y,a]])=>
      [ref,(x*.0254).toFixed(4)+"mm",(y*.0254).toFixed(4)+"mm","Top",a].join(","))].join("\r\n");
    const diagrams={...renderLayers(layout,geo.footprints),"waveforms.svg":timing.svg,"waveforms.csv":timing.csv,
@@ -281,8 +286,26 @@ function buildProject(task:string,design:Diagram,bom:string,sections:Section[],o
    const silk=rtc?rtc.silk:channel?Object.fromEntries(Object.entries(layout.pcb.place).map(([ref,[x,y]])=>[ref,
      {x:x+(ref[0]==="J"?-115:65),y:y-14,fontSize:28,strokeWidth:5,angle:0,origin:"LEFT_BOTTOM"}])):legend(layout);
    normalize(pcbFile,undefined,new Set(),silk);
+   const ports=markPorts(pcbFile,layout,geo.footprints,parts);
    const physical=compareBoard(pcbFile,design,layout);
-   writeFileSync(join(dir,"native-pcb.json"),JSON.stringify(physical,null,2)+"\n");
+   const artwork=readBoardArt(pcbFile,layout.board,planes,ids);
+   if(artwork.missing.length)throw Error("无法还原地铜图层 "+artwork.missing.join("、"));
+   for(const [id,name] of ports)if(artwork.roles[id]?.value!==name)throw Error("接口丝印回读不一致 "+id);
+   const unmarked=ids.filter(id=>!artwork.silk[id]);
+   if(unmarked.length)throw Error("PCB 丝印缺少可见位号 "+unmarked.join("、"));
+   progress("读取实铺铜和位号",artwork);
+   const base={layout:{board:layout.board,place:layout.pcb.place,pads:geo.footprints},
+     copper:[...layout.pcb.tracks.map(track=>({track})),...layout.pcb.vias.map(via=>({via}))],
+     plan:{parts},artwork};
+   const assembled=population({},{...base,layer:0});
+   if(!assembled?.placed||assembled.parts.length!==ids.length)throw Error("装配位号或封装缺失，暂停导出");
+   writeFileSync(join(dir,"populated.svg"),populationSvg(assembled,"iso",true));
+   files.push("populated.svg","routing.svg");
+   for(const layer of [0,...copperIds(layout.board.layers)]){
+     const name=!layer?"routing.svg":layer===1?"top.svg":layer===2?"bottom.svg":"inner-"+(layer-14)+".svg";
+     writeFileSync(join(dir,name),renderPcb({...base,layer},false));
+   }
+   writeFileSync(join(dir,"native-pcb.json"),JSON.stringify({...physical,portSilk:artwork.roles},null,2)+"\n");
    files.push("native-pcb.json");
    if(!channel&&!rtc)copper={...readCopper(pcbFile,planes[0].id),planes};
    progress("地铜回读完成",{kind:"gate",key:"copper"});
@@ -330,7 +353,7 @@ function buildProject(task:string,design:Diagram,bom:string,sections:Section[],o
      engineering?[...(engineering.gerber?.verified?[]:["Gerber 与钻孔比对"]),"完整器件模型与实测波形","外壳实物试装","回流与可制造性复审"]:
      [...(modules?["器件选型与真实引脚核对","封装匹配"]:[]),"电路仿真","PCB 布局布线与连通性","PCB DRC","Gerber 与钻孔比对","外壳配合","实物测试"],
    manufacturingReady:false,scope:rtcBoard?rtcScope:channelBoard?"独立通道共地，通用 0603 与 2.54 mm 排针封装，未绑定下单料号。"+channelBoard.simulation.note:
-     engineering?"所有测点均在板上，底层及内层已铺地。走线图隐藏铜面。坐标表按顶层封装原点生成，需复核贴装旋转。"+engineering.enclosure.scope:
+     engineering?"所有测点均在板上，底层及内层已铺地。走线图按原生铜区回读，焊盘外框为辅助标注。坐标表按顶层封装原点生成，需复核贴装旋转。"+engineering.enclosure.scope:
      official?"已通过本机原理图检查。未生成 PCB 或制造文件，未做实物验证。":
      modules?"模块级原理图草稿。"+modules.notes.join("")+"尚未绑定封装，无 PCB 或制造文件。":
      "离线原理图草稿，芯片和接口为逻辑符号，未绑定完整封装。无 PCB 或制造文件。"};
@@ -360,7 +383,9 @@ export function probeArchive(bytes:Buffer,layers:number):string[]{
  const result=spawnSync("python",["-B","-I","-X","utf8",script],{input:bytes,encoding:"utf8",timeout:45000,windowsHide:true});
  if(result.status!==0)throw Error("工程光绘故障复查未完成，停止打包");
  const test=JSON.parse(result.stdout);
- if(!test.clean?.passed||test.rejected?.length!==(layers>2?7:5))throw Error("工程光绘故障漏检，停止打包");
+ const marked=Object.keys(test.clean?.portSilkStrokeEnds??{}).length>0;
+ if(!test.clean?.passed||test.rejected?.length!==(layers>2?7:5)+Number(marked)||
+    (marked&&!test.rejected.includes("blankPorts")))throw Error("工程光绘故障漏检，停止打包");
  return test.rejected;
 }
 

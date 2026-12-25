@@ -128,7 +128,7 @@ export async function events(endpoint,options,notify=()=>{}) {
  const response=await fetch("/api/"+endpoint,{method:"POST",
    headers:{"Content-Type":"application/json","Accept":"application/x-ndjson"},
    body:JSON.stringify(options)})
- if(!response.ok)throw Error((await response.json()).error||"生成请求未被接受")
+ if(!response.ok){const data=await response.json();const error=Error(data.error||"生成请求未被接受");if(data.scopeExpansion)error.scopeExpansion=data.scopeExpansion;throw error}
  if(!response.headers.get("content-type")?.startsWith("application/x-ndjson"))return response.json()
  const reader=response.body.pipeThrough(new TextDecoderStream()).getReader()
  let rest="",result
@@ -141,7 +141,7 @@ export async function events(endpoint,options,notify=()=>{}) {
    for(const line of lines){
      if(!line)continue
      const event=JSON.parse(line)
-     if(event.error)throw Error(event.error)
+     if(event.error){const error=Error(event.error);if(event.scopeExpansion)error.scopeExpansion=event.scopeExpansion;throw error}
      if(event.stage)step(event.stage)
      if(event.result)result=event.result
      else notify(event)

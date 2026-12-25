@@ -15,9 +15,14 @@ export function mountStudio(root,s,spec,download){
  const all=info.querySelector("[data-edit-all]")
  function sync(){
    const ids=s.selection?.token===token?s.selection.ids:[]
+   const extra=s.scopeApproval?.token===token?s.scopeApproval.ids:[]
    if(all)all.textContent=ids.length===model.parts.length?"取消全选":"编辑整机"
-   for(const b of list.querySelectorAll("[data-piece]"))b.setAttribute("aria-pressed",String(ids.includes(b.dataset.piece)))
-   view?.highlight(ids)
+   for(const b of list.querySelectorAll("[data-piece]")){
+     b.setAttribute("aria-pressed",String(ids.includes(b.dataset.piece)))
+     b.toggleAttribute("data-scope-extra",extra.includes(b.dataset.piece))
+   }
+   root.dataset.scopeWarning=String(extra.length>0)
+   view?.highlight(ids,extra)
    if(picking)tip.textContent=root.dataset.split==="true"?
      (ids.length?"已选 "+ids.length+" 件 · 在对话中描述修改":"点击零件可多选 · 再点取消"):"拖动旋转　滚轮缩放　分解后可选零件"
  }

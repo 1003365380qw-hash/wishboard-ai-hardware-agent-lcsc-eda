@@ -34,13 +34,15 @@ export function buildScene(root,s,previous){
      pickables.push(node)
    }
  })
- function highlight(ids){
+ function highlight(ids,extra=[]){
    for(const node of pickables){
      const active=ids.includes(node.userData.part)
+     const dependency=extra.includes(node.userData.part)
      node.material.color.copy(node.userData.baseColor)
      if(active)node.material.color.lerp(new T.Color("#00836d"),.85)
-     node.material.emissive.set(active?"#00a889":"#000000")
-     node.material.emissiveIntensity=active?.64:0
+     else if(dependency)node.material.color.lerp(new T.Color("#d12f39"),.82)
+     node.material.emissive.set(active?"#00a889":dependency?"#e42d3b":"#000000")
+     node.material.emissiveIntensity=active?.64:dependency?.55:0
    }
    request()
  }

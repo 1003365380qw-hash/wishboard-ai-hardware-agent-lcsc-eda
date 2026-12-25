@@ -40,6 +40,12 @@ export function attachments(s,locked,toast){
        s.renderSelection()
      })))
      if(ids.length>1&&!s.selection.all)targets.append(button("清空","清空选择",()=>{s.selection=null;s.renderSelection()}))
+    if(s.scopeApproval?.token===s.selection.token){
+      const warning=document.createElement("span")
+      warning.className="scope-warning"
+      warning.textContent="标红待确认 · "+(s.scopeApproval.names||[]).join("、")
+      targets.append(warning)
+    }
    }
    s.syncSelected?.()
  }

@@ -52,12 +52,13 @@ export function swivelStand(c,y){
  const topBore=disk(0,y,bottom?top-9:top-5,1.3,bottom?20:16,32)
  if(two){
    // A keyed slip joint with a transverse through bolt. Both ends have shoulders.
-   const key=rounded(0,y,mid-1,9,7,14,2)
-   const pocket=rounded(0,y,mid-1,9+2*g,7+2*g,14+g,2+g)
+   const key=rounded(0,y,mid,9,7,14,2)
+   const pocket=rounded(0,y,mid,9+2*g,7+2*g,14+g,2+g)
    const cross=move(rotate(disk(0,0,-24,1.55,48,32),[90,0,0]),0,y,mid+7)
    const cuff=disk(0,y,mid-2,Math.max(widthStem/2,depthStem/2)+.6,2,72)
-   part("column","下段立柱"+(bottom?"与转盘":""),cut(join(lower,key,cuff),cross,...bottom?[]:screwHoles),"trim",42,"z",bottom?{pivot}:{})
-   part("mast-upper","上段立柱与定位榫",cut(upper,pocket,cross,topBore),"metal",70,"z",bottom?{pivot}:{})
+   part("column","下段立柱"+(bottom?"与转盘":""),cut(join(lower,cuff),cross,...bottom?[]:screwHoles),"trim",42,"z",bottom?{pivot}:{})
+   part("mast-upper","上段立柱",cut(upper,pocket,cross,topBore),"metal",70,"z",bottom?{pivot}:{})
+   part("locating-key","定位榫",cut(key,cross),"metal",74,"z",bottom?{pivot}:undefined)
    feature("crossBolt",0,y,mid+7,{rise:54,span:depthStem+1,pivot:bottom?pivot:undefined})
  }else part("column",bottom?"立柱与旋转盘":"支架立柱与限位轴",cut(join(lower,upper),topBore,...bottom?[]:screwHoles),"trim",bottom?42:30,"z",bottom?{pivot}:{})
  const hub=disk(0,y,top,18,10,96)

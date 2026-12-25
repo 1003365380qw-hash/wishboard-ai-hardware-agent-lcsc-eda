@@ -32,7 +32,7 @@ export function assemblyPlan(i){
    if(i.tablet){
      if(i.high){ids.push("column","cradle");expect("pivot")}
      else{ids.push("stand-l","stand-r");expect("tablet")}
-     if(i.high&&i.local?.column?.segments===2){ids.push("mast-upper");expect("crossBolt")}
+     if(i.high&&i.local?.column?.segments===2){ids.push("mast-upper","locating-key");expect("crossBolt")}
      if(i.high&&i.local?.column?.axis==="base"){ids.push("swivel-foot");expect("topBolt")}
    }
    if(i.kind==="disc")ids.push("diffuser")

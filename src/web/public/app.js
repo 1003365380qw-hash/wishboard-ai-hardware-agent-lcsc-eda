@@ -16,7 +16,7 @@ function agentSettings(){
 }
 const modal=$("modal"), input=$("text"), scene=$("scene")
 const s={demo:"dual",project:"",run:null,result:null,option:0,tab:"preview",view:"iso",engine:"codex",mode:initialMode(),
-  source:"snapshot",strategy:"cost",sparePct:0,strict:false,head:0,unlock:[],zoom:100,rotation:0,x:0,y:0,labels:true}
+  source:"snapshot",strategy:"cost",sparePct:0,strict:false,head:0,unlock:[],zoom:100,rotation:0,x:0,y:0,labels:true,scopeApproval:null}
 let working=false,toastTimer,upload=null,pendingWish=false
 const refs=attachments(s,()=>working||input.disabled,toast)
 const picker=modelMenu(s,$("engine"),renderChat)
@@ -54,6 +54,13 @@ function reportError(e) {
   $("dialogError").scrollIntoView({block:"nearest"})
  } else show("未能完成",'<p>'+h(error)+'</p>'+button("close","","返回工作台","primary"))
 }
+function showScopeApproval(info){
+ const names=[...(info.names||[])];
+ show("需要同时修改关联零件",'<p>这项修改会影响当前选定范围之外的零件。相关零件已在 3D 视图中标红。</p>'+
+   '<p><strong>'+h(names.join("、")||"未命名零件")+'</strong></p>'+
+   '<p class="muted">只有你同意后，系统才会把这些零件加入本次修改范围。拒绝后将保留原设计。</p>'+
+   '<div class="end">'+button("rejectScope","close","保留原设计")+button("approveScope","check","允许修改标红零件","primary")+'</div>')
+}
 async function task(title,fn,chat=false) {
  if(working)return
  picker.close(false)
@@ -73,8 +80,14 @@ async function task(title,fn,chat=false) {
  catch(e){
   failed=true
   if(chat&&!s.building){
-    $("chatError").textContent=e.message||"对话中断，请重试。"
-    $("chatError").hidden=false
+    if(e?.scopeExpansion){
+      const text=$("pending").textContent||input.value
+      s.scopeApproval={...e.scopeExpansion,text}
+      s.syncSelected?.();s.renderSelection?.();showScopeApproval(e.scopeExpansion)
+    }else{
+      $("chatError").textContent=e.message||"对话中断，请重试。"
+      $("chatError").hidden=false
+    }
     if($("pending").textContent&&!input.value)input.value=$("pending").textContent
   }else reportError(e)
  }
@@ -109,7 +122,7 @@ function resetProject() {
  $("workspace").classList.remove("expanded")
  Object.assign(s,{result:null,option:0,unlock:[],view:"iso",blocked:null,source:"snapshot",problem:"",
    strategy:"cost",strict:false,sparePct:0,tab:"preview",chat:[],versions:[],anchor:"",draft:false,readOnly:false,reason:"",product:false,
-   drawing:null,population:null,refining:false,moduleFlow:null,previousCandidates:null})
+   drawing:null,population:null,refining:false,moduleFlow:null,previousCandidates:null,scopeApproval:null})
  upload=null
  input.value=""
  resetView()
@@ -309,6 +322,7 @@ async function submitText(text,unlock,fresh) {
  s.explodeNext=showSplit
  const continuing=!scope&&!fresh&&!s.draft&&!data.draft&&data.run.state.revision===rev()
  Object.assign(s,data,{head:data.versions.length,refining:false,previousCandidates:null})
+ s.scopeApproval=null
  if(continuing){
    s.blocked=null
    renderChat()
@@ -619,6 +633,15 @@ const actions={
    f.select("sim")
  },
  close:()=>modal.close(),
+ approveScope:()=>{
+   const pending=s.scopeApproval
+   if(!pending||!s.selection)return
+   const ids=[...new Set([...s.selection.ids,...pending.ids])]
+   const names=ids.map(id=>pending.ids.includes(id)?pending.names[pending.ids.indexOf(id)]:s.selection.names[s.selection.ids.indexOf(id)]||id)
+   s.selection={token:pending.token,ids,names,all:false}
+   s.scopeApproval=null;s.renderSelection();modal.close();input.value=pending.text;submit()
+ },
+ rejectScope:()=>{s.scopeApproval=null;s.syncSelected?.();s.renderSelection?.();modal.close();toast("已保留原设计，未修改标红零件")},
  quota:quota.open,
  refreshQuota:()=>quota.refresh(true),
  confirm:()=>confirm(),

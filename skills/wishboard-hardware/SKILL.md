@@ -2,7 +2,7 @@
 name: wishboard-hardware
 description: 处理从产品构想到硬件交付的设计、咨询、器件选型、原理图分区、仿真、PCB 布线、外壳、改版与复验。适用于 WishBoard、嘉立创 EDA 和其他能读写结构化数据的硬件 Agent。涉及原理图时强制检查原生功能分区。
 metadata:
-  version: "1.8.0"
+  version: "1.9.0"
 ---
 
 # WishBoard 硬件工程规则
@@ -65,3 +65,7 @@ metadata:
 ## 调用方式
 
 需求提取模式只按[对话协议](references/intake.md)、[字段与模块表](references/catalog.json)和[输出格式](references/intake.schema.json)返回 JSON，禁止工具调用。由宿主确认、绘图并复验。独立工程模式按上述阶段执行，参考[命令与核验范围](references/usage.md)。
+
+## 局部 3D 选件范围
+
+分解清单中的定位榫、限位销、轴座等可拆装零件必须有独立零件 ID、独立网格和独立选择入口，不能只作为另一个零件的特征显示。局部修改发现模型步骤、几何复核或装配依赖会影响未选零件时，保留原设计，把关联零件在预览和零件清单中标红，说明影响原因并等待用户明确同意。只有同意后才扩展选区并重放原修改，拒绝则不写入任何改动。

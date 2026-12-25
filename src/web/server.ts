@@ -314,14 +314,15 @@ export function createServer() {
       if(res.destroyed) return;
       if(res.headersSent){
         if(!res.writableEnded && String(res.getHeader("Content-Type")||"").startsWith("application/x-ndjson"))
-          res.end(JSON.stringify({error:error instanceof Error && !("code" in error)?error.message:"工程生成中断，请检查客户端状态。"})+"\n");
+          res.end(JSON.stringify({error:error instanceof Error && !("code" in error)?error.message:"工程生成中断，请检查客户端状态。",
+            ...((error as any).scopeExpansion?{scopeExpansion:(error as any).scopeExpansion}:{})})+"\n");
         else if(!res.writableEnded)res.end();
         return;
       }
       if(!(error instanceof Error) || "code" in error || error instanceof SyntaxError || error instanceof TypeError)
         return sendJson(res,{error:"处理失败，请检查本机存档和工作目录"},500);
       const status=error instanceof RequestError?error.status:error instanceof RevisionConflict?409:400;
-      sendJson(res,{error:error.message},status);
+      sendJson(res,{error:error.message,...((error as any).scopeExpansion?{scopeExpansion:(error as any).scopeExpansion}:{})},status);
     }
   });
 }

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type {Run} from "../src/wish/store.ts";
-import {editParts,imageInputs} from "../src/web/part-edit.ts";
+import {editParts,imageInputs,ScopeExpansionError} from "../src/web/part-edit.ts";
 
 const load=(file:string)=>import(new URL("../src/web/public/"+file+".js",import.meta.url).href);
 const {productSpec}=await load("product");
@@ -70,4 +70,17 @@ test("实体 CAD 步骤可新增独立零件，并在导出前重新回读",asyn
  assert.ok(next.parts.some((p:{id:string})=>p.id==="cad-cap"));
  const files=await fabricate(intent({...run,partDesign:result.partDesign}),next,await assemblyId(next));
  assert.ok(files.output["3mf"].length>0);
+});
+
+test("两段立柱的定位榫是独立可选打印件，超范围修改返回关联件清单",async()=>{
+ const run={...dock,partDesign:{profile:"station",edits:{column:{segments:2}},operations:[]}} as Run;
+ const model=await generateModel(intent(run));
+ assert.ok(model.parts.some((p:{id:string,name:string})=>p.id==="locating-key"&&p.name==="定位榫"));
+ const keyToken=await assemblyId(model);
+ await assert.rejects(editParts(run,{ids:["locating-key"],token:keyToken},"同时调整上段立柱",[],{},undefined,
+   async()=>({model:"test",raw:{reply:"需要关联件",changes:[{id:"mast-upper",key:"color",value:"#00DCAA"}],operations:[]}})),error=>{
+     assert.ok(error instanceof ScopeExpansionError);
+     assert.deepEqual(error.scopeExpansion.ids,["mast-upper"]);
+     return true;
+   });
 });

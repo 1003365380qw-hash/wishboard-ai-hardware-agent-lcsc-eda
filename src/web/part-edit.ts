@@ -112,7 +112,12 @@ export async function editParts(run:Run,scope:unknown,text:string,images:string[
      if(typeof id==="string")throw new ScopeExpansionError([id],[partName(id)],targets,"参数修改需要同时修改关联零件",token);
      throw Error("修改超出所选零件或可用参数，保留原设计。");
    }
-   if(!p.allowed.includes(key)||typeof value!=="string"||seen.has(id+":"+key))throw Error("修改超出所选零件或可用参数，保留原设计。");
+   if(!p.allowed.includes(key)){
+     if(id==="column"&&["post","axis"].includes(key)&&!scopeIds.has("cradle"))
+       throw new ScopeExpansionError(["cradle"],[partName("cradle")],targets,"立柱参数会联动平板托架",token);
+     throw Error("修改超出所选零件或可用参数，保留原设计。");
+   }
+   if(typeof value!=="string"||seen.has(id+":"+key))throw Error("修改超出所选零件或可用参数，保留原设计。");
    seen.add(id+":"+key);
    if(key==="reset"){delete edits[id];continue}
    const patch=edits[id]??={};

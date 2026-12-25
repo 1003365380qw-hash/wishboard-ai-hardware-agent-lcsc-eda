@@ -31,14 +31,15 @@ export function attachments(s,locked,toast){
    targets.replaceChildren()
    targets.hidden=!s.selection
    if(s.selection){
-     targets.append("仅修改")
+     targets.append(s.selection.all?"整机建模":"仅修改")
      const {ids,names}=s.selection
-     names.forEach((name,i)=>targets.append(button(name+" ×","取消选择"+name,()=>{
+     if(s.selection.all)targets.append(button("全部 "+ids.length+" 件 ×","取消整机建模",()=>{s.selection=null;s.renderSelection()}))
+     else names.forEach((name,i)=>targets.append(button(name+" ×","取消选择"+name,()=>{
        ids.splice(i,1);names.splice(i,1)
        if(!ids.length)s.selection=null
        s.renderSelection()
      })))
-     if(ids.length>1)targets.append(button("清空","清空选择",()=>{s.selection=null;s.renderSelection()}))
+     if(ids.length>1&&!s.selection.all)targets.append(button("清空","清空选择",()=>{s.selection=null;s.renderSelection()}))
    }
    s.syncSelected?.()
  }

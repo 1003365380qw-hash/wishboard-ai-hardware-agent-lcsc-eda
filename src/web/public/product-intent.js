@@ -67,9 +67,10 @@ export function printIntent(run,spec){
  if(a.axisPending)unsupported.push("请明确左右水平旋转角度，暂不支持俯仰翻转")
  if(radial&&size.length&&size[0]!==size[1])unsupported.push("非等径截面")
  const local=run.partDesign?.profile===spec.kind?run.partDesign.edits:{}
+ const operations=run.partDesign?.profile===spec.kind?run.partDesign.operations??[]:[]
  if(a.high&&local.column?.post!=null)defaults.post=local.column.post
  if(a.high&&local.cradle?.angle!=null)defaults.angle=local.cradle.angle
- return {kind,...a,machine,usb,screen,ctl,ventilation,board,baseW,baseD,wired:spec.wired,defaults,fixed,local,
+ return {kind,...a,machine,usb,screen,ctl,ventilation,board,baseW,baseD,wired:spec.wired,defaults,fixed,local,operations,
    profile:spec.kind,unsupported,levels:spec.levels,motor:spec.motor,battery:spec.battery,probe:spec.probe,oxygen:spec.oxygen,
    engineering:spec.shell||undefined}
 }

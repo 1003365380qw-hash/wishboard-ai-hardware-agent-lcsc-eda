@@ -59,3 +59,15 @@ test("不同产品支持单件改色与恢复，拒绝畸形附件",async()=>{
  const reset=await editParts(edited,{ids:[id],token:await assemblyId(preview)},"恢复",[],{},undefined,stub({id,key:"reset",value:""}));
  assert.equal(await assemblyId(await generateModel(intent({...run,partDesign:reset.partDesign}))),await assemblyId(model));
 });
+
+test("实体 CAD 步骤可新增独立零件，并在导出前重新回读",async()=>{
+ const run=sample("桌面闹钟"),model=await generateModel(intent(run)),id=model.parts[0].id;
+ const operation={op:"new",id,shape:"box",at:[0,0,120],rotate:[0,0,0],size:[12,12,4],ref:"cad-cap",name:"新增固定盖"};
+ const result=await editParts(run,{ids:[id],token:await assemblyId(model)},"在顶部增加一个独立固定盖",[],{},undefined,
+   async()=>({model:"test",raw:{reply:"已新增固定盖",changes:[],operations:[operation]}}));
+ assert.ok(result.partDesign?.operations?.some(s=>s.ref==="cad-cap"));
+ const next=await generateModel(intent({...run,partDesign:result.partDesign}));
+ assert.ok(next.parts.some((p:{id:string})=>p.id==="cad-cap"));
+ const files=await fabricate(intent({...run,partDesign:result.partDesign}),next,await assemblyId(next));
+ assert.ok(files.output["3mf"].length>0);
+});

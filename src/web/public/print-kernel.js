@@ -5,6 +5,7 @@ import {handheld} from "./form-handheld.js"
 import {flushDock,swivelStand} from "./form-dock.js"
 import {modules,vessel,engineeringModel} from "./form-modules.js"
 import {inspectAssembly} from "./product-contract.js"
+import {applySolids} from "./solid-edit.js"
 let ready
 async function kernel(){
  if(!ready)ready=init().then(m=>{m.setup();return m.Manifold})
@@ -185,6 +186,7 @@ export async function generateModel(intent,edits={}){
  }
  try{
    if(intent.kind==="ovoid")handheld(c);else if(intent.kind==="cup")vessel(c);else body()
+   applySolids(c,items,intent.operations)
    for(const item of items){
      const patch=intent.local?.[item.id]
      if(!patch)continue
@@ -217,14 +219,19 @@ export async function generateModel(intent,edits={}){
      const intersection=keep(items[k].solid.intersect(items[l].solid))
      if(intersection.status()!=="NoError"||intersection.volume()>.001)throw Error(a.name+"与"+b.name+"有干涉，请调整尺寸")
    }
-   if(intent.rotate){
-     const cradle=items.find(v=>v.id==="cradle"),column=items.find(v=>v.id==="column")
-     const [,y]=cradle.pivot
-     const centered=move(cradle.solid,0,-y,0)
-     for(const fraction of [-.5,-.375,-.25,-.125,.125,.25,.375,.5]){
-       const pos=move(rotate(centered,[0,0,p.sweep*fraction]),0,y,0)
-       const overlap=keep(pos.intersect(column.solid))
-       if(overlap.status()!=="NoError"||overlap.volume()>.001)throw Error("支架转动时与立柱干涉，请检查转轴和限位槽")
+   if(intent.rotate)for(const moving of items.filter(v=>v.pivot)){
+     const [x,y]=moving.pivot
+     const centered=move(moving.solid,-x,-y,0)
+     const b=moving.solid.boundingBox()
+     const obstacles=items.filter((v,j)=>!v.pivot&&parts[j].max[2]>b.min[2]+1e-5&&parts[j].min[2]<b.max[2]-1e-5)
+     if(!obstacles.length)continue
+     for(let k=-9;k<=9;k++){
+       if(!k)continue
+       const pos=move(rotate(centered,[0,0,p.sweep*k/18]),x,y,0)
+       for(const other of obstacles){
+         const overlap=keep(pos.intersect(other.solid))
+         if(overlap.status()!=="NoError"||overlap.volume()>.001)throw Error(moving.name+"转动时与"+other.name+"干涉，请检查转轴和限位槽")
+       }
      }
    }
    const dimensions=[0,1,2].map(i=>Math.round(10*(Math.max(...parts.map(r=>r.max[i]))-Math.min(...parts.map(r=>r.min[i]))))/10)

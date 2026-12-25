@@ -86,7 +86,15 @@ export function printAssembly(s){
    }else if(type==="panel"||type==="panelTop")panel(g,f,intent)
    else if(type==="screw")disc(2.86,1.9,"#878b89",0,.96,.65)
    else if(type==="key"||type==="keyTop")disc(2.81,5.6,colors[3],type==="key"?90:0,-1,.63)
-   else if(type==="pivot")disc(3.9,1.6,colors[3],0,.8,.72)
+   else if(type==="pivot"||type==="topBolt")disc(f.bottom?7.6:3.9,1.6,colors[3],0,f.bottom?-.8:.8,.72)
+   else if(type==="crossBolt"){
+     disc(1.42,f.span,colors[3],90,0,.7)
+     for(const sign of [-1,1])disc(2.6,1.3,colors[3],90,sign*(f.span/2+.6),.7)
+     if(f.pivot){
+       g.userData.pivot=new T.Vector3(x,f.pivot[2],-y)
+       for(const child of g.children)child.position.sub(g.userData.pivot)
+     }
+   }
    else if(type==="motor"||type==="cell"){
      disc(r,f.height,type==="motor"?"#a1a6ad":"#467476",0,0,.58)
      disc(.92*r,1.1,"#333840",0,f.height/2)

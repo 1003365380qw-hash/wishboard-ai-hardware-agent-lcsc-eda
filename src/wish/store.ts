@@ -9,12 +9,13 @@ import { isField, type Brief, type Field, type State } from "./types.ts";
 
 export type Run = {
   state:State, brief:Brief,
-  partDesign?:{profile:string,edits:Record<string,Record<string,number|string>>},
+  partDesign?:{profile:string,edits:Record<string,Record<string,number|string>>,operations?:SolidStep[]},
   metrics?:Omit<ReturnType<typeof withCodex>,"extraction">,
   unlocked:Field[],
 };
 
 export class RevisionConflict extends Error {}
+export type SolidStep={op:string,id:string,shape:string,at:number[],rotate:number[],size:number[],ref:string,name:string};
 
 function version(n:number) {return String(n).padStart(6,"0");}
 

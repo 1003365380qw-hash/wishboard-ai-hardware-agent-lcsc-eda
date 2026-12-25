@@ -12,8 +12,10 @@ export function mountStudio(root,s,spec,download){
  let worker,model,token,view,disposed=false,output,printing=false
  const picking=!s.demo&&!s.readOnly&&!intent.engineering
  const tip=root.querySelector(".product-tip")
+ const all=info.querySelector("[data-edit-all]")
  function sync(){
    const ids=s.selection?.token===token?s.selection.ids:[]
+   if(all)all.textContent=ids.length===model.parts.length?"取消全选":"编辑整机"
    for(const b of list.querySelectorAll("[data-piece]"))b.setAttribute("aria-pressed",String(ids.includes(b.dataset.piece)))
    view?.highlight(ids)
    if(picking)tip.textContent=root.dataset.split==="true"?
@@ -45,7 +47,7 @@ export function mountStudio(root,s,spec,download){
    if(s.blocked||s.run.brief.conflicts?.length||s.run.brief.confirmations?.length)pending.push("待确认的需求")
    const p=model.parameters
    const summary=intent.kind==="ovoid"?"主体 Ø"+p.width+" × "+p.height+" mm":
-     intent.kind==="station"?(intent.flat?"充电位平放 · ":"")+(intent.high?"立柱 "+p.post+" mm · ":"")+(intent.rotate?"水平旋转 "+p.sweep+"° · ":"")+"底座 "+p.width+" × "+p.depth+" mm":
+     intent.kind==="station"?(intent.flat?"充电位平放 · ":"")+(intent.high?(intent.local.column?.segments===2?"两段立柱 ":"立柱 ")+p.post+" mm · ":"")+(intent.rotate?(intent.local.column?.axis==="base"?"底部旋转 ":"水平旋转 ")+p.sweep+"° · ":"")+"底座 "+p.width+" × "+p.depth+" mm":
      model.dimensions.join(" × ")+" mm"
    status.lastElementChild.textContent=summary
    status.firstElementChild.textContent=pending.length?"尚未落实 · "+pending.join("、")+"。请在对话中调整":
@@ -103,6 +105,16 @@ export function mountStudio(root,s,spec,download){
      ready()
      if(picking){
        s.syncSelected=sync
+       if(all){
+         all.hidden=false
+         all.onclick=()=>{
+           if(!current()||printing||document.querySelector(".topbar")?.inert)return
+           const ids=model.parts.map(p=>p.id)
+           s.selection=s.selection?.ids.length===ids.length?null:{token,ids,names:model.parts.map(p=>p.name),all:true}
+           s.renderSelection()
+           input.focus()
+         }
+       }
        if(s.selection&&s.selection.token!==token){s.selection=null;s.renderSelection()}
        if(s.explodeNext||s.selection)view.control("explode")
        s.explodeNext=false;sync()
@@ -133,6 +145,7 @@ export function mountStudio(root,s,spec,download){
  }catch(e){error(e.message)}
  return {control:k=>view?.control(k),dispose(){
    if(s.syncSelected===sync)s.syncSelected=null
+   if(all)all.onclick=null
    disposed=true;worker?.terminate();view?.dispose()
    document.removeEventListener("pointerdown",close);document.removeEventListener("keydown",close)
    root.removeEventListener("click",click)

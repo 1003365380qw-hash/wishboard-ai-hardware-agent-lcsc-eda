@@ -58,7 +58,8 @@ export function productPage(s,flow){
    <div class="well product-zoom">${act("front","","正面","正面")}${act("side","","侧面","侧面")}<em></em>${act("minus","minus","缩小")}${act("reset","","重置视角","100%")}${act("plus","plus","放大")}${act("home","fit","适应画布")}</div>
  </div>
  <section class="overview product-info"><div class="row"><h2>${h(spec.name)} <span class="badge">${spec.shell?"试装样壳":"外观概念"}</span></h2>
- ${button("spec","file","需求清单","plain-link")}</div>
+ <div><button type="button" data-edit-all hidden class="plain-link">编辑整机</button>
+ ${button("spec","file","需求清单","plain-link")}</div></div>
  <p>${spec.parts.map(h).join("<em></em>")}</p>
  <div class="summary-foot"><span>${h(note)}</span><b>${spec.shell?h(spec.dimensions.join(" × "))+" mm":spec.width&&spec.height?"板框 "+h(spec.width)+" × "+h(spec.height)+" mm":"比例示意"}</b></div></section>`
 }

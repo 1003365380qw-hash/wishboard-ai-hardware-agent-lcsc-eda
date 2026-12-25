@@ -140,10 +140,11 @@ export async function answer(input:Input,notify?:Progress){
     if(!d.run||unlock.length)throw Error("请先打开产品，并单独处理约束变更。");
     const task=digestOf([project,d.anchor,input.scope,text,images]);
     try{
-      const edit=await editParts(viewDialog(d).run!,input.scope,text,images,options,notify);
+      const history=d.chat.filter(t=>!t.version).slice(-4).map(({user,reply,targets})=>({user,reply,targets}));
+      const edit=await editParts(viewDialog(d).run!,input.scope,text,images,options,notify,undefined,history);
       const saved=savePartAnswer(d,text,edit.summary,{images,targets:edit.targets},edit.partDesign);
       if(edit.partDesign)journal.retested(task,hardwarePolicy.digest,["enclosure"]);
-      return saved;
+      return {...saved,modelChanged:!!edit.partDesign};
     }catch(error){
       noteFailure("enclosure",error,task,hardwarePolicy.digest);
       throw error;

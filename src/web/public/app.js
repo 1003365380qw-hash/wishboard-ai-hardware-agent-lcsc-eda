@@ -302,8 +302,11 @@ async function submitText(text,unlock,fresh) {
   return
  }
  $("pending").hidden=true
+ const keepSelection=scope&&!data.modelChanged?s.selection:null
+ const showSplit=!!scope&&!s.selection?.all
  refs.clear()
- s.explodeNext=!!scope
+ if(keepSelection){s.selection=keepSelection;s.renderSelection()}
+ s.explodeNext=showSplit
  const continuing=!scope&&!fresh&&!s.draft&&!data.draft&&data.run.state.revision===rev()
  Object.assign(s,data,{head:data.versions.length,refining:false,previousCandidates:null})
  if(continuing){

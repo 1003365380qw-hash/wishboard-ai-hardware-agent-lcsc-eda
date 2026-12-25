@@ -1,3 +1,4 @@
+import {plannedParts} from "./solid-edit.js"
 // The requirements side never looks at the generated meshes. This prevents
 // the exporter from declaring its own (possibly incomplete) part list correct.
 export function assemblyPlan(i){
@@ -31,6 +32,8 @@ export function assemblyPlan(i){
    if(i.tablet){
      if(i.high){ids.push("column","cradle");expect("pivot")}
      else{ids.push("stand-l","stand-r");expect("tablet")}
+     if(i.high&&i.local?.column?.segments===2){ids.push("mast-upper");expect("crossBolt")}
+     if(i.high&&i.local?.column?.axis==="base"){ids.push("swivel-foot");expect("topBolt")}
    }
    if(i.kind==="disc")ids.push("diffuser")
    if(i.profile==="light")ids.push("saddle")
@@ -45,9 +48,9 @@ export function assemblyPlan(i){
    }
    if(i.wired)pending.push("独立线控器与引线")
  }
- return {ids,features,pending}
+ return {ids:plannedParts(ids,i.operations),features,pending}
 }
-const accessories={motor:"电机",cell:"电池",board:"控制板",pcb:"电路板",cord:"线缆",lightpipe:"指示灯",
+const accessories={crossBolt:"横向锁紧螺栓与螺母",topBolt:"托架紧固件",motor:"电机",cell:"电池",board:"控制板",pcb:"电路板",cord:"线缆",lightpipe:"指示灯",
  screw:"螺钉",phone:"手机充电盘",watch:"手表充电盘",buds:"耳机充电盘",key:"按键",keyTop:"按键",
  panel:"显示组件",panelTop:"显示组件",temperature:"水温探头",oxygen:"溶氧探头",soil:"土壤探头",pivot:"轴心紧固件"}
 export function inspectAssembly(i,m){

@@ -44,10 +44,10 @@ export function buildScene(root,s,previous){
    }
    request()
  }
- const pivot=object.children.find(g=>g.userData.pivot)
+ const pivots=object.children.filter(g=>g.userData.pivot)
  const sweep=s.model.features.find(f=>f.type==="pivot")?.sweep||0
  let swinging=false,phase=0
- if(pivot)pivot.position.copy(pivot.userData.pivot)
+ for(const pivot of pivots)pivot.position.copy(pivot.userData.pivot)
  const outer=new T.Group()
  outer.add(object);scene.add(outer)
  const bounds=new T.Box3().setFromObject(object),center=bounds.getCenter(new T.Vector3()),size=bounds.getSize(new T.Vector3())
@@ -92,7 +92,7 @@ export function buildScene(root,s,previous){
      if(reduce)split=target
    }
    const t=split*split*(3-2*split)
-   if(swinging&&pivot){phase+=elapsed*1.35;pivot.rotation.y=Math.sin(phase)*sweep*pi/360}
+   if(swinging){phase+=elapsed*1.35;for(const pivot of pivots)pivot.rotation.y=Math.sin(phase)*sweep*pi/360}
    const rise=object.children.map(g=>{
      const delta=g.userData.rise*t
      g.position.y=(g.userData.pivot?.y||0)+delta
@@ -134,9 +134,9 @@ export function buildScene(root,s,previous){
    if(name==="home"||name==="reset"){yaw=initial.yaw;pitch=initial.pitch;zoom=1}
    if(name==="front"||name==="side"){pitch=.025;yaw=name==="front"?0:pi/2;zoom=1}
    if(name==="spin")auto(!spin)
-   if(pivot&&name!=="spin"){
+   if(pivots.length&&name!=="spin"){
      swinging=name==="swivel"&&!swinging
-     if(!swinging){pivot.rotation.y=0;phase=0}
+     if(!swinging){for(const pivot of pivots)pivot.rotation.y=0;phase=0}
      ctl("swivel")?.setAttribute("aria-pressed",String(swinging))
    }
    if(name==="plus"||name==="minus")zoom=clamp(zoom+(name==="plus"?.1:-.1),.45,3)

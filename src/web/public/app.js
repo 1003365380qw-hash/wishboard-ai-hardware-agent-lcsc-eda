@@ -288,8 +288,8 @@ function projectDialog(copy=false,send=false) {
   }catch(err){reportError(err)}
  }
 }
-async function submitText(text,unlock,fresh) {
- const images=s.images.slice(),scope=s.selection?{ids:s.selection.ids,token:s.selection.token}:undefined
+async function submitText(text,unlock,fresh,scopeOverride) {
+ const images=s.images.slice(),scope=scopeOverride??(s.selection?{ids:[...s.selection.ids],token:s.selection.token}:undefined)
  if(!text.trim()&&images.length)text="请分析参考图，说明你理解的设计需求和需要确认的细节。"
  if(!text.trim())return
  $("pending").hidden=false
@@ -589,17 +589,17 @@ $("resize").onpointerdown=e=>drag(e,dx=>resize(e.clientX+dx-20))
 $("resize").onkeydown=e=>{if(["ArrowLeft","ArrowRight"].includes(e.key))resize($("feed").clientWidth+(e.key==="ArrowLeft"?-18:18))}
 $("resize").ondblclick=()=>{$("workspace").style.removeProperty("--chat");localStorage.removeItem("wb.width")}
 new ResizeObserver(callouts).observe(scene)
-const submit=()=>task("正在读取本项目对话",async()=>{
+const submit=scopeOverride=>task("正在读取本项目对话",async()=>{
  const text=input.value.trim()||(s.images.length?"请分析参考图，说明你理解的设计需求和需要确认的细节。":"")
  $("pending").textContent=text
  $("pending").hidden=false
  $("feed").scrollTop=$("feed").scrollHeight
  if((s.run||!s.project)&&!(s.run&&!s.demo&&(s.selection||s.images.length))) {
   const result=await api("route",{demo:s.demo,project:s.project,revision:rev(),anchor:s.anchor,text})
-  if(result.fresh)return submitText(text,[],result.project)
+  if(result.fresh)return submitText(text,[],result.project,scopeOverride)
   if(s.demo)return projectDialog(true,true)
  }
- return submitText(text,s.unlock)
+ return submitText(text,s.unlock,undefined,scopeOverride)
 },true)
 const actions={
  reference:url=>show("参考图",'<img class="ref-full" alt="参考图" src="'+h(url)+'">',true),
@@ -636,10 +636,18 @@ const actions={
  approveScope:()=>{
    const pending=s.scopeApproval
    if(!pending||!s.selection)return
-   const ids=[...new Set([...s.selection.ids,...pending.ids])]
-   const names=ids.map(id=>pending.ids.includes(id)?pending.names[pending.ids.indexOf(id)]:s.selection.names[s.selection.ids.indexOf(id)]||id)
+   // The server returns the exact selection used for the rejected attempt.
+   // Use it as the base instead of whatever the canvas currently reports.
+   const baseIds=Array.isArray(pending.selectedIds)&&pending.selectedIds.length?pending.selectedIds:s.selection.ids
+   const ids=[...new Set([...baseIds,...pending.ids])]
+   const names=ids.map(id=>pending.ids.includes(id)?pending.names[pending.ids.indexOf(id)]:
+    (Array.isArray(pending.selectedIds)&&pending.selectedIds.includes(id)?pending.selected[pending.selectedIds.indexOf(id)]:s.selection.names[s.selection.ids.indexOf(id)]||id))
    s.selection={token:pending.token,ids,names,all:false}
-   s.scopeApproval=null;s.renderSelection();modal.close();input.value=pending.text;submit()
+   // Keep an immutable retry payload. The 3D scene can be rebuilt while the
+   // approval dialog is open, so deriving the scope again from mutable UI
+   // selection can otherwise send the old token or omit the red parts.
+   const approvedScope={ids:[...ids],token:pending.token}
+   s.scopeApproval=null;s.renderSelection();modal.close();input.value=pending.text;submit(approvedScope)
  },
  rejectScope:()=>{s.scopeApproval=null;s.syncSelected?.();s.renderSelection?.();modal.close();toast("已保留原设计，未修改标红零件")},
  quota:quota.open,

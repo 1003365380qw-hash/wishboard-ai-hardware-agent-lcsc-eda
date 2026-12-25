@@ -17,11 +17,11 @@ export function imageInputs(value:unknown){
 type Part={id:string,name:string,min:number[],max:number[],vertices:Float32Array,triangles:Uint32Array,finish?:string};
 type Model={parts:Part[],features:unknown[],parameters:Record<string,number|string>};
 export class ScopeExpansionError extends Error {
-  scopeExpansion:{ids:string[],names:string[],selected:string[],reason:string,token:string};
-  constructor(ids:string[],names:string[],selected:string[],reason:string,token:string){
+  scopeExpansion:{ids:string[],names:string[],selected:string[],selectedIds:string[],reason:string,token:string};
+  constructor(ids:string[],names:string[],selected:string[],selectedIds:string[],reason:string,token:string){
     super("修改超出所选范围，会影响标红关联零件，请确认是否同时修改。")
     this.name="ScopeExpansionError"
-    this.scopeExpansion={ids:[...new Set(ids)],names:[...new Set(names)],selected,reason,token}
+    this.scopeExpansion={ids:[...new Set(ids)],names:[...new Set(names)],selected,selectedIds:[...new Set(selectedIds)],reason,token}
   }
 }
 const load=(name:string)=>import(new URL("./public/"+name+".js",import.meta.url).href);
@@ -61,7 +61,7 @@ export async function editParts(run:Run,scope:unknown,text:string,images:string[
    else allowed.push("x","y","z");
    return {id,name:p.name,mm:p.max.map((v,j)=>+(v-p.min[j]).toFixed(3)),current:intent.local?.[id],allowed};
  });
- const targets=selected.map(p=>p.name);
+ const targets=selected.map(p=>p.name),selectedIds=selected.map(p=>p.id);
  notify?.(images.length?"正在对照参考图与所选零件":"正在分析所选零件");
  const request={request:text,product:spec.name,selected,ranges,parameters:before.parameters,history,
    assembly:before.parts.map(({id,name,min,max})=>({id,name,min,max})),features:before.features,previous:intent.operations};
@@ -97,10 +97,10 @@ export async function editParts(run:Run,scope:unknown,text:string,images:string[
    const id=(change as any)?.id;
    if(typeof id==="string"&&!scopeIds.has(id))outside.add(id);
  }
- if(outside.size)throw new ScopeExpansionError([...outside],[...outside].map(partName),targets,"模型步骤需要同时修改关联零件",token);
+ if(outside.size)throw new ScopeExpansionError([...outside],[...outside].map(partName),targets,selectedIds,"模型步骤需要同时修改关联零件",token);
  const operations:SolidStep[]=structuredClone(intent.operations);
  for(const s of steps){
-   if(!s||!scopeIds.has(s.id)||s.op==="merge"&&!scopeIds.has(s.ref))throw new ScopeExpansionError([s?.id||s?.ref].filter(Boolean),[s?.id||s?.ref].filter(Boolean).map(partName),targets,"模型步骤需要同时修改关联零件",token);
+   if(!s||!scopeIds.has(s.id)||s.op==="merge"&&!scopeIds.has(s.ref))throw new ScopeExpansionError([s?.id||s?.ref].filter(Boolean),[s?.id||s?.ref].filter(Boolean).map(partName),targets,selectedIds,"模型步骤需要同时修改关联零件",token);
    if(s.op==="new"||s.op==="split")scopeIds.add(s.ref);
    if(s.op==="delete"||s.op==="merge")delete edits[s.op==="delete"?s.id:s.ref];
    operations.push(s);
@@ -109,12 +109,12 @@ export async function editParts(run:Run,scope:unknown,text:string,images:string[
  for(const change of changes){
    const {id,key,value}=change??{},p=selected.find(v=>v.id===id);
    if(!p){
-     if(typeof id==="string")throw new ScopeExpansionError([id],[partName(id)],targets,"参数修改需要同时修改关联零件",token);
+     if(typeof id==="string")throw new ScopeExpansionError([id],[partName(id)],targets,selectedIds,"参数修改需要同时修改关联零件",token);
      throw Error("修改超出所选零件或可用参数，保留原设计。");
    }
    if(!p.allowed.includes(key)){
      if(id==="column"&&["post","axis"].includes(key)&&!scopeIds.has("cradle"))
-       throw new ScopeExpansionError(["cradle"],[partName("cradle")],targets,"立柱参数会联动平板托架",token);
+       throw new ScopeExpansionError(["cradle"],[partName("cradle")],targets,selectedIds,"立柱参数会联动平板托架",token);
      throw Error("修改超出所选零件或可用参数，保留原设计。");
    }
    if(typeof value!=="string"||seen.has(id+":"+key))throw Error("修改超出所选零件或可用参数，保留原设计。");
@@ -140,7 +140,7 @@ export async function editParts(run:Run,scope:unknown,text:string,images:string[
  for(const p of before.parts.filter(p=>!selected.some(v=>v.id===p.id))){
    const q=next.parts.find(v=>v.id===p.id);
    if(!q||p.finish!==q.finish||!Buffer.from(p.vertices.buffer).equals(Buffer.from(q.vertices.buffer))||
-      !Buffer.from(p.triangles.buffer).equals(Buffer.from(q.triangles.buffer)))throw new ScopeExpansionError([p.id],[p.name],targets,"几何复核发现未选中的关联件发生变化",token);
+      !Buffer.from(p.triangles.buffer).equals(Buffer.from(q.triangles.buffer)))throw new ScopeExpansionError([p.id],[p.name],targets,selectedIds,"几何复核发现未选中的关联件发生变化",token);
  }
  if(await assemblyId(next)===token)return {summary:"所选零件已是当前设置，未改变模型。",targets};
  const added=next.parts.filter(p=>!before.parts.some(q=>q.id===p.id)).map(p=>p.name);

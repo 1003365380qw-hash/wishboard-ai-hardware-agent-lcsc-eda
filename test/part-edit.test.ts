@@ -81,6 +81,7 @@ test("两段立柱的定位榫是独立可选打印件，超范围修改返回�
    async()=>({model:"test",raw:{reply:"需要关联件",changes:[{id:"mast-upper",key:"color",value:"#00DCAA"}],operations:[]}})),error=>{
      assert.ok(error instanceof ScopeExpansionError);
      assert.deepEqual(error.scopeExpansion.ids,["mast-upper"]);
+     assert.deepEqual(error.scopeExpansion.selectedIds,["locating-key"]);
      return true;
    });
 });

@@ -1,0 +1,42 @@
+WishBoard Personal Development, Non-Commercial, No-Competition License 1.0
+
+Copyright (c) 2026 Tom Wu
+
+1. Grant
+
+The copyright holder grants each individual recipient a limited, revocable,
+non-exclusive and non-transferable license to read, copy and modify this
+repository solely for personal development, study, testing and non-commercial
+product validation on the recipient's own equipment.
+
+2. Prohibited uses
+
+Without separate written permission from the copyright holder, the recipient
+must not use this repository, the Agent, or any derivative work for any
+commercial purpose, paid service, sale, production delivery, hosted service,
+consulting, sublicense, redistribution, or public deployment. The recipient
+must not submit, demonstrate, benchmark, rank, or otherwise use the Agent or a
+derivative work in any competition, contest, challenge, hackathon, award,
+showcase, public evaluation, or public benchmark. The recipient must not use
+the repository or its contents to train or fine-tune another model.
+
+3. Notice
+
+Any permitted copy or modified copy must retain this license, the copyright
+notice, and the original attribution. This license does not transfer ownership
+or grant trademark rights.
+
+4. No warranty
+
+THE REPOSITORY IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED. THE COPYRIGHT HOLDER IS NOT LIABLE FOR ANY CLAIM, DAMAGE, OR LOSS
+ARISING FROM USE OF THE REPOSITORY.
+
+5. Termination
+
+This license terminates automatically upon breach. Upon termination, the
+recipient must stop using and delete all copies that are not otherwise covered
+by a separate written permission.
+
+This license is source-visible and restrictive. It is not an OSI-approved open
+source license.

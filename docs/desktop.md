@@ -6,10 +6,10 @@
 
 ## 启动与退出
 
-在 Windows x64 上准备 .NET Framework 4.8、[WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/) 和 Node.js 24。启动器会优先查找 Codex 自带的 Node.js，然后检查系统 PATH。首次构建在项目根目录的 PowerShell 中运行以下命令。
+首次安装可把[部署说明](quick-install-deploy.md)交给本机 AI。Windows x64 需要 Git、.NET Framework 4.8、[WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/) 和 Node.js 24。启动器会优先查找 Codex 自带的 Node.js，然后检查系统 PATH。在项目根目录的 PowerShell 中运行以下命令，可同时安装原理图工程依赖并执行测试。
 
 ```powershell
-.\desktop\build.ps1 -Shortcut
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\quick-start.ps1 -Mode Desktop -WithSchematic -Verify
 ```
 
 构建脚本下载并校验 [Microsoft.Web.WebView2 1.0.2592.51](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.2592.51)，把依赖与许可文件放在 `.local/desktop`。桌面捷径直接指向其中的 `WishBoard.exe`。请保留项目目录，更新前关闭工作站再构建。再次双击捷径会激活已打开的窗口。窗口退出时会释放它启动的本机服务。若意外断开，可在窗口中点击「重新启动」。

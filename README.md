@@ -2,6 +2,18 @@
 
 #嘉立创EDA AI生态热身赛
 
+[快速安装与部署教程](docs/quick-install-deploy.md) · [Agent 1.9.10 更新与验收](docs/agent-1.9.10.md) · [桌面操作指南](docs/desktop.md)
+
+**让你的 AI 帮你安装**　把下面的说明和命令一起复制给能在本机执行命令的 AI 助手。只想自己动手时，直接看[三步安装](docs/quick-install-deploy.md#三步安装)。
+
+```text
+请在我的 Windows x64 电脑上部署个人本机版 WishBoard。仓库是 https://github.com/1003365380qw-hash/wishboard-ai-hardware-agent-lcsc-eda.git 。先读 README.md、LICENSE 和 docs/quick-install-deploy.md。检查 Git、Node.js 24、.NET Framework 4.8 和 WebView2 运行时。首次安装请把 main 克隆到新的可写目录。如已安装，先确认目录、远端、分支和工作区状态，只在干净的 main 上快进更新。保留 runs 和 .local，不覆盖已有修改和其他目录的快捷方式。
+在仓库根目录运行 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\quick-start.ps1 -Mode Desktop -WithSchematic -Verify
+按教程验收，报告安装路径、提交、Agent 版本、测试通过/跳过/失败数、启动方式和未验证项。桌面环境不满足时可改用本机浏览器版，说明差异。登录交给我操作。不要读取或上传我的密钥、聊天和项目，不开放公网，不下单。
+```
+
+## 功能概览
+
 [Agent 1.9.7 发布记录与嘉立创接口复验](docs/agent-1.9.7.md) · 在「概念」点元件查看端口或焊盘。在「PCB 布线」切换层、开关标注、按网络高亮。在「3D 成品」查看整机与分解图，通过左侧对话修改，确认外观后生成打印件。
 
 在「物料清单 → 智能选型」按需求检索器件、核对库引脚和补选缺项。未填数量时按 1 块试样核价，可单独查看批量价格。历史记录见 [1.5.0](docs/agent-1.5.md) 和 [1.4.0](docs/agent-1.4.md)。
@@ -42,7 +54,7 @@ Agent 会优先核查相关的历史问题。发生过铜层、脚序、网表�
 
 ## 在桌面上试用愿板
 
-Windows x64 在项目根目录运行一次 `./desktop/build.ps1 -Shortcut`，然后双击桌面上的 **WishBoard AI 工作站**。独立窗口会自动管理本机服务。已构建的电脑也可以用 [打开愿板工作台.cmd](打开愿板工作台.cmd) 启动。开发时可用 `npm start` 单独打开浏览器版。对话需要已登录的 Codex CLI，查看示例和价格快照无需调用模型。
+Windows x64 按[快速安装教程](docs/quick-install-deploy.md)构建后，双击桌面上的 **WishBoard AI 工作站**。独立窗口会自动管理本机服务。已构建的电脑也可以用 [打开愿板工作台.cmd](打开愿板工作台.cmd) 启动。开发时可用 `npm start` 单独打开浏览器版。对话需要已登录的 Codex CLI，查看示例和价格快照无需调用模型。
 
 对话会保存在项目中。可以一次回答多项问题，后续补充先保存为草稿。需求足够时，输入框上方会出现「是否生成原理图？」。点击「一键生成原理图」即可确认草稿、建立 V1 并在画布上看绘制过程。点「继续完善」可接着聊，版本号保持不变。也可直接说「开始做原理图吧」，按当前需求调出生成选项。
 

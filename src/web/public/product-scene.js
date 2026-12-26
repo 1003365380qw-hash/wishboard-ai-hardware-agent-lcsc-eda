@@ -48,7 +48,8 @@ export function buildScene(root,s,previous){
  }
  const pivots=object.children.filter(g=>g.userData.pivot)
  const sweep=s.model.features.find(f=>f.type==="pivot")?.sweep||0
- let swinging=false,phase=0
+ const hinges=object.children.map(g=>g.userData.hinge).filter(Boolean)
+ let swinging=false,tilting=false,phase=0
  for(const pivot of pivots)pivot.position.copy(pivot.userData.pivot)
  const outer=new T.Group()
  outer.add(object);scene.add(outer)
@@ -95,6 +96,11 @@ export function buildScene(root,s,previous){
    }
    const t=split*split*(3-2*split)
    if(swinging){phase+=elapsed*1.35;for(const pivot of pivots)pivot.rotation.y=Math.sin(phase)*sweep*pi/360}
+   if(tilting){
+     phase+=elapsed*1.35
+     const delta=(68.5+13.5*Math.sin(phase)-s.model.parameters.angle)*pi/180
+     for(const hinge of hinges)hinge.rotation.x=delta
+   }
    const rise=object.children.map(g=>{
      const delta=g.userData.rise*t
      g.position.y=(g.userData.pivot?.y||0)+delta
@@ -120,7 +126,7 @@ export function buildScene(root,s,previous){
    camera.lookAt(0,0,0);camera.updateProjectionMatrix()
    renderer.render(scene,camera)
    ctl("reset").textContent=Math.round(zoom*100)+"%"
-   if(spin||swinging||split!==target)request()
+   if(spin||swinging||tilting||split!==target)request()
  }
  function resize(){
    w=root.clientWidth;h=root.clientHeight
@@ -140,6 +146,18 @@ export function buildScene(root,s,previous){
      swinging=name==="swivel"&&!swinging
      if(!swinging){for(const pivot of pivots)pivot.rotation.y=0;phase=0}
      ctl("swivel")?.setAttribute("aria-pressed",String(swinging))
+   }
+   if(hinges.length&&name!=="spin"){
+     tilting=name==="pitch"&&!tilting
+     if(tilting){
+       phase=Math.asin((s.model.parameters.angle-68.5)/13.5)
+       if(target){
+         target=0;root.dataset.split="false";s.onSplit?.(false)
+         ctl("explode").setAttribute("aria-pressed","false")
+         ctl("full").setAttribute("aria-pressed","true")
+       }
+     }else for(const hinge of hinges)hinge.rotation.x=0
+     ctl("pitch")?.setAttribute("aria-pressed",String(tilting))
    }
    if(name==="plus"||name==="minus")zoom=clamp(zoom+(name==="plus"?.1:-.1),.45,3)
    if(name==="explode"||name==="full"){

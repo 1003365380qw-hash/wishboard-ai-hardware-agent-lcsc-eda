@@ -8,9 +8,11 @@ const vec=(a,n,limit)=>Array.isArray(a)&&a.length===n&&a.every(v=>Number.isFinit
 const custom=id=>/^cad-[a-z][a-z0-9-]{0,26}$/.test(id)
 export function plannedParts(ids,steps=[]){
  requireShape(Array.isArray(steps)&&steps.length<=96,"建模步骤超出范围")
- for(const s of steps){
-   requireShape(s&&modes.includes(s.op)&&ids.includes(s.id)&&vec(s.at,3,1000)&&vec(s.rotate,3,360)&&
-     Array.isArray(s.size)&&s.size.length<=100&&vec(s.size,s.size.length,1000)&&typeof s.ref==="string"&&typeof s.name==="string")
+ for(const [index,s] of steps.entries()){
+   const where="建模第 "+(index+1)+" 步"
+   requireShape(s&&modes.includes(s.op)&&ids.includes(s.id),where+"未找到操作或目标零件，请检查零件编号与创建顺序")
+   requireShape(vec(s.at,3,1000)&&vec(s.rotate,3,360),where+"需要有效的三轴坐标和旋转角")
+   requireShape(Array.isArray(s.size)&&s.size.length<=100&&vec(s.size,s.size.length,1000)&&typeof s.ref==="string"&&typeof s.name==="string",where+"的尺寸或零件信息不完整")
    if(s.op==="new"||s.op==="split"){
      requireShape(custom(s.ref)&&!ids.includes(s.ref)&&s.name.trim()&&s.name.length<=40&&ids.length<48,"新增零件需要独立编号和名称")
      ids.push(s.ref)
@@ -65,11 +67,11 @@ export function applySolids(c,items,steps=[]){
  for(const s of steps){
    const p=find(s.id),a=p.solid,d=s.size
    const remove=id=>items.splice(items.findIndex(v=>v.id===id),1)
-   const spawn=solid=>items.push({id:s.ref,name:s.name.trim(),solid,material:p.material,rise:p.rise+24,printAxis:"z",...(p.pivot?{pivot:p.pivot}:{})})
+   const spawn=solid=>items.push({id:s.ref,name:s.name.trim(),solid,material:p.material,rise:p.rise+24,printAxis:"z",...(p.pivot?{pivot:p.pivot}:{}),...(p.pitchAxis?{pitchAxis:p.pitchAxis}:{})})
    if(s.op==="delete"){remove(p.id);continue}
    if(s.op==="merge"){
      const q=find(s.ref)
-     requireShape(JSON.stringify(p.pivot)===JSON.stringify(q.pivot),"运动组不同，无法合并")
+     requireShape(JSON.stringify([p.pivot,p.pitchAxis])===JSON.stringify([q.pivot,q.pitchAxis]),"运动组不同，无法合并")
      p.solid=join(a,q.solid);remove(s.ref)
    }else if(s.op==="split"){
      // Retain the negative half under the original id. Offset both planes by half of the gap.

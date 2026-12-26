@@ -230,6 +230,22 @@ export async function generateModel(intent,edits={}){
      const intersection=keep(items[k].solid.intersect(items[l].solid))
      if(intersection.status()!=="NoError"||intersection.volume()>.001)throw Error(a.name+"与"+b.name+"有干涉，请调整尺寸")
    }
+   // Sample pitch independently from base yaw, including both travel ends.
+   // Check the final edited solids, including attached CAD parts.
+   for(const moving of items.filter(v=>v.pitchAxis)){
+     const [x,y,z]=moving.pitchAxis
+     const centered=move(moving.solid,-x,-y,-z)
+     for(let angle=55;angle<=82;angle+=3){
+       if(angle===p.angle)continue
+       const pos=move(rotate(centered,[angle-p.angle,0,0]),x,y,z)
+       const b=pos.boundingBox()
+       for(const [j,other] of items.entries()){
+         if(other.pitchAxis||b.min.some((v,k)=>v>=parts[j].max[k]||b.max[k]<=parts[j].min[k]))continue
+         const overlap=keep(pos.intersect(other.solid))
+         if(overlap.status()!=="NoError"||overlap.volume()>.001)throw Error(moving.name+"俯仰至 "+angle+"° 时与"+other.name+"干涉，请调整接头或间隙")
+       }
+     }
+   }
    if(intent.rotate)for(const moving of items.filter(v=>v.pivot)){
      const [x,y]=moving.pivot
      const centered=move(moving.solid,-x,-y,0)

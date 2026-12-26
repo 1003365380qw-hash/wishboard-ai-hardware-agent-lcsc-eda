@@ -55,7 +55,7 @@ export function mountStudio(root,s,spec,download){
    const summary=intent.kind==="ovoid"?"主体 Ø"+p.width+" × "+p.height+" mm":
      intent.kind==="station"?(intent.flat?"充电位平放 · ":"")+(intent.high?(intent.local.column?.segments===2?"两段立柱 ":"立柱 ")+p.post+" mm · ":"")+(intent.rotate?(intent.local.column?.axis==="base"?"底部旋转 ":"水平旋转 ")+p.sweep+"° · ":"")+"底座 "+p.width+" × "+p.depth+" mm":
      model.dimensions.join(" × ")+" mm"
-   status.lastElementChild.textContent=summary
+   status.lastElementChild.textContent=(intent.high?(intent.local.column?.joint==="hinge"?"中间俯仰 ":"托架倾角 ")+p.angle+"° · ":"")+summary
    status.firstElementChild.textContent=pending.length?"尚未落实 · "+pending.join("、")+"。请在对话中调整":
       "在左侧对话修改外观 · 未指定尺寸按试样估算 · 装配待实测"+(model.external.length?" · 另配 "+model.external.join("、"):"")
    badge.textContent=model.parts.length+" 个结构件"
@@ -138,6 +138,11 @@ export function mountStudio(root,s,spec,download){
    }
    if(b===action&&output){panel.hidden=!panel.hidden;return}
    if(b===action&&model&&!printing&&!action.disabled){
+     if(root.querySelector('[data-value="pitch"][aria-pressed="true"],[data-value="swivel"][aria-pressed="true"]')){
+       view.control("full")
+       status.firstElementChild.textContent="已停止演示，请核对当前装配姿态后再确认"
+       return
+     }
      if(input?.value.trim()||s.images?.length||s.loadingImages){input.focus();status.firstElementChild.textContent="有未发送的修改，请先发送或清空后再确认";return}
      if(s.selection){s.selection=null;s.renderSelection();status.firstElementChild.textContent="已取消高亮，请核对原色后再确认";return}
      printing=true;action.disabled=true;action.textContent="正在生成并回读…"

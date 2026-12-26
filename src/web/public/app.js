@@ -60,6 +60,7 @@ function showScopeApproval(info){
  const names=[...(info.names||[])];
  show("需要同时修改关联零件",'<p>这项修改会影响当前选定范围之外的零件。相关零件已在 3D 视图中标红。</p>'+
    '<p><strong>'+h(names.join("、")||"未命名零件")+'</strong></p>'+
+   (info.reason?'<p>'+h(info.reason)+'</p>':"")+
    '<p class="muted">只有你同意后，系统才会把这些零件加入本次修改范围。拒绝后将保留原设计。</p>'+
    '<div class="end">'+button("rejectScope","close","保留原设计")+button("approveScope","check","允许修改标红零件","primary")+'</div>')
 }
@@ -800,6 +801,7 @@ const actions={
    renderStage()
  }),
  help:()=>show("愿板使用指南",`
+   <h3>修改 3D 零件</h3><p>进入「3D 成品 → 分解」，点选零件再描述修改。联动件会标红，允许后才修改。高支架可说「把两段立柱中间改成可以上下调角」，用「俯仰」查看动作。要保存倾角，选中上段和托架后说「调到 70 度」。核对外观后再生成打印件。</p>
    <h3>从需求到原理图</h3><p>可一次回答多项，聊天自动保存。看到「是否生成原理图？」后，点击「一键生成原理图」确认草稿并开始绘制。点击「继续完善」可接着聊，保留当前版本。也可以直接说「开始做原理图吧」。</p>
    <h3>从一句想法开始</h3><p>用自己的话描述产品，按 Enter 发送，Shift + Enter 换行。点击输入框下方的模型名可以选择模型与思考深度。项目保存在本机，发送后将由 Codex 结合近期对话分析。</p>
    <h3>查看元件和报价</h3><p>使用滚轮缩放电路板，拖动画布平移。点击元件可查看型号、封装和规格书。在“选型设置”中切换偏好和备料比例，或通过“更新报价”查询商城、读取复核表。</p>
@@ -945,7 +947,12 @@ function fitText(){
  input.style.height=""
  if(input.value.includes("\n")||input.scrollHeight>input.clientHeight+4)input.style.height=Math.min(166,input.scrollHeight+3)+"px"
 }
-input.addEventListener("input",fitText)
+input.addEventListener("input",()=>{
+ // A previous failed request must not remain visible while the user is
+ // composing its correction in the desktop client.
+ $("chatError").hidden=true
+ fitText()
+})
 input.addEventListener("keydown",e=>{
  if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();$("wish").requestSubmit()}
 })

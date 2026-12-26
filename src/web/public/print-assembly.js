@@ -55,16 +55,30 @@ export function printAssembly(s){
  const {model,intent}=s
  const colors=finishes(model),root=new T.Group()
  const layer=(rise=0,pull=0)=>{const g=new T.Group();g.userData={rise,pull};root.add(g);return g}
+ function motion(g,p){
+   if(p.pivot){
+     const [x,y,z]=p.pivot
+     g.userData.pivot=new T.Vector3(x,z,-y)
+     for(const child of g.children)child.position.sub(g.userData.pivot)
+   }
+   if(p.pitchAxis){
+     const [x,y,z]=p.pitchAxis,hinge=new T.Group()
+     hinge.position.set(x,z,-y)
+     if(g.userData.pivot)hinge.position.sub(g.userData.pivot)
+     for(const child of [...g.children]){
+       child.position.sub(hinge.position)
+       hinge.add(child)
+     }
+     g.add(hinge)
+     g.userData.hinge=hinge
+   }
+ }
  for(const p of model.parts){
    const g=layer(p.rise,p.pull),metal=p.material==="metal"
    const node=mesh(g,surface(p),colors[materialId(p)],0,0,0,metal?.66:.035,metal?.28:s.kind==="ovoid"?.54:.39)
    node.rotation.x=-Math.PI/2
    node.userData.part=p.id
-   if(p.pivot){
-     const [x,y,z]=p.pivot
-     g.userData.pivot=new T.Vector3(x,z,-y)
-     node.position.copy(g.userData.pivot).negate()
-   }
+   motion(g,p)
    if(p.material==="glass")Object.assign(node.material,{opacity:.53,transparent:true,depthWrite:false,side:T.DoubleSide})
  }
  for(const f of model.features){
@@ -86,14 +100,22 @@ export function printAssembly(s){
    }else if(type==="panel"||type==="panelTop")panel(g,f,intent)
    else if(type==="screw")disc(2.86,1.9,"#878b89",0,.96,.65)
    else if(type==="key"||type==="keyTop")disc(2.81,5.6,colors[3],type==="key"?90:0,-1,.63)
-   else if(type==="pivot"||type==="topBolt")disc(f.bottom?7.6:3.9,1.6,colors[3],0,f.bottom?-.8:.8,.72)
+   else if(type==="pivot"||type==="topBolt"){
+     disc(f.bottom?7.6:3.9,1.6,colors[3],a,f.bottom?-.8:.8,.72)
+     motion(g,f)
+   }else if(type==="pitchBolt"){
+     disc(2,f.span,colors[3],0,0,.7).rotation.z=Math.PI/2
+     for(const sign of [-1,1]){
+       const cap=disc(3.7,2.8,colors[3],0,0,.7)
+       cap.rotation.z=Math.PI/2
+       cap.position.x+=sign*(f.span/2+1.4)
+     }
+     motion(g,f)
+   }
    else if(type==="crossBolt"){
      disc(1.42,f.span,colors[3],90,0,.7)
      for(const sign of [-1,1])disc(2.6,1.3,colors[3],90,sign*(f.span/2+.6),.7)
-     if(f.pivot){
-       g.userData.pivot=new T.Vector3(x,f.pivot[2],-y)
-       for(const child of g.children)child.position.sub(g.userData.pivot)
-     }
+     motion(g,f)
    }
    else if(type==="motor"||type==="cell"){
      disc(r,f.height,type==="motor"?"#a1a6ad":"#467476",0,0,.58)

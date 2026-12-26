@@ -44,6 +44,7 @@ export function productSpec(run,flow){
 
 export function productPage(s,flow){
  const spec=productSpec(s.run,flow)
+ const hinge=spec.kind==="station"&&s.run.partDesign?.profile===spec.kind&&s.run.partDesign.edits.column?.joint==="hinge"
  const act=(value,icon,label,content="",state="")=>button("orbit",icon,content,"bare",
    'data-value="'+value+'" aria-label="'+label+'" title="'+label+'" '+state)
  const note=spec.shell?"外壳取自本次 STL 网格 · 元件为示意":spec.kind==="ovoid"?"外观概念 · 尺寸、内部装配与防水性能待验证":"根据功能绘制 · 外形与装配待验证"+(spec.screen?" · 屏显为示例":"")
@@ -52,7 +53,7 @@ export function productPage(s,flow){
    <span class="product-loader" role="status">正在装配模型…</span>
    <div class="well print-actions"><button data-print="approve" disabled>${i("check",16)} 确认外观，生成打印件</button></div>
    <div class="print-panel" hidden></div>
-   <div class="well product-modes">${act("full","cube","整机","整机",'aria-pressed="true"')}${act("explode","layers","分解","分解",'aria-pressed="false"')}${chargingIntent(s.run.state.fields).rotate?act("swivel","rotate","演示支架行程","转动",'aria-pressed="false"'):""}</div>
+   <div class="well product-modes">${act("full","cube","整机","整机",'aria-pressed="true"')}${act("explode","layers","分解","分解",'aria-pressed="false"')}${chargingIntent(s.run.state.fields).rotate?act("swivel","rotate","演示支架行程","转动",'aria-pressed="false"'):""}${hinge?act("pitch","","演示中间俯仰 55°–82°","俯仰",'aria-pressed="false"'):""}</div>
    <div class="well product-corner">${act("spin","rotate","自动旋转","自动旋转",'aria-pressed="false"')}${square("expand",document.getElementById("workspace").classList.contains("expanded")?"shrink":"expand","展开或收起画布")}</div>
    <div class="product-tip">${i("rotate",15)} 拖动旋转　滚轮缩放</div>
    <div class="well product-zoom">${act("front","","正面","正面")}${act("side","","侧面","侧面")}<em></em>${act("minus","minus","缩小")}${act("reset","","重置视角","100%")}${act("plus","plus","放大")}${act("home","fit","适应画布")}</div>

@@ -11,7 +11,7 @@ import {bill} from "../parts/csv.ts";
 import {modelList,agentArgs,type AgentOptions} from "../wish/codex.ts";
 import {dialog,viewDialog,checkDialog,confirmDesign,context,saveAnswer,savePartAnswer,requestSheet,wantsSheet,acceptBudget} from "../wish/dialog.ts";
 import {discuss,planSearch,type Progress} from "./codex-client.ts";
-import {editParts,imageInputs} from "./part-edit.ts";
+import {editParts,imageInputs,ScopeExpansionError} from "./part-edit.ts";
 import {discoveryInput,discover,quotePicks,retryInput} from "../parts/discovery.ts";
 import {selectionKey as searchKey,selectionRecord,loadSelection,saveSelection,previousCandidates,type Selection} from "./saved-selection.ts";
 import {startsProduct,detectProduct,physicalModules,libraryMatch} from "../wish/ideas.ts";
@@ -149,7 +149,8 @@ export async function answer(input:Input,notify?:Progress){
       if(edit.partDesign)journal.retested(task,hardwarePolicy.digest,["enclosure"]);
       return {...saved,modelChanged:!!edit.partDesign};
     }catch(error){
-      noteFailure("enclosure",error,task,hardwarePolicy.digest);
+      // An approval prompt is a normal pause, not a failed CAD operation.
+      if(!(error instanceof ScopeExpansionError))noteFailure("enclosure",error,task,hardwarePolicy.digest);
       throw error;
     }
   }

@@ -36,7 +36,11 @@ export function assemblyPlan(i){
    if(i.tablet){
      if(i.high){ids.push("column","cradle");expect("pivot")}
      else{ids.push("stand-l","stand-r");expect("tablet")}
-     if(i.high&&i.local?.column?.segments===2){ids.push("mast-upper","locating-key");expect("crossBolt")}
+     if(i.high&&i.local?.column?.segments===2){
+       const hinge=i.local.column.joint==="hinge"
+       ids.push("mast-upper",hinge?"pitch-sleeve":"locating-key")
+       expect(hinge?"pitchBolt":"crossBolt")
+     }
      if(i.high&&i.local?.column?.axis==="base"){ids.push("swivel-foot");expect("topBolt")}
    }
    if(i.kind==="disc")ids.push("diffuser")
@@ -54,7 +58,7 @@ export function assemblyPlan(i){
  }
  return {ids:plannedParts(ids,i.operations),features,pending}
 }
-const accessories={crossBolt:"横向锁紧螺栓与螺母",topBolt:"托架紧固件",motor:"电机",cell:"电池",board:"控制板",pcb:"电路板",cord:"线缆",lightpipe:"指示灯",
+const accessories={pitchBolt:"M4 俯仰锁紧螺栓与螺母",crossBolt:"横向锁紧螺栓与螺母",topBolt:"托架紧固件",motor:"电机",cell:"电池",board:"控制板",pcb:"电路板",cord:"线缆",lightpipe:"指示灯",
  screw:"螺钉",phone:"手机充电盘",watch:"手表充电盘",buds:"耳机充电盘",key:"按键",keyTop:"按键",
  panel:"显示组件",panelTop:"显示组件",temperature:"水温探头",oxygen:"溶氧探头",soil:"土壤探头",pivot:"轴心紧固件"}
 export function inspectAssembly(i,m){
@@ -67,6 +71,14 @@ export function inspectAssembly(i,m){
  if(!m.dimensions.every(d=>d>0&&Number.isFinite(d))||m.parts.some(p=>!p.volume||p.volume<0||!p.vertices.length||!p.triangles.length))throw Error("模型尺寸或实体无效")
  if(i.flat&&m.features.some(f=>["phone","watch","buds"].includes(f.type)&&(!f.flush||f.a!==0)))throw Error("平放要求与充电位方向不一致")
  if(i.rotate&&!m.features.some(f=>f.type==="pivot"&&f.sweep===m.parameters.sweep))throw Error("水平转轴或行程与需求不一致")
+ if(plan.features.includes("pitchBolt")){
+   const bolt=m.features.find(f=>f.type==="pitchBolt")
+   const axis=[bolt.x,bolt.y,bolt.z]
+   if(bolt.angle!==m.parameters.angle||["mast-upper","cradle"].some(id=>{
+     const part=m.parts.find(p=>p.id===id)
+     return !axis.every((v,k)=>part.pitchAxis?.[k]===v)
+   }))throw Error("中间转轴、上段立柱与托架俯仰参数不一致")
+ }
  const external=[...new Set(m.features.map(f=>accessories[f.type]).filter(Boolean))]
  const finishes=[...new Set(m.parts.map(p=>p.finish).filter(Boolean))]
  const parts=m.parts.map(p=>{

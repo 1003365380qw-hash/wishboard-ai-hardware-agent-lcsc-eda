@@ -52,6 +52,69 @@ test("过期模型、重复选择、越界、隐式联动、未选零件和锁�
  assert.equal(dock.partDesign,undefined);
 });
 
+test("两段固定支架改成俯仰接头，授权只列现有件，旧装配不能打印新结构",async()=>{
+ const stand={...dock,partDesign:{profile:"station",edits:{column:{segments:2,axis:"base",stem:17}},operations:[]}} as Run;
+ const original=await generateModel(intent(stand)),token=await assemblyId(original);
+ const edit=(ids:string[],text:string)=>editParts(stand,{ids,token},text,[],{},undefined,async()=>assert.fail("简单调角不应请求 CAD 步骤"));
+ let approved:string[]=[];
+ const rods=["column","mast-upper"],text="我要换成可以上下调节的";
+ await assert.rejects(edit(rods,"我想要這兩根杆子中間可以上下調整角度"),error=>{
+   assert.ok(error instanceof ScopeExpansionError);
+   assert.deepEqual(error.scopeExpansion.ids,["locating-key","cradle"]);
+   return true;
+ });
+ await assert.rejects(edit([...rods,"cradle"],text),error=>{
+   assert.ok(error instanceof ScopeExpansionError);
+   const extra=error.scopeExpansion;
+   assert.deepEqual(extra.ids,["locating-key"]);
+   assert.equal(extra.token,token);
+   approved=[...extra.selectedIds,...extra.ids];
+   return true;
+ });
+ assert.equal(stand.partDesign?.edits.column.joint,undefined);
+ const result=await edit(approved,text);
+ assert.equal(result.partDesign?.edits.column.joint,"hinge");
+ const run={...stand,partDesign:result.partDesign},hinge=intent(run);
+ const model=await generateModel(hinge),id=await assemblyId(model);
+ assert.notEqual(id,token);
+ const part=(m:typeof model,name:string)=>m.parts.find((p:{id:string})=>p.id===name);
+ assert.equal(part(model,"locating-key"),undefined);
+ assert.ok(part(model,"pitch-sleeve").volume>0);
+ assert.equal(model.parameters.sweep,180);
+ assert.deepEqual(part(model,"mast-upper").pitchAxis,part(model,"cradle").pitchAxis);
+ for(const name of ["base","deck","handset","swivel-foot"])assert.deepEqual(part(model,name),part(original,name));
+ await assert.rejects(fabricate(hinge,model,token),/变化/);
+ const misaligned=structuredClone(model);
+ part(misaligned,"cradle").pitchAxis[2]++;
+ await assert.rejects(fabricate(hinge,misaligned,await assemblyId(misaligned)),/转轴/);
+ const {output}=await fabricate(hinge,model,id);
+ assert.ok(output.glb.length&&output.zip.length&&output["3mf"].length);
+ const tilt=(ids:string[])=>editParts(run,{ids,token:id},"調到 ７０ 度",[],{},undefined,async()=>assert.fail());
+ await assert.rejects(tilt(["cradle"]),error=>{
+   assert.ok(error instanceof ScopeExpansionError);
+   assert.deepEqual(error.scopeExpansion.ids,["mast-upper"]);
+   return true;
+ });
+ const moved=await tilt(["cradle","mast-upper"]);
+ const after=await generateModel(intent({...run,partDesign:moved.partDesign}));
+ assert.equal(after.parameters.angle,70);
+ for(const name of ["mast-upper","cradle"])assert.notDeepEqual(part(after,name).vertices,part(model,name).vertices);
+ for(const name of ["column","pitch-sleeve"])assert.deepEqual(part(after,name),part(model,name));
+});
+
+test("固定倾角、咨询、尺寸和水平转角不能误触发中间俯仰改造",async()=>{
+ const edit=(text:string,ask:Parameters<typeof editParts>[6]=async()=>assert.fail("明确倾角不应请求 CAD 步骤"))=>editParts(dock,{ids:["column","cradle"],token},text,[],{},undefined,ask);
+ assert.equal((await edit("把托架角度调到 70 度")).partDesign?.edits.cradle.angle,70);
+ for(const text of ["不要调到 70 度，保持原角度","托架角度可以改为 70 度吗","傾角改成 90 度","把托架角度改为 -70 度","调整托架倾角"]){
+   assert.equal((await edit(text)).partDesign,undefined);
+ }
+ let calls=0;
+ for(const text of ["立柱直径改为 18 mm","改为水平旋转 180 度","我要上下調整高度"]){
+   await edit(text,async()=>{calls++;return {model:"test",raw:{reply:"已分析",changes:[]}}});
+ }
+ assert.equal(calls,3);
+});
+
 test("不同产品支持单件改色与恢复，拒绝畸形附件",async()=>{
  assert.throws(()=>imageInputs(["data:image/jpeg;base64,/9j/"]),/损坏/);
  assert.throws(()=>imageInputs(["https://example.invalid/a.png"]),/格式/);

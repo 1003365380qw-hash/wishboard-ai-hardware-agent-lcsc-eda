@@ -10,8 +10,8 @@ export function flushDock(c,x,y,r,id,name,kind){
  feature(kind,x,y,z-3,{a:0,r,flush:true})
 }
 
-// Vertical pin, annular track with physical stops, and a single rotating cradle.
-// The slot is swept by the guide post. Angle is measured about Z, never pitch.
+// Independent yaw bearing and optional fork joint. The sleeve and fork
+// share an X axis. Only the upper eye and tablet holder pitch together.
 export function swivelStand(c,y){
  const {M,p,i,move,rotate,join,cut,keep,rounded,disk,block,part,feature,holes,fillet}=c
  const {height:z,post,slot,clearance:g}=p,top=z+post
@@ -24,6 +24,8 @@ export function swivelStand(c,y){
    screwHoles.push(disk(x,y,z-4,1.32,11))
  }
  const bottom=i.local?.column?.axis==="base",two=i.local?.column?.segments===2
+ const hinged=i.local?.column?.joint==="hinge"
+ if(hinged&&(!two||i.rotate&&!bottom))throw Error("中间俯仰需要两段立柱，水平旋转轴需在底部")
  const foot=bottom?disk(0,y,z,21,6,96):rounded(0,y,z,53,34,5,13)
  const tongue=rounded(0,y,z-3,30,18,4,5)
  const plane=bottom?z+6:top,pivot=[0,y,plane]
@@ -47,10 +49,30 @@ export function swivelStand(c,y){
    const rotor=join(disk(0,y,plane,19,6,96),disk(0,y,z+.4,6,7,72))
    mount=cut(rotor,...track,disk(0,y,z-1,1.35,12,40))
  }else mount=join(foot,tongue)
- const lower=bottom?stem(start,two?mid:top-2,widthStem,depthStem):join(mount,stem(start,two?mid:top-2,widthStem,depthStem))
- const upper=two?join(end,stem(mid,top-2,widthStem-3,depthStem-3)):end
+ const lowerStem=stem(start,hinged?mid-13:two?mid:top-2,widthStem,depthStem)
+ const lower=bottom?lowerStem:join(mount,lowerStem)
+ const upper=two?join(end,stem(hinged?mid+13:mid,top-2,widthStem-3,depthStem-3)):end
  const topBore=disk(0,y,bottom?top-9:top-5,1.3,bottom?20:16,32)
- if(two){
+ const bend=hinged?p.angle-68:0
+ const pitch=solid=>bend?move(rotate(move(solid,0,-y,-mid),[bend,0,0]),0,y,mid):solid
+ const rotating=bottom?{pivot}:{}
+ const moving=hinged?{...rotating,pitchAxis:[0,y,mid]}:{pivot}
+ if(hinged){
+   const tube=(x,length,r)=>move(rotate(disk(0,0,-length/2,r,length,64),[0,90,0]),x,y,mid)
+   const jaw=5,half=5+g+jaw,span=2*half
+   const bore=tube(0,span+4,4+g)
+   const ears=[-1,1].map(sign=>{
+     const x=sign*(half-jaw/2)
+     return join(tube(x,jaw,9),block(x,y,mid-16,jaw,18,16))
+   })
+   const fork=join(lower,rounded(0,y,mid-18,span,18,6,3),...ears)
+   const eye=join(upper,tube(0,10,9),block(0,y,mid,10,16,16))
+   const sleeve=cut(tube(0,span-.5,4),tube(0,span+2,2+g))
+   part("column","下段立柱与叉座"+(bottom?"转盘":""),cut(fork,bore,...bottom?[]:screwHoles),"trim",42,"z",rotating)
+   part("mast-upper","上段立柱与轴耳",pitch(cut(eye,bore,topBore)),"metal",87,"x",moving)
+   part("pitch-sleeve","俯仰轴套",sleeve,"metal",64,"x",rotating)
+   feature("pitchBolt",0,y,mid,{rise:64,span,angle:p.angle,...rotating})
+ }else if(two){
    // A keyed slip joint with a transverse through bolt. Both ends have shoulders.
    const key=rounded(0,y,mid,9,7,14,2)
    const pocket=rounded(0,y,mid,9+2*g,7+2*g,14+g,2+g)
@@ -69,13 +91,16 @@ export function swivelStand(c,y){
    fillet(sign*36,-a/2-3,7,32,a+15,7,3),
    fillet(sign*36,-a-6,12,32,6,16,2.9)))
  const bridge=rounded(0,1.6,3,96,8.8,10,4)
- const tray=move(rotate(join(core,bridge,...wings),[-(90-p.angle),0,0]),0,y+1,top+7)
+ const tray=move(rotate(join(core,bridge,...wings),[(hinged?68:p.angle)-90,0,0]),0,y+1,top+7)
  // Bearing connects to the back via a rib, leaving space in front for the tablet.
  const neck=rounded(0,y+11,top+6,22,11,17,4)
  const cradle=bottom?cut(join(hub,neck,tray),rounded(0,y,top-1,11+2*g,9+2*g,8+g,2+g),disk(0,y,top-1,1.8,12,40)):
    cut(join(hub,neck,tray),disk(0,y,top-1,6.5+g,12,72),...track)
- const rise=two?98:bottom?68:65
- part("cradle","平板托架",cradle,"lid",rise,"z",{pivot})
+ const rise=hinged?118:two?98:bottom?68:65
+ part("cradle","平板托架",pitch(cradle),"lid",rise,"z",moving)
  feature("pivot",0,y,bottom?z:top+10,{sweep,post,slot,angle:p.angle,bottom,rise:bottom?14:rise+18})
- if(bottom)feature("topBolt",0,y,top+10,{rise:rise+16})
+ if(bottom){
+   const a=bend*Math.PI/180,arm=top+10-mid
+   feature("topBolt",0,y-arm*Math.sin(a),mid+arm*Math.cos(a),{rise:rise+16,...(hinged?{a:bend,...moving}:{})})
+ }
 }

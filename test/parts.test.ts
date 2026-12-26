@@ -8,7 +8,17 @@ import {validateQuote} from "../src/parts/quote.ts";
 import {renderHtml} from "../src/parts/html.ts";
 import {summary} from "../src/parts/export.ts";
 import {bill} from "../src/parts/csv.ts";
+import {estimateToleranceMicros,withinEstimateTolerance} from "../src/parts/cost.ts";
 import snapshot from "../src/parts/snapshot.json" with {type:"json"};
+
+test("估价验收容差按 200 元分界执行",()=>{
+  assert.equal(estimateToleranceMicros(200_000_000),20_000_000);
+  assert.equal(estimateToleranceMicros(201_000_000),20_100_000);
+  assert.equal(withinEstimateTolerance(220_000_000,200_000_000),true);
+  assert.equal(withinEstimateTolerance(220_000_001,200_000_000),false);
+  assert.equal(withinEstimateTolerance(231_000_000,210_000_000),true);
+  assert.equal(withinEstimateTolerance(231_000_001,210_000_000),false);
+});
 
 test("实测需求的单/双测点成本可复算，预留灯具和去耦，位号唯一",()=>{
   const base=select(example("single"),snapshot).options[0];

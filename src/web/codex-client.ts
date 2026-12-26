@@ -32,7 +32,12 @@ export type Progress=(message:string)=>void;
 // account metadata and internal event payloads out of the UI and on-disk transcript.
 async function* events(timeout:number) {
   const cwd=mkdtempSync(join(tmpdir(),"wishboard-dialog-"));
-  const proc=spawn(process.env.WISHBOARD_CODEX_BIN||"codex",args,{cwd,windowsHide:true,shell:false});
+  // Test harnesses may provide a deterministic script while keeping the production
+  // default as the installed Codex CLI. The script is opt-in and never changes the
+  // normal command or transport arguments.
+  const command=process.env.WISHBOARD_CODEX_BIN||"codex";
+  const commandArgs=process.env.WISHBOARD_CODEX_SCRIPT?[process.env.WISHBOARD_CODEX_SCRIPT,...args]:args;
+  const proc=spawn(command,commandArgs,{cwd,windowsHide:true,shell:false});
   let timedOut=false;
   const timer=setTimeout(()=>{timedOut=true;proc.kill()},timeout);
   proc.stderr.resume();

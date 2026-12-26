@@ -54,6 +54,26 @@ export function yuan(micros: number, divisor = 1, places = 2): string {
   return sign + (places ? digits.slice(0, -places) + "." + digits.slice(-places) : digits);
 }
 
+// Acceptance tolerance for a displayed estimate compared with a confirmed
+// amount. Amounts stay in integer micro-yuan so the boundary is deterministic.
+// Up to and including 200 CNY allows 20 CNY absolute error. Above 200 CNY the
+// allowed error is 10 percent of the confirmed amount.
+export function estimateToleranceMicros(referenceMicros: number): number {
+  if (!Number.isSafeInteger(referenceMicros) || referenceMicros < 0)
+    throw new RangeError("参考金额必须是非负安全整数微元");
+  const reference = BigInt(referenceMicros);
+  const limit = reference <= 200_000_000n ? 20_000_000n : (reference + 9n) / 10n;
+  return safe(limit, "估价容差");
+}
+
+export function withinEstimateTolerance(estimateMicros: number, referenceMicros: number): boolean {
+  if (!Number.isSafeInteger(estimateMicros) || estimateMicros < 0)
+    throw new RangeError("估算金额必须是非负安全整数微元");
+  const difference = BigInt(estimateMicros) - BigInt(referenceMicros);
+  const delta = difference < 0n ? -difference : difference;
+  return delta <= BigInt(estimateToleranceMicros(referenceMicros));
+}
+
 function ceilDiv(n: bigint, d: bigint) {
   return (n + d - 1n) / d;
 }

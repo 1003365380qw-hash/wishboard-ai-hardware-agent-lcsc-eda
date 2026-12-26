@@ -46,7 +46,11 @@ export async function editParts(run:Run,scope:unknown,text:string,images:string[
  const {ids,token}=(scope??{}) as {ids?:unknown,token?:unknown};
  if(!Array.isArray(ids)||!ids.length||ids.length>64||new Set(ids).size!==ids.length||!ids.every(id=>typeof id==="string")||
     typeof token!=="string"||!/^[0-9a-f]{64}$/.test(token))throw Error("请重新选择要修改的零件");
- if(run.state.locks.some(k=>k==="enclosure"||k==="mounting"))throw Error("外壳或安装条件已锁定，请先解锁再修改零件。");
+ // A confirmed enclosure is still editable in the 3D workspace. The geometry
+ // validator below preserves its cavity, holes and assembly surfaces, while the
+ // scope-expansion gate asks for approval when a change touches another part.
+ // Mounting constraints remain protected until the user explicitly unlocks them.
+ if(run.state.locks.includes("mounting"))throw Error("安装条件已锁定，请先解锁再修改零件。");
  const [{productSpec},{printIntent},{generateModel},{assemblyId}]=await Promise.all(["product","product-intent","print-kernel","product-contract"].map(load));
  const spec=productSpec(run),intent=printIntent(run,spec);
  const before:Model=await generateModel(intent);

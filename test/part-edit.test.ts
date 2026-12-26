@@ -43,6 +43,10 @@ test("过期模型、重复选择、越界、隐式联动、未选零件和锁�
  await assert.rejects(edit(["column"],{id:"column",key:"stem",value:"60"}),/超出范围/);
  await assert.rejects(edit(["cradle"],tint,"0".repeat(64)),/不一致/);
  await assert.rejects(edit(["cradle"],tint,token,{...dock,state:{...dock.state,locks:["mounting"]}}),/已锁定/);
+ const enclosure={...dock,state:{...dock.state,locks:["enclosure"]}};
+ const shell=await editParts(enclosure,{ids:["base"],token},"调整外壳圆角",[],{},undefined,
+   stub({id:"base",key:"corner",value:"4"}));
+ assert.equal(shell.partDesign?.edits.base?.corner,4);
  const consult=await editParts(dock,{ids:["column"],token},"有什么建议",[],{},undefined,stub());
  assert.equal(consult.partDesign,undefined);
  assert.equal(dock.partDesign,undefined);

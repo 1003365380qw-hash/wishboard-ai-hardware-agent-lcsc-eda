@@ -96,6 +96,17 @@ test("桌面预览按真实方案切换主控、排针、测点和指示灯，�
   }
 });
 
+test("候选器件入口兼容索引、功能 key 和料号，不因保存结果地址变化而静默失效",()=>{
+  const rows=[
+    {key:"wireless",label:"手机无线发射",code:"C10001",mpn:"TX-1"},
+    {key:"clock",label:"时钟",code:"C10002",mpn:"RTC-1"}
+  ];
+  assert.equal(view.moduleFor(rows,"0")?.key,"wireless");
+  assert.equal(view.moduleFor(rows,"wireless")?.code,"C10001");
+  assert.equal(view.moduleFor(rows,"C10002")?.key,"clock");
+  assert.equal(view.moduleFor(rows,"missing"),undefined);
+});
+
 test("预览、成本、物料和方案表的金额取自同一份微元结果，待询价不补零",()=>{
   const run=example("dual");
   const state={run,result:{report:select(run,snapshot),files:{"report.html":"/file"}},option:0,source:"snapshot",strategy:"cost",zoom:100};

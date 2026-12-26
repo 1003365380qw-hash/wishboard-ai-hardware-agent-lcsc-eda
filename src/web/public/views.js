@@ -21,6 +21,19 @@ export function money(value,div=1,precision=2) {
  return (value<0?"−":"")+"¥"+qty(scaled/scale)+"."+String(scaled%scale).padStart(precision,"0")
 }
 export const opt=s=>s.result?.report.options[s.option]
+// Module rows are addressed by an array index in the concept view, while
+// saved discovery results may be addressed by their stable functional key or
+// part number. Keep the lookup in one place so the candidate dialog cannot
+// silently do nothing when a saved result is present.
+export function moduleFor(rows,value){
+ if(!Array.isArray(rows)||!rows.length)return undefined
+ const raw=String(value??"")
+ if(/^\d+$/.test(raw)){
+  const row=rows[Number(raw)]
+  if(row)return row
+ }
+ return rows.find(row=>row&&[row.key,row.code,row.mpn,row.label].some(v=>String(v??"")===raw))
+}
 export const codeName=(c,code)=>c.rows.find(r=>r.part.code===code).part.mpn
 export const version=v=>"V"+v
 export const button=(act,ico,label,cls="",attrs="")=>`<button type="button" class="${cls}" data-act="${act}" ${attrs}>${ico?i(ico,16):""}${label}</button>`

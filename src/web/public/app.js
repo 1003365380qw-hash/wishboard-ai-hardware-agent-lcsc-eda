@@ -3,7 +3,7 @@ import {sampleStudy,studyNets,spiceDeck,sampleCSV} from "./scope.js"
 import {conceptParts,pinTable,sourceDetails} from "./views.js"
 import {desktop,native,initialMode,checkConnection,recentProjects,renderAgent,modeDialog,nextStep,step,finish,buildWithProgress,events} from "./agent.js"
 import {quotaControl} from "./quota.js"
-import {h,button,square,labels,strategies,sources,demos,tabs,feed,spec,bom,cost,empty,opt,codeName,partInfo,money,list,fmt,version} from "./views.js"
+import {h,button,square,labels,strategies,sources,demos,tabs,feed,spec,bom,cost,empty,opt,codeName,partInfo,money,list,fmt,version,moduleFor} from "./views.js"
 const $=id=>document.getElementById(id)
 import {modelMenu,modelLabel,depth} from "./model-menu.js"
 import {studio,sequence,flowAt,animate,report} from "./studio.js"
@@ -722,11 +722,13 @@ const actions={
    show(id+" · "+p.value,'<h3>'+h(p.section)+'</h3><p>'+h(a.placed?"板上坐标 "+p.at.slice(0,2).map(v=>(v*.0254).toFixed(2)).join(" × ")+" mm · 旋转 "+p.at[2]+"°":"模块草稿，封装和参数待核对。图中位置仅示意分区。")+'</p>'+table)
  },
  module:value=>{
-  const m=(s.sourced?.rows||s.run.brief.plan.modules)[value]
+  const m=moduleFor(s.sourced?.rows||s.run?.brief?.plan?.modules,value)
+  if(!m)return show("候选器件",'<p class="hint">当前功能的候选记录已过期，请返回物料清单后重新查询。</p>')
   show(m.label,'<h3>'+h(m.mpn||"尚未找到适配件")+'</h3><p>'+h(m.note)+'</p><p class="muted">'+[m.code,m.brand,m.package].filter(Boolean).map(h).join(" · ")+'</p>'+sourceDetails(m)+pinTable(m)+'<div class="end">'+button("candidates","list","查看候选器件","primary",attr(value))+'</div>')
  },
  candidates:value=>{
-  const m=(s.sourced?.rows||s.run.brief.plan.modules)[value]
+  const m=moduleFor(s.sourced?.rows||s.run?.brief?.plan?.modules,value)
+  if(!m)return show("候选器件",'<p class="hint">当前功能的候选记录已过期，请返回物料清单后重新查询。</p>')
   const prior=!s.sourced&&s.previousCandidates?.find(p=>p.key===m.key)
   const term=m.keywords?.[0]||m.mpn||prior?.term||m.label
   const search=!s.demo&&!s.readOnly?button("source","spark",s.sourced?"重新选型":"智能选型","",attr("")):""

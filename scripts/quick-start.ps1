@@ -2,6 +2,7 @@
 param(
     [ValidateSet('Desktop','Browser','Check')][string]$Mode = 'Desktop',
     [switch]$Verify,
+    [switch]$WithSchematic,
     [switch]$NoShortcut
 )
 $ErrorActionPreference = 'Stop'
@@ -40,6 +41,29 @@ try {
 '@
     $probe | & $node --input-type=module
     if ($LASTEXITCODE -ne 0) { throw '本地工作站自检未通过，请查看上方错误。' }
+    $skill = Join-Path $root '.agents\skills\easyeda-eprj3'
+    $entry = Join-Path $skill 'scripts\build.js'
+    if ($WithSchematic -and -not (Test-Path -LiteralPath $skill)) {
+        . (Join-Path $PSScriptRoot 'get-package.ps1')
+        $commit = '594be6ebd1febc3001fd3aa3787eba7ffbd37b47'
+        $url = "https://codeload.github.com/easyeda/easyeda-eprj3-skill/zip/$commit"
+        $zip = Join-Path $root ".local\desktop-sdk\eprj3-$commit.zip"
+        Get-WishBoardPackage $url 'CD51531E8E4A840C342BD0E4476C1E9AD41609F1CB59CBFA1BC9731A838D8E26' $zip
+        $stage = Join-Path $root ('.local\desktop-sdk\' + [IO.Path]::GetRandomFileName())
+        Expand-Archive -LiteralPath $zip -DestinationPath $stage
+        $source = Join-Path $stage "easyeda-eprj3-skill-$commit"
+        if (-not (Test-Path -LiteralPath (Join-Path $source 'scripts\build.js') -PathType Leaf)) { throw '缺少原理图构建脚本。' }
+        [void][IO.Directory]::CreateDirectory((Split-Path -Parent $skill))
+        [IO.Directory]::Move($source, $skill)
+        [IO.Directory]::Delete($stage)
+    }
+    if (Test-Path -LiteralPath $entry -PathType Leaf) {
+        Write-Output '已检测到本地原理图工程依赖 easyeda-eprj3。'
+    } elseif ($WithSchematic) {
+        throw "工程依赖目录不完整，已保留原文件，请检查 $skill"
+    } else {
+        Write-Output '未安装原理图工程依赖。可加 -WithSchematic 安装，相关测试将按环境决定是否跳过。'
+    }
     if ($Verify) {
         if (-not (Get-Command git.exe -ErrorAction SilentlyContinue)) { throw '完整测试需要 Git。' }
         & $node --test 'test/*.test.ts'

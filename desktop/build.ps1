@@ -18,12 +18,10 @@ if (Get-Process -Name WishBoard -ErrorAction SilentlyContinue | Where-Object { $
 [void][IO.Directory]::CreateDirectory($bin)
 [void][IO.Directory]::CreateDirectory($cache)
 $package = Join-Path $cache 'webview2.nupkg'
-if (-not (Test-Path -LiteralPath $package)) {
-    Invoke-WebRequest -UseBasicParsing -Uri 'https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.2592.51/microsoft.web.webview2.1.0.2592.51.nupkg' -OutFile $package
-}
-if ((Get-FileHash -Algorithm SHA256 -LiteralPath $package).Hash -ne '805C79E05184FAB18C9FE7B8BA820C598399B97ADC1FBF5B0EA490EFAD91D5B8') {
-    throw "Unexpected Microsoft.Web.WebView2 package. Check $package"
-}
+$expected = '805C79E05184FAB18C9FE7B8BA820C598399B97ADC1FBF5B0EA490EFAD91D5B8'
+$url = 'https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.2592.51/microsoft.web.webview2.1.0.2592.51.nupkg'
+. (Join-Path $root 'scripts\get-package.ps1')
+Get-WishBoardPackage $url $expected $package
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip = [IO.Compression.ZipFile]::OpenRead($package)
 $core = 'Microsoft.Web.WebView2.Core.dll'

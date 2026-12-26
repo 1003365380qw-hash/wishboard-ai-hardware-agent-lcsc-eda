@@ -77,6 +77,15 @@ test("模型不得增加未检索的 SKU、跳过库回读、重用已排除料�
  const locked=await discover(run,raw,accept,drivers);
  assert.ok(locked.notices.some(s=>s.includes("C7507407")));
 });
+test("商城有候选但 EDA 库未连接时明确阻止选型和报价",async()=>{
+ const run=exampleRun();
+ const result=await discover(run,{needs:[display,need]},accept,{...drivers,
+   devices:async()=>{throw Error("CLI offline")}
+ });
+ assert.ok(result.notices.some(s=>s.includes("未能核对实际符号、引脚和封装")));
+ assert.equal(result.quote,null);
+ assert.ok(result.rows.every(row=>!row.device));
+});
 test("不把内置功能当作分立器件，不把 13 V 当作 3 V，允许系列后缀",()=>{
  const item=readSearch(result(part))![0];
  const match=(term:string)=>({...need,match:[term]});

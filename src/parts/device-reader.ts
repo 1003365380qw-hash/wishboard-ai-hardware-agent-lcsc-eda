@@ -15,7 +15,7 @@ export async function readDevices(codes:string[]):Promise<RawDevice[]>{
  if(codes.length>24||codes.some(k=>!/^C[1-9]\d{0,11}$/.test(k)))throw Error("器件库查询编号无效。");
  return new Promise((resolve,reject)=>{
    const worker=new Worker(new URL("./device-reader.ts",import.meta.url),{execArgv:[],workerData:{wishBoardReadLibrary:true,codes}});
-   const fail=()=>reject(Error("无法读取嘉立创器件库，请检查专业版客户端。"));
+ const fail=()=>reject(Error("无法读取嘉立创器件库：请启动嘉立创 EDA 专业版，并确认 CLI 桥接已连接后再核对引脚和封装。"));
    worker.once("error",fail);
    worker.once("message",msg=>Array.isArray(msg)?resolve(msg):fail());
    worker.once("exit",fail);

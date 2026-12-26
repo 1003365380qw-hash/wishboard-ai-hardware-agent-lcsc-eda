@@ -302,7 +302,7 @@ export async function discover(run:Run,raw:unknown,review:(request:object)=>Prom
      const devices=await drivers.devices(batch);
      for(const code of batch)library.set(code,devices.filter(d=>d?.key===code));
    }catch{
-     notices.push("请检查嘉立创 EDA 和器件库连接，已保留检索记录。");break;
+    notices.push("商城已返回候选，但未能核对实际符号、引脚和封装。请启动嘉立创 EDA 专业版并确认 CLI 桥接已连接，核对通过后才能完成选型和报价。");break;
    }
  }
  const check=jobs.map(({row,seed,candidates})=>{

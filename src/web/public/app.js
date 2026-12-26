@@ -8,6 +8,7 @@ const $=id=>document.getElementById(id)
 import {modelMenu,modelLabel,depth} from "./model-menu.js"
 import {studio,sequence,flowAt,animate,report} from "./studio.js"
 import {mountProduct} from "./product.js"
+import {openPrintQuote} from "./jlc-print.js"
 import {population} from "./populated.js"
 import {attachments} from "./attachments.js"
 function agentSettings(){
@@ -21,6 +22,7 @@ let working=false,toastTimer,upload=null,pendingWish=false
 const refs=attachments(s,()=>working||input.disabled,toast)
 const picker=modelMenu(s,$("engine"),renderChat)
 const rev=()=>s.run?.state.revision||0
+s.printQuote=opts=>openPrintQuote({...opts,api,modal,show,context:{project:s.project,anchor:s.anchor,revision:rev(),shell:opts.shell}})
 const name=()=>s.demo?demos[s.demo]:s.project||"新设计"
 const last=()=>!s.readOnly
 const quota=quotaControl($("quota"),api,show)
@@ -732,8 +734,8 @@ const actions={
   const prior=!s.sourced&&s.previousCandidates?.find(p=>p.key===m.key)
   const term=m.keywords?.[0]||m.mpn||prior?.term||m.label
   const search=!s.demo&&!s.readOnly?button("source","spark",s.sourced?"重新选型":"智能选型","",attr("")):""
-  show(m.label+" · 候选器件",'<form id="lookup"><input maxlength="48" required aria-label="检索词" value="'+h(term)+'"><button class="primary">查询商城</button></form>'+
-    '<p class="muted">仅发送上方检索词。相关商品需核对接口与封装，不会自动替换清单。</p><div id="hits" aria-live="polite"></div>'+
+  show(m.label+" · 候选器件",'<form id="lookup"><input maxlength="48" required aria-label="检索词" value="'+h(term)+'"><button class="primary">查询商城</button><button value="smt">查询 SMT</button></form>'+
+    '<p class="muted">商城与嘉立创 SMT 分开查询。只发送检索词和对应料号，不自动替换清单。</p><div id="hits" aria-live="polite"></div>'+
     '<div class="end">'+button("module","","返回依据","",attr(value))+search+'</div>')
   const hits=$("hits"),form=$("lookup")
   function display(rows,empty){
@@ -744,11 +746,21 @@ const actions={
   if(prior?.rows.length)hits.insertAdjacentHTML("afterbegin",'<small>含本项目上次检索结果 · 仅供参考，需重新核验</small>')
   form.onsubmit=async e=>{
     e.preventDefault()
-    const b=form.querySelector("button")
-    b.disabled=true;hits.textContent="正在查询立创商城…"
-    try{display((await api("candidates",{term:form.querySelector("input").value})).rows,"未找到匹配商品，请换用型号或更短的关键词。")}
+    const smt=e.submitter?.value==="smt",buttons=form.querySelectorAll("button")
+    buttons.forEach(b=>b.disabled=true)
+    hits.textContent=smt?"正在查询嘉立创 SMT 库存和阶梯价…":"正在查询立创商城…"
+    try{
+      const {rows}=await api("candidates",{term:form.querySelector("input").value,channel:smt?"smt":"lcsc"})
+      if(smt&&rows.length){
+        hits.innerHTML='<strong>嘉立创 SMT · 贴片参考价</strong>'+rows.map(p=>
+          '<article><b>'+h(p.mpn)+'</b>　'+h(p.code)+'<small>'+[p.brand,p.package,p.title].filter(Boolean).map(h).join(" · ")+'</small>'+
+          '<small>库存 '+(p.stock==null?"待核":h(p.stock)+" 件")+'</small>'+
+          '<small>'+(p.tiers.map(t=>h(t.min)+(t.max?"–"+h(t.max):"+")+" 件 ¥"+h(t.price)).join("　")||"暂无有效价格")+'</small>'+
+          (p.parameters?'<details><summary>技术参数</summary>'+h(p.parameters)+'</details>':"")+'</article>').join("")
+      }else display(rows,smt?"SMT 库未返回匹配的元件详情，可尝试立创 C 编号或查询商城。":"未找到匹配商品，请换用型号或更短的关键词。")
+    }
     catch(error){hits.textContent=error.message}
-    finally{b.disabled=false}
+    finally{buttons.forEach(b=>b.disabled=false)}
   }
  },
  gaps:()=>{s.gapsOnly=!s.gapsOnly;renderStage()},
@@ -781,8 +793,10 @@ const actions={
      '<a download="WishBoard-RTC.zip" class="primary" href="'+h(url)+'">下载子板工程</a></div>',true)
  }),
  tier:value=>{s.compareCount=Number(value);renderStage()},
- inquire:()=>task("正在核对候选料号与数量档…",async()=>{
-   s.moduleQuote=await api("modules",{project:s.project,revision:rev(),anchor:s.anchor,searchId:s.sourced?.id})
+ inquire:channel=>task("正在核对候选料号与数量档…",async()=>{
+   s.moduleQuote=null
+   renderStage()
+   s.moduleQuote=await api("modules",{project:s.project,revision:rev(),anchor:s.anchor,searchId:s.sourced?.id,channel})
    renderStage()
  }),
  help:()=>show("愿板使用指南",`

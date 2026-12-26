@@ -80,3 +80,12 @@ export async function fabricate(intent,model,approval){
  verifyFiles(m,output,machine)
  return {output,plan}
 }
+
+// Extract exactly the verified download entries. Never accept a client archive.
+export async function confirmedParts(intent,model,approval,ids){
+ if(!Array.isArray(ids)||!ids.length||new Set(ids).size!==ids.length||
+    ids.some(id=>!model.parts.some(p=>p.id===id)))throw Error("请重新选择当前装配的打印件")
+ const {output}=await fabricate(intent,model,approval)
+ const entries=files(output.zip)
+ return model.parts.filter(p=>ids.includes(p.id)).map(p=>({id:p.id,name:p.name,stl:entries.get(p.id+".stl")}))
+}

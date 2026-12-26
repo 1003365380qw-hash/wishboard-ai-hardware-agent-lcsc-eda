@@ -193,6 +193,7 @@ export function preview(s,flow) {
 }
 export function conceptParts(s) {
  const p=s.run.brief.plan,quoted=s.moduleQuote,comparing=s.tab==="cost"
+ const smt=quoted?.channel==="smt"
  const plan=s.sourced,rows=plan?.rows??p.modules,verified=rows.filter(m=>m.device)
  const external=rows.filter(m=>m.source==="external").length
  const missing=rows.length-verified.length-external
@@ -219,18 +220,21 @@ export function conceptParts(s) {
     '</td><td>'+(m.reason?button("module","",h(m.reason),"source-gap",'data-value="'+j+'"'):h(m.mpn||"待选型"))+'<small>'+h(m.code)+'</small></td><td>'+(off?'非焊接件<small>包装 · '+h(m.package)+'</small>':h(m.package||"—"))+
     (d?'<small>'+button("module","",d.pinout.length+' 脚 · '+d.padCount+' 焊盘 ↗',"plain-link",'data-value="'+j+'"')+'</small>':"")+
     '</td><td>'+(off?"单独采购":q?qty(q.buy)+(q.spare?'<small>需 '+qty(q.need)+' 件</small>':""):m.code?qty((priced?.batch??batch)*(m.quantity??1))+' 件待核':"—")+
-    '</td><td>'+(q?.unit?'¥'+h(q.unit):q?"缺价":"—")+(q?.tierMin?'<small>'+qty(q.tierMin)+' 件起</small>':"")+'</td></tr>'
+    '</td><td>'+(q?.unit?'¥'+h(q.unit):q?"缺价":"—")+(q?.tierMin?'<small>'+qty(q.tierMin)+' 件起</small>':"")+
+    (smt&&q?'<small>库存 '+qty(quoted.stocks[m.code])+(q.stock==="short"?" · 不足":"")+'</small>':"")+'</td></tr>'
  }
  return '<section class="scrollpage procurement"><div class="row"><h2>'+(comparing?"批量采购比价":"器件与封装")+' '+tag(h(p.title))+'</h2><div class="row">'+
    (comparing?button("tab","list","物料清单","",'data-value="bom"'):button("bulk","bars","批量比价","",count?"":"disabled"))+
-   button("inquire","refresh",quoted?"刷新报价":"商城询价",comparing?"primary":"",count?"":"disabled")+'</div></div>'+
+   button("inquire","refresh",smt?"刷新 SMT":"SMT 查价","",'data-value="smt" '+(count?"":"disabled"))+
+   button("inquire","refresh",quoted&&!smt?"刷新报价":"商城询价",comparing?"primary":"",count?"":"disabled")+'</div></div>'+
    discovery+list(plan?.notices)+
    (!comparing&&plan&&missing?'<div class="row"><strong>'+missing+' 项待核对</strong>'+button("gaps","list",s.gapsOnly?"查看全部":"只看缺项","plain-link",'aria-pressed="'+!!s.gapsOnly+'"')+'</div>':"")+
    '<p class="muted">'+sample+' · '+(plan?'候选清单按建议用量试算，未写入工程。':'嘉立创库已匹配 '+verified.length+' / '+rows.length+' 个模块，暂按 1 件 / 板。')+
    '同料号合并计算。'+(missing?'未匹配的 '+missing+' 项未计价。':'')+(external?'外购件单独核价。':'')+(plan&&!quoted?'报价需重新查询。':'')+'点击功能查看依据。</p>'+
    (s.drawing?.rtc&&!comparing?'<div class="row rtc-entry"><span><strong>独立计时子板</strong><small>3.3 V · I²C · 25.4 × 25.4 mm · 不含主控、显示和充电</small></span>'+
    button("rtc","board",s.rtcBoard?"查看子板":"生成子板并复验","")+'</div>':"")+
-   estimate+detail+'<table class="bill"><thead><tr><th>功能</th><th>型号 / 立创编号</th><th>封装与引脚</th><th>采购量</th><th>商城单价</th></tr></thead><tbody>'+
+   (smt?'<p class="muted">嘉立创 SMT 贴片参考价 · 按净用量试算，未含贴装、损耗及运费。库存随时间变化。</p>':"")+
+   estimate+detail+'<table class="bill"><thead><tr><th>功能</th><th>型号 / 立创编号</th><th>封装与引脚</th><th>采购量</th><th>'+(smt?"SMT 单价":"商城单价")+'</th></tr></thead><tbody>'+
    rows.map(detailRow).join("")+'</tbody></table>'+
    (priced?'<p>'+h(new Date(quoted.queriedAt).toLocaleString("zh-CN"))+' · '+(priced.priced?'已核价 '+priced.priced+' 项，小计 '+money(priced.subtotal,1,4):'本数量没有可用报价')+
    '。缺价不计入小计，不套用其他数量的价格。</p>'+list(quoted.warnings):"")+

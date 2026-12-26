@@ -16,6 +16,9 @@ import {fork, parts, readApi, RequestError, wish,route,inquire,source,approve,an
 import {readQuota} from "./codex-client.ts";
 import {searchLcsc} from "../parts/lcsc-client.ts";
 import {readSearch} from "../parts/discovery.ts";
+import {smtSearch} from "../parts/smt.ts";
+import {materials} from "../parts/jlc-print.ts";
+import {printQuote} from "./api.ts";
 import {directory} from "../wish/store.ts";
 import {loadSheet,saveSheet,sheetKey} from "./saved-sheet.ts";
 import {historySnapshot} from "../agent/history.ts";
@@ -198,9 +201,12 @@ export function createServer() {
       if(req.method!=="POST") throw new RequestError(405,"请求方法不支持");
       const data=await body(req);
       if(path==="/api/route") return sendJson(res,route(data));
+      if(path==="/api/jlc-materials")return sendJson(res,{materials:(await materials()).map(({id,name,type,colors})=>({id,name,type,colors}))});
+      if(path==="/api/jlc-print")return sendJson(res,await printQuote(data,()=>res.destroyed));
       if(path==="/api/candidates"){
         const term=typeof data.term==="string"?data.term.trim():"";
         if(!term||term.length>48)throw new RequestError(400,"请输入 1 至 48 字的器件检索词");
+        if(data.channel==="smt")return sendJson(res,{rows:await smtSearch(term),channel:"smt"});
         const rows=readSearch((await searchLcsc([term]))[0]);
         if(!rows)throw new RequestError(502,"未收到有效的商城结果，请检查立创授权后重试。");
         return sendJson(res,{rows});

@@ -83,6 +83,7 @@ export function mountStudio(root,s,spec,download){
    for(const [fmt,label] of [["3mf","3MF"],["zip","分件 STL"],["glb","GLB"]])formats.append(btn(label,"format",fmt))
    outside.textContent=(model.external.length?"另配（不打印） · "+model.external.join("、")+"。":"")+"打印文件仅含结构件。请先切片核对配合与支撑。"
    panel.append(title,formats,outside)
+   if(!s.demo&&!s.readOnly&&s.printQuote)panel.append(btn("嘉立创 3D 打印询价","quote","print"))
    if(output.plates)panel.append(btn("分盘 3MF · "+plan.plates.length+" 盘 · "+plan.bed.join(" × ")+" mm","format","plates"))
    else panel.append("以下零件超出假设平台，未分盘 · "+plan.oversize.map(p=>p.name).join("、"))
    action.innerHTML=icon("export",16)+" 下载打印文件"
@@ -130,6 +131,11 @@ export function mountStudio(root,s,spec,download){
  function click(e){
    const b=e.target.closest("button")
    if(!b||!current()||document.querySelector(".topbar")?.inert)return
+   if(b.dataset.quote==="print"&&output){
+     panel.hidden=true
+     s.printQuote({model,token,current,shell:!!intent.engineering})
+     return
+   }
    if(b===action&&output){panel.hidden=!panel.hidden;return}
    if(b===action&&model&&!printing&&!action.disabled){
      if(input?.value.trim()||s.images?.length||s.loadingImages){input.focus();status.firstElementChild.textContent="有未发送的修改，请先发送或清空后再确认";return}

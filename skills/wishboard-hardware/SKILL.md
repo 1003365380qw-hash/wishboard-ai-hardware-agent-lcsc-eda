@@ -2,7 +2,7 @@
 name: wishboard-hardware
 description: 处理从产品构想到硬件交付的设计、咨询、器件选型、原理图分区、仿真、PCB 布线、外壳、改版与复验。适用于 WishBoard、嘉立创 EDA 和其他能读写结构化数据的硬件 Agent。涉及原理图时强制检查原生功能分区。
 metadata:
-  version: "1.9.6"
+  version: "1.9.7"
 ---
 
 # WishBoard 硬件工程规则

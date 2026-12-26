@@ -16,6 +16,9 @@ import {discoveryInput,discover,quotePicks,retryInput} from "../parts/discovery.
 import {selectionKey as searchKey,selectionRecord,loadSelection,saveSelection,previousCandidates,type Selection} from "./saved-selection.ts";
 import {startsProduct,detectProduct,physicalModules,libraryMatch} from "../wish/ideas.ts";
 import {queryLcsc} from "../parts/lcsc-client.ts";
+import {smtQuote} from "../parts/smt.ts";
+import {printService} from "../parts/jlc-print.ts";
+import {loadSheet} from "./saved-sheet.ts";
 import {lcscQuote} from "../parts/lcsc.ts";
 import {batchQuotes} from "../parts/batches.ts";
 import type {Catalog} from "../parts/catalog.ts";
@@ -263,11 +266,13 @@ export async function inquire(input:Input) {
   if(input.searchId!==undefined){
     const saved=selection(searchKey(run,input.anchor));
     if(!saved||saved.id!==input.searchId)throw new RequestError(409,"选型记录已变化，请重新选型。");
+    if(input.channel==="smt")return smtQuote(saved.rows,batch);
     const result=await quotePicks(saved.rows,batch);
     if(!result)throw Error("尚无通过库核对的器件。");
     return result;
   }
   const picks=physicalModules(run.state.fields,plan.modules,plan.needsPurpose);
+  if(input.channel==="smt")return smtQuote(picks.map(m=>({...m,device:libraryMatch(m)})),batch);
   const quantities:Record<string,number>={};
   for(const m of picks)if(m.code&&libraryMatch(m))quantities[m.code]=(quantities[m.code]??0)+1;
   const codes=Object.keys(quantities);
@@ -277,4 +282,29 @@ export async function inquire(input:Input) {
   if(!codes.length||codes.some(code=>!Object.hasOwn(catalog,code)))throw Error("请先核对候选料号");
   const {quote,warnings,queriedAt}=lcscQuote(codes,await queryLcsc(codes),catalog);
   return {...batchQuotes(quote,quantities,batch),warnings,queriedAt};
+}
+
+const estimate=printService();
+export async function printQuote(input:Input,aborted=()=>false){
+  const {token,ids,anchor,material,color,count}=input;
+  if(input.confirmUpload!==true||typeof token!=="string"||!/^[a-f0-9]{64}$/.test(token)||typeof anchor!=="string")
+    throw Error("请先确认当前外观并同意上传所选 STL");
+  const project=required(input.project,"项目名");
+  const check=()=>{
+    if(aborted())throw Error("已中止打印询价");
+    return checkDialog(project,anchor);
+  };
+  const d=check(),{run,drawing}=viewDialog(d);
+  if(!run||run.state.revision!==input.revision)throw Error("请重新确认当前方案");
+  if(run.brief.conflicts?.length||run.brief.confirmations?.length)throw Error("请先处理待确认的需求");
+  const load=(name:string)=>import(new URL("./public/"+name+".js",import.meta.url).href);
+  const [{productSpec},{printIntent},{generateModel},{confirmedParts}]=await Promise.all(
+    ["product","product-intent","print-kernel","print-check"].map(load));
+  const shell=input.shell===true&&!d.draft&&drawing?.kind==="modules"?
+    loadSheet(run,drawing.suggested)?.frames.find((f:{kind:string})=>f.kind==="shell"):null;
+  const intent=printIntent(run,productSpec(run,{shell}));
+  const model=await generateModel(intent);
+  const parts=await confirmedParts(intent,model,token,ids);
+  check();
+  return estimate(parts,{material,color,count},check);
 }

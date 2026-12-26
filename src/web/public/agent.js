@@ -45,7 +45,7 @@ export function drawingPrompt(s){
  if(!s.draft&&offer.kind==="board"&&!opt(s))return ""
  const flow=flowAt(s)
  if(flow?.live)return ""
- if(s.product&&s.draft&&s.run.brief.changes?.some(c=>["enclosure","mounting"].includes(c.key)))
+ if(s.product&&s.draft&&(s.run.partDesign||s.run.brief.changes?.some(c=>["enclosure","mounting"].includes(c.key))))
    return i("cube",16)+'<span>在对话里修改外观，满意后在 3D 视图确认</span>'
  if(flow?.result){
    if(flow.result.info.engineering)return ""

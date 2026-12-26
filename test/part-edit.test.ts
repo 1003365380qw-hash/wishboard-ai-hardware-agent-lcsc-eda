@@ -85,3 +85,50 @@ test("两段立柱的定位榫是独立可选打印件，超范围修改返回�
      return true;
    });
 });
+
+test("申请扩大范围只列现有件，批准后原选件和关联件一起加工",async()=>{
+ const run=sample("桌面计分器"),before=await generateModel(intent(run)),token=await assemblyId(before);
+ const scope={ids:["base"],token};
+ const request=(raw:object,selection=scope)=>editParts(run,selection,"底壳和上盖一起改圆角",[],{},undefined,
+   async()=>({model:"test",raw:{reply:"需要上盖",changes:[],operations:[],...raw}}));
+ let approved:string[]=[];
+ await assert.rejects(request({related:["deck","deck"]}),e=>{
+   assert.ok(e instanceof ScopeExpansionError);
+   assert.deepEqual(e.scopeExpansion.ids,["deck"]);
+   assert.deepEqual(e.scopeExpansion.names,["可拆上盖"]);
+   approved=[...e.scopeExpansion.selectedIds,...e.scopeExpansion.ids];
+   return true;
+ });
+ assert.equal(run.partDesign,undefined);
+ const changes=approved.map(id=>({id,key:"corner",value:"4"}));
+ const result=await request({changes},{ids:approved,token});
+ const after=await generateModel(intent({...run,partDesign:result.partDesign}));
+ assert.notEqual(await assemblyId(after),token);
+ assert.deepEqual(after.features,before.features);
+ assert.ok(after.parts[0].volume<after.parameters.width*after.parameters.depth*(after.parameters.height-6)*.5);
+ assert.notDeepEqual(after.parts[1].vertices,before.parts[1].vertices);
+ await assert.rejects(request({related:["cad-not-yet"]}),/不存在/);
+ await assert.rejects(request({operations:[{op:"replace",id:"base",ref:"",name:"",at:[0,0,11],rotate:[0,0,0],shape:"fillet",size:[86,56,22,4]}]}),/内腔/);
+});
+
+test("新增、切分和后续开孔不要求选择未来零件，越权、逆序和复用编号均拒绝",async()=>{
+ const run=sample("壁挂灯牌"),initial=await generateModel(intent(run)),token=await assemblyId(initial);
+ const make={op:"new",id:"base",shape:"box",at:[0,0,120],rotate:[0,0,0],size:[30,12,4],ref:"cad-rail",name:"滑轨"};
+ const split={...make,op:"split",id:make.ref,shape:"none",size:[0,0,.4],ref:"cad-right",name:"右导轨"};
+ const drill={...make,op:"cut",shape:"cylinder",at:[7,0,120],size:[2,2,8],id:split.ref,ref:"",name:""};
+ const edit=(operations:object[],changes:object[]=[])=>editParts(run,{ids:["base"],token},"新增带孔滑轨",[],{},undefined,
+   async()=>({model:"test",raw:{reply:"滑轨分件开孔",changes,operations}}));
+ const result=await edit([make,split,drill],[{...tint,id:split.ref}]);
+ const spec=intent({...run,partDesign:result.partDesign}),model=await generateModel(spec);
+ const right=model.parts.find((p:{id:string})=>p.id===split.ref);
+ assert.equal(right.finish,"#00dcaa");
+ assert.ok(right.volume<14.8*12*4-48);
+ await fabricate(spec,model,await assemblyId(model));
+ await assert.rejects(edit([make,drill,split]),/建模/);
+ await assert.rejects(edit([{...make,ref:"deck"}]),/独立编号/);
+ await assert.rejects(edit([{...make,id:"deck"},split,drill]),e=>{
+   assert.ok(e instanceof ScopeExpansionError);
+   assert.deepEqual(e.scopeExpansion.ids,["deck"]);
+   return true;
+ });
+});

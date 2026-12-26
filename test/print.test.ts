@@ -12,6 +12,20 @@ function shape(fields:Record<string,string>,locked=false) {
   return printIntent(run,productSpec(run));
 }
 const f={product:"桌上多用途充電座",function:"手機、手錶與耳機無線充電，平板有線輸出",outputs:"顯示時間與日期",enclosure:"平板支架角度 68 度"};
+test("外壳依据明确按键总数开孔，不能把分组数或按压次数当成总数",async()=>{
+ for(const [controls,n] of [
+   ["兩隊各設 1 個實體加分鍵及 1 個實體減分鍵，共 4 鍵，支援長按歸零",4],
+   ["兩個實體按鍵",2],["1 个按钮",1],["使用按键，连按 5 次",3],
+ ] as const){
+   const intent=shape({product:"桌面计分器",controls});
+   const a=await generateModel(intent);
+   const holes=a.features.filter((p:{type:string})=>p.type==="keyTop");
+   assert.equal(holes.length,n);
+   assert.equal(new Set(holes.map((p:{x:number})=>p.x)).size,n);
+   assert.equal(a.plan.features.filter((v:string)=>v==="controls").length,n);
+ }
+ await assert.rejects(generateModel(shape({product:"桌面计分器",controls:"30 个按键"})),/按键开孔空间不足/);
+});
 test("装配跟随需求，实体验证后才导出三种交换格式",async()=>{
  const intent=shape(f);
  const a=await generateModel(intent);

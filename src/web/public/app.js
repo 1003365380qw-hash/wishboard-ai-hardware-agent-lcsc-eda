@@ -83,7 +83,7 @@ async function task(title,fn,chat=false) {
     if(e?.scopeExpansion){
       const text=$("pending").textContent||input.value
       s.scopeApproval={...e.scopeExpansion,text}
-      s.syncSelected?.();s.renderSelection?.();showScopeApproval(e.scopeExpansion)
+      s.renderSelection();showScopeApproval(e.scopeExpansion)
     }else{
       $("chatError").textContent=e.message||"对话中断，请重试。"
       $("chatError").hidden=false
@@ -635,7 +635,7 @@ const actions={
  close:()=>modal.close(),
  approveScope:()=>{
    const pending=s.scopeApproval
-   if(!pending||!s.selection)return
+   if(!pending||!s.selection||pending.token!==s.selection.token)return reportError(Error("预览已变化，请重新选择零件。"))
    // The server returns the exact selection used for the rejected attempt.
    // Use it as the base instead of whatever the canvas currently reports.
    const baseIds=Array.isArray(pending.selectedIds)&&pending.selectedIds.length?pending.selectedIds:s.selection.ids
@@ -649,7 +649,7 @@ const actions={
    const approvedScope={ids:[...ids],token:pending.token}
    s.scopeApproval=null;s.renderSelection();modal.close();input.value=pending.text;submit(approvedScope)
  },
- rejectScope:()=>{s.scopeApproval=null;s.syncSelected?.();s.renderSelection?.();modal.close();toast("已保留原设计，未修改标红零件")},
+ rejectScope:()=>{modal.close();toast("已保留原设计，未修改标红零件")},
  quota:quota.open,
  refreshQuota:()=>quota.refresh(true),
  confirm:()=>confirm(),
@@ -918,6 +918,9 @@ document.addEventListener("keydown",e=>{
   if(action){e.preventDefault();actions[action]();return}
  }
  if(e.key==="Escape"&&!modal.open&&$("workspace").classList.contains("expanded"))actions.expand()
+})
+modal.addEventListener("close",()=>{
+ if(!modal.open&&s.scopeApproval){s.scopeApproval=null;s.renderSelection()}
 })
 modal.addEventListener("click",e=>{
  if(e.target!==modal)return

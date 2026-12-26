@@ -25,7 +25,11 @@ export function assemblyPlan(i){
    if(i.usb)expect("input")
    if(i.outlet)expect("output")
    if(i.screen)expect(i.kind==="disc"?"panelTop":"panel")
-   if(i.ctl&&i.profile!=="pad")expect("controls",3)
+   if(i.ctl&&i.profile!=="pad"){
+     const count=i.controlCount??3
+     if(!Number.isSafeInteger(count)||count<1||count>24)throw Error("按键数量超出单排布局范围")
+     expect("controls",count)
+   }
    if(i.phone){ids.push("handset");expect("phone")}
    if(i.watch){ids.push("wrist");expect("watch")}
    if(i.buds){ids.push("earbuds");expect("buds")}

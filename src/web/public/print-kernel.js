@@ -60,22 +60,29 @@ export async function generateModel(intent,edits={}){
  }
  const c={i:intent,p,M,keep,move,rotate,block,disk,join,cut,part,feature,rounded,fillet,holes}
  const rr=Math.min(14,w*.14,d*.17)
- const outer=(z,height,inset=0)=>intent.kind==="disc"?disk(0,0,z,w/2-inset,height,96):
-  rounded(0,0,z,w-inset*2,d-inset*2,height,rr-inset)
+ function radius(id){
+   const r=intent.local?.[id]?.corner??rr
+   if(!Number.isFinite(r)||r<2||r>Math.min(14,w/2,d/2))throw Error("外壳圆角超出可用范围")
+   return r
+ }
  function body(){
   const disc=intent.kind==="disc"
   if(disc&&(w<Math.hypot(...intent.board)+20||w<(intent.screen?100:62)))throw Error("直径不足，需给板角和面板留出间隙")
   const surface=(z,height,inset=0)=>{
-    if(disc)return outer(z,height,inset)
-    const r=rr-inset,b=Math.min(1.65,t*.68,height*.29)
+    if(disc)return disk(0,0,z,w/2-inset,height,96)
+    const cornerRadius=radius(inset?"deck":"base")
+    const r=cornerRadius-inset,b=Math.min(1.65,t*.68,height*.29)
     const profile=[[0,z],[r-b,z]]
     for(let k=1;k<=5;k++)profile.push([r-b+b*Math.sin(k*Math.PI/10),z+b-b*Math.cos(k*Math.PI/10)])
     for(let k=5;k>=0;k--)profile.push([r-b+b*Math.sin(k*Math.PI/10),z+height-b+b*Math.cos(k*Math.PI/10)])
     profile.push([0,z+height])
     const corner=keep(M.revolve([profile],56))
-    return keep(M.hull([-1,1].flatMap(a=>[-1,1].map(b=>move(corner,a*(w/2-rr),b*(d/2-rr),0)))))
+    return keep(M.hull([-1,1].flatMap(a=>[-1,1].map(b=>move(corner,a*(w/2-cornerRadius),b*(d/2-cornerRadius),0)))))
   }
-  let tray=cut(surface(0,H),outer(t,H,t))
+  // Change the outline upstream of hollowing, bosses and all port cuts.
+  const inner=disc?disk(0,0,t,w/2-t,H,96):radius("base")<=t?
+    block(0,0,t,w-2*t,d-2*t,H):rounded(0,0,t,w-2*t,d-2*t,H,radius("base")-t)
+  let tray=cut(surface(0,H),inner)
   const tools=[]
   const screws=[-1,1].flatMap(a=>[-1,1].map(b=>[a*(disc?(w/2-7)*.707:w/2-8),b*(disc?(d/2-7)*.707:d/2-8)]))
   for(const [x,y] of screws){
@@ -102,10 +109,14 @@ export async function generateModel(intent,edits={}){
      feature("panel",0,-d/2,H/2,{sw,sh})
    }
   }
-  if(intent.ctl&&intent.profile!=="pad"&&(!disc||w>=88)){
-   const side=w>=166
-   for(const x of [-1,0,1]){
-     const at=side?56+x*10:x*11
+  if(intent.ctl&&intent.profile!=="pad"){
+   const count=intent.controlCount??3
+   const side=w>=166&&56+5*(count-1)<=w/2-15&&(!intent.screen||56-5*(count-1)>=44)
+   const span=side?(count-1)*10:(count-1)*11
+   if(!Number.isSafeInteger(count)||count<1||count>24||!side&&span>(disc?w*.68:w-34))
+     throw Error("按键开孔空间不足，请调整外壳宽度或按键布局")
+   for(let j=0;j<count;j++){
+     const at=(side?56:0)+j*(side?10:11)-span/2
      if(side){
        tools.push(flipY(disk(at,0,-7,3.15,14,28),-d/2,H/2))
        feature("key",at,-d/2,H/2)

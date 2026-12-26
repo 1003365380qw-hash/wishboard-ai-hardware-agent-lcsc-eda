@@ -22,6 +22,18 @@ export function chargingIntent(f){
    date:/日期|[日月]历|日曆/.test(t),alarm:/[鬧闹][钟鐘]|鬧鈴|闹铃|alarm/i.test(t),night:/[调調]光|夜[间間]|[亮暗]度|[昏遮]暗/.test(t)}
 }
 const num=(s,re)=>{const m=s.match(re);return m?+m[1]:undefined}
+// Prefer an explicit total to the number of buttons in an individual group.
+function buttonCount(fields){
+ for(const text of [fields.controls,fields.features,fields.function].map(positive)){
+   const numbers=[...text.matchAll(/(共|合[計计]|[總总][計计]|[各每])?\s*(\d+|十二|十一|[一二两兩三四五六七八九十])\s*(?:[個个顆颗枚只]\s*)?(?:[實实][體体]|物理|机械|機械)?\s*(按[鍵键]|按[鈕钮]|[鍵键](?![盤盘]))/g)]
+   const total=numbers.find(m=>m[1]&&!/[各每]/.test(m[1]))
+   const entry=total??(numbers.length===1&&!numbers[0][1]&&!/每.{0,6}|各/.test(text.slice(0,numbers[0].index))?numbers[0]:null)
+   if(entry){
+     const n=entry[2].replace(/[两兩]/,"二")
+     return /^\d+$/.test(n)?Number(n):["","一","二","三","四","五","六","七","八","九","十","十一","十二"].indexOf(n)
+   }
+ }
+}
 export function printIntent(run,spec){
  const f=run.state.fields,keys=new Set(run.brief.plan?.modules?.map(m=>m.key)||[])
  const a=chargingIntent(f)
@@ -42,7 +54,8 @@ export function printIntent(run,spec){
  const baseW=Math.max(board[0]+24,minWidth,fw),baseD=Math.max(board[1]+24,minDepth,fd)
  const diameter=Math.ceil(Math.max(74,Math.hypot(...board)+22,screen?104:0))
  const usb=keys.has("usb")||a.dock||/(USB|TYPE.?C)/i.test([f.power,f.connector].map(positive).join(" "))
- const ctl=keys.has("button")||/手[动動]|[按触觸][鍵键]/.test([f.controls,f.features].map(positive).join(" "))
+ const count=buttonCount(f)
+ const ctl=count===undefined?keys.has("button")||/手[动動]|[按触觸][鍵键]/.test([f.controls,f.features].map(positive).join(" ")):count>0
  const ventilation=/散[热熱]|透[气氣]|通[風风]/.test(body)||keys.has("env")
  const color=/黑色|石墨|深灰|黑灰|曜石|哑黑|霧黑/.test(body)?"graphite":/白色|珍珠白|奶白|象牙白|纯白|純白/.test(body)?"pearl":
    /蓝色|藍色|海[藍蓝]|深[藍蓝]|[藍蓝]灰/.test(body)?"marine":/绿|綠|松石/.test(body)?"sage":/粉色|玫瑰|浅粉|霧粉/.test(body)||kind==="ovoid"?"rose":"pearl"
@@ -70,7 +83,7 @@ export function printIntent(run,spec){
  const operations=run.partDesign?.profile===spec.kind?run.partDesign.operations??[]:[]
  if(a.high&&local.column?.post!=null)defaults.post=local.column.post
  if(a.high&&local.cradle?.angle!=null)defaults.angle=local.cradle.angle
- return {kind,...a,machine,usb,screen,ctl,ventilation,board,baseW,baseD,wired:spec.wired,defaults,fixed,local,operations,
+ return {kind,...a,machine,usb,screen,ctl,controlCount:count??3,ventilation,board,baseW,baseD,wired:spec.wired,defaults,fixed,local,operations,
    profile:spec.kind,unsupported,levels:spec.levels,motor:spec.motor,battery:spec.battery,probe:spec.probe,oxygen:spec.oxygen,
    engineering:spec.shell||undefined}
 }

@@ -19,7 +19,8 @@ export function mountStudio(root,s,spec,download){
    if(all)all.textContent=ids.length===model.parts.length?"取消全选":"编辑整机"
    for(const b of list.querySelectorAll("[data-piece]")){
      b.setAttribute("aria-pressed",String(ids.includes(b.dataset.piece)))
-     b.toggleAttribute("data-scope-extra",extra.includes(b.dataset.piece))
+     if(extra.includes(b.dataset.piece))b.dataset.scopeExtra="true"
+     else delete b.dataset.scopeExtra
    }
    root.dataset.scopeWarning=String(extra.length>0)
    view?.highlight(ids,extra)

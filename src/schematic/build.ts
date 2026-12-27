@@ -191,6 +191,11 @@ export function buildSchematic(choice:Choice,official=false,spec?:BoardSpec,prog
 }
 export function buildModuleSheet(run:Run,suggested?:number,notify:Progress=()=>{}) {
  return monitored(moduleTask(run,suggested),notify,(progress,task)=>{
+ const aiGraph=run.brief.design;
+ if(aiGraph){
+   const {design,bom,notes,sections}=moduleDesign(run,suggested);
+   return buildProject(task,design,bom,sections,false,undefined,progress,{revision:run.state.revision,title:run.brief.plan?.title??aiGraph.title,notes});
+ }
  const spec=channelSpec(run);
  if(spec){
    const plan=channelPlan(spec);

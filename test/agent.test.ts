@@ -17,6 +17,7 @@ import {visibleQuestions} from "../src/wish/brief.ts";
 import {handle,prepare} from "../src/agent/bridge.ts";
 import {moduleDesign} from "../src/schematic/modules.ts";
 import {checkSections} from "../src/schematic/sections.ts";
+import {appendAgentMessage} from "../src/web/codex-client.ts";
 
 const question="请问改用 12V 供电有什么影响？";
 const note=(intent:Intent="consult")=>({facts:[],issues:[],advice:{intent,summary:"请先核对输入范围。",
@@ -65,6 +66,14 @@ test("拒绝伪造引文、工具指令、未知模块、额外权限、未决�
     +"\n"+JSON.stringify({type:"turn.completed",usage:{input_tokens:1,cached_input_tokens:0,output_tokens:1}});
   assert.throws(()=>readEvents(completion(bad[0]),question,input),/额外字段/);
   assert.equal(readEvents(completion(ok),question,input).extraction.advice?.intent,"consult");
+});
+
+test("兼容 Codex app-server 的蛇形命名和增量答复事件",()=>{
+  const first=appendAgentMessage("","item/agent_message/delta",{delta:"{\"ok\":"});
+  const second=appendAgentMessage(first,"item/agentMessage/delta",{text:"true}"});
+  assert.equal(second,"{\"ok\":true}");
+  assert.equal(appendAgentMessage(second,"item/completed",{item:{type:"agent_message",text:"完整答复"}}),"完整答复");
+  assert.equal(appendAgentMessage(second,"item/completed",{item:{type:"reasoning",text:"内部过程"}}),second);
 });
 
 test("一次回答五项，跨行引用经模型协议、解码、存档与外部桥接后仍逐字匹配",t=>{

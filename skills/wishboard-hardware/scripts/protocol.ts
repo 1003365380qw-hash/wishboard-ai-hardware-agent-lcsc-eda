@@ -64,14 +64,17 @@ export function requestFor(input:Input) {
 }
 
 // The schema intentionally uses only this subset for compatibility with model APIs.
-type Rule={type:string,enum?:string[],properties?:Record<string,Rule>,required?:string[],items?:Rule};
+type Rule={type:string,enum?:string[],properties?:Record<string,Rule>,required?:string[],items?:Rule,additionalProperties?:boolean|Rule};
 function check(rule:Rule,value:unknown,path:string) {
   const message="模型输出格式错误，字段 "+path;
   if(rule.type==="object"){
     requireTrue(plain(value)&&rule.required?.every(key=>Object.hasOwn(value,key)),message);
+    const properties=rule.properties??{};
     for(const [key,v] of Object.entries(value)){
-      requireTrue(Object.hasOwn(rule.properties!,key),message+" 含额外字段");
-      check(rule.properties![key],v,path+"."+key);
+      if(Object.hasOwn(properties,key))check(properties[key],v,path+"."+key);
+      else if(rule.additionalProperties===true)continue;
+      else if(rule.additionalProperties&&typeof rule.additionalProperties==="object")check(rule.additionalProperties,v,path+"."+key);
+      else throw Error(message+" 含额外字段");
     }
   }else if(rule.type==="array"){
     requireTrue(Array.isArray(value)&&value.length<=60,message);

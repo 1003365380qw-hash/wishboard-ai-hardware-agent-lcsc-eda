@@ -28,6 +28,21 @@ export function quotaSnapshot(input?:{rateLimits?:Snapshot,rateLimitsByLimitId?:
 type Packet={id?:number,method?:string,error?:unknown,result?:any,params?:any};
 export type Progress=(message:string)=>void;
 
+// Codex app-server has used both camelCase and snake_case item names across
+// CLI releases. Keep the transport tolerant while retaining the full item
+// text when the server sends a completed item after deltas.
+export function appendAgentMessage(current:string,method:string|undefined,params:any):string {
+  if(method==="item/agentMessage/delta"||method==="item/agent_message/delta") {
+    const delta=params?.delta??params?.text??params?.content;
+    return typeof delta==="string"?current+delta:current;
+  }
+  if(method!=="item/completed"&&method!=="item/agentMessage/completed"&&method!=="item/agent_message/completed")return current;
+  const item=params?.item??params;
+  if(item?.type!=="agentMessage"&&item?.type!=="agent_message")return current;
+  const text=item.text??item.message??item.content;
+  return typeof text==="string"&&text.length?text:current;
+}
+
 // A fresh isolated thread lives only for this request. Keep the server's stdout,
 // account metadata and internal event payloads out of the UI and on-disk transcript.
 async function* events(timeout:number) {
@@ -85,18 +100,18 @@ export async function structuredTurn(input:object,options:AgentOptions,rules:str
   for await(const {packet:{id,result,method,params},send,cwd} of events(150000)){
     if(id===1)send(2,"thread/start",{cwd,model,approvalPolicy:"never",sandbox:"read-only",ephemeral:true,
       isolatedDynamicTools:true,dynamicTools:[],environments:[],
-      baseInstructions:"你是产品设计工程师，只输出指定格式的结果，不得调用工具。",developerInstructions:rules+(images.length?visualRule:"")});
+      baseInstructions:"你是产品设计工程师。先理解用户目标，再输出需求事实、开放式 AI 设计状态和待审批动作。只输出指定格式的结果，不得调用工具或伪造已执行的工程操作。",developerInstructions:rules+(images.length?visualRule:"")});
     if(id===2){
       threadId=result.thread.id;
       model=result.model??model;
       send(3,"turn/start",{threadId,effort:options.effort||undefined,input:[{type:"text",text:JSON.stringify(input)},...visualInput(images)],outputSchema:format});
     }
     if(!threadId||params?.threadId!==threadId)continue;
-    if(method==="item/completed"){
+    if(method==="item/completed"||method==="item/agentMessage/completed"||method==="item/agent_message/completed"){
       const item=params.item;
-      if(item?.type==="agentMessage")message=item.text;
+      message=appendAgentMessage(message,method,params);
       if(/ToolCall|commandExecution|webSearch|fileChange/.test(item?.type))throw Error("分析过程中出现工具调用，已停止。");
-    }
+    }else message=appendAgentMessage(message,method,params);
     if(method==="turn/completed"){
       if(params.turn.status!=="completed"||!message)throw Error("模型未完成本轮分析，原设计未改动。"+(images.length?"请确认所选模型支持图片。":""));
       try{return {model,raw:JSON.parse(message) as unknown}}
@@ -119,7 +134,7 @@ export async function discuss(text:string,prior:State,options:AgentOptions,histo
       readyMs=Date.now()-start;
       send(2,"thread/start",{cwd,model,approvalPolicy:"never",sandbox:"read-only",ephemeral:true,
         isolatedDynamicTools:true,dynamicTools:[],environments:[],
-        baseInstructions:"你是愿板硬件设计顾问，只做需求问答，不能使用工具。",
+        baseInstructions:"你是愿板硬件设计顾问。你可以提出开放式功能块、器件候选、工程决策、假设、约束和待审批动作。只输出指定格式的结果，不得调用工具或伪造已经执行的工程操作。",
         developerInstructions:instructions+(images.length?"\n"+visualRule:"")});
     }else if(id===2){
       model=result.model??model;
@@ -136,11 +151,11 @@ export async function discuss(text:string,prior:State,options:AgentOptions,histo
       const t=params.tokenUsage.last;
       usage={input_tokens:t.inputTokens,cached_input_tokens:t.cachedInputTokens,output_tokens:t.outputTokens};
     }
-    if(method==="item/completed"){
+    if(method==="item/completed"||method==="item/agentMessage/completed"||method==="item/agent_message/completed"){
       const item=params.item;
-      if(item?.type==="agentMessage")message=item.text;
+      message=appendAgentMessage(message,method,params);
       if(/ToolCall|commandExecution|webSearch|fileChange/.test(item?.type))throw Error("分析过程中出现工具调用，未保存本次输出。");
-    }
+    }else message=appendAgentMessage(message,method,params);
     if(method==="turn/completed"){
       if(params.turn.status!=="completed"||!message)throw Error("Codex 未返回完整答复，请检查额度、网络和模型后重试。");
       let extraction;

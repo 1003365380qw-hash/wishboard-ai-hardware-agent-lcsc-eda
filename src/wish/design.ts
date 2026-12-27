@@ -45,6 +45,41 @@ export type DesignRoute = {
   points:{xMm:number,yMm:number}[];
 };
 
+export type DesignComponent = {
+  id:string;
+  role:string;
+  kind:string;
+  model?:string;
+  package?:string;
+  interfaces?:string[];
+  reason?:string;
+  status:"candidate"|"selected"|"unverified"|"excluded";
+};
+
+export type DesignDecision = {
+  id:string;
+  choice:string;
+  reason:string;
+  basis?:string[];
+  confidence:"low"|"medium"|"high";
+  needsApproval:boolean;
+};
+
+export type DesignConstraint = {
+  id:string;
+  kind:"electrical"|"mechanical"|"thermal"|"emi"|"manufacturing"|"software"|"other";
+  expression:string;
+  severity:"informational"|"warning"|"blocking";
+};
+
+export type DesignAction = {
+  id:string;
+  kind:"add_block"|"choose_component"|"connect_net"|"set_constraint"|"place_component"|"route_net"|"simulate"|"review";
+  target:string;
+  payload?:string;
+  requiresApproval:boolean;
+};
+
 export type DesignBoard = {
   widthMm:number;
   heightMm:number;
@@ -63,6 +98,12 @@ export type AiDesign = {
   nets:DesignNet[];
   tests:DesignTest[];
   board?:DesignBoard;
+  components?:DesignComponent[];
+  decisions?:DesignDecision[];
+  assumptions?:string[];
+  constraints?:DesignConstraint[];
+  actions?:DesignAction[];
+  extensions?:Record<string,string|number|boolean>;
 };
 
 const text=(value:unknown,field:string,max=240):string=>{
@@ -86,6 +127,11 @@ const finite=(value:unknown,field:string,min=0,max=1e6)=>{
 const unique=(values:string[],field:string)=>{
   if(new Set(values).size!==values.length)throw Error("AI 设计存在重复标识："+field);
   return values;
+};
+
+const choice=(value:unknown,field:string,values:string[])=>{
+  if(typeof value!=="string"||!values.includes(value))throw Error("AI 设计选项无效："+field);
+  return value;
 };
 
 function params(value:unknown):DesignParam[]{
@@ -143,6 +189,47 @@ export function validateDesign(raw:unknown,ready=false):AiDesign|undefined{
       observe:text(t.observe,"tests["+index+"].observe"),criterion:text(t.criterion,"tests["+index+"].criterion")};
   });
   unique(tests.map(t=>t.id),"tests");
+  const components=r.components===undefined?undefined:list(r.components,"components",128).map((item,index)=>{
+    const c=item as Record<string,unknown>;
+    return {id:id(c.id,"components["+index+"]"),role:text(c.role,"components["+index+"].role"),
+      kind:text(c.kind,"components["+index+"].kind"),
+      ...(c.model===undefined?{}:{model:text(c.model,"components["+index+"].model",160)}),
+      ...(c.package===undefined?{}:{package:text(c.package,"components["+index+"].package",120)}),
+      ...(c.interfaces===undefined?{}:{interfaces:unique(list(c.interfaces,"components["+index+"].interfaces",32).map((v,j)=>id(v,"components["+index+"].interfaces["+j+"]")),"component.interfaces")}),
+      ...(c.reason===undefined?{}:{reason:text(c.reason,"components["+index+"].reason",480)}),
+      status:choice(c.status,"components["+index+"].status",["candidate","selected","unverified","excluded"]) as DesignComponent["status"]};
+  });
+  if(components)unique(components.map(c=>c.id),"components");
+  const decisions=r.decisions===undefined?undefined:list(r.decisions,"decisions",64).map((item,index)=>{
+    const d=item as Record<string,unknown>;
+    return {id:id(d.id,"decisions["+index+"]"),choice:text(d.choice,"decisions["+index+"].choice",480),
+      reason:text(d.reason,"decisions["+index+"].reason",480),
+      ...(d.basis===undefined?{}:{basis:list(d.basis,"decisions["+index+"].basis",16).map((v,j)=>text(v,"decisions["+index+"].basis["+j+"]",500))}),
+      confidence:choice(d.confidence,"decisions["+index+"].confidence",["low","medium","high"]) as DesignDecision["confidence"],
+      needsApproval:d.needsApproval===true};
+  });
+  const assumptions=r.assumptions===undefined?undefined:list(r.assumptions,"assumptions",64).map((v,i)=>text(v,"assumptions["+i+"]",480));
+  const constraints=r.constraints===undefined?undefined:list(r.constraints,"constraints",64).map((item,index)=>{
+    const c=item as Record<string,unknown>;
+    return {id:id(c.id,"constraints["+index+"]"),kind:choice(c.kind,"constraints["+index+"].kind",["electrical","mechanical","thermal","emi","manufacturing","software","other"]) as DesignConstraint["kind"],
+      expression:text(c.expression,"constraints["+index+"].expression",480),severity:choice(c.severity,"constraints["+index+"].severity",["informational","warning","blocking"]) as DesignConstraint["severity"]};
+  });
+  if(constraints)unique(constraints.map(c=>c.id),"constraints");
+  const actions=r.actions===undefined?undefined:list(r.actions,"actions",128).map((item,index)=>{
+    const a=item as Record<string,unknown>;
+    return {id:id(a.id,"actions["+index+"]"),kind:choice(a.kind,"actions["+index+"].kind",["add_block","choose_component","connect_net","set_constraint","place_component","route_net","simulate","review"]) as DesignAction["kind"],
+      target:text(a.target,"actions["+index+"].target",160),...(a.payload===undefined?{}:{payload:text(a.payload,"actions["+index+"].payload",1000)}),requiresApproval:a.requiresApproval!==false};
+  });
+  if(actions)unique(actions.map(a=>a.id),"actions");
+  const extensions=r.extensions===undefined?undefined:(()=>{
+    if(!r.extensions||typeof r.extensions!=="object"||Array.isArray(r.extensions))throw Error("AI 设计扩展字段无效");
+    const out:Record<string,string|number|boolean>={};
+    for(const [key,value] of Object.entries(r.extensions)){
+      if(!/^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(key)||!["string","number","boolean"].includes(typeof value))throw Error("AI 设计扩展字段无效："+key);
+      out[key]=value as string|number|boolean;
+    }
+    return out;
+  })();
   let board:DesignBoard|undefined;
   if(r.board!==undefined){
     const b=r.board as Record<string,unknown>;
@@ -172,7 +259,7 @@ export function validateDesign(raw:unknown,ready=false):AiDesign|undefined{
   }
   const title=text(r.title,"title",120),purpose=text(r.purpose,"purpose",480);
   if(ready&&(!blocks.length||!nets.length||!tests.length))throw Error("原理图准备完成时必须同时提供功能块、网络和仿真测试");
-  return {version:1,title,purpose,blocks,rails,nets,tests,...(board?{board}:{})};
+  return {version:1,title,purpose,blocks,rails,nets,tests,...(board?{board}:{}),...(components?{components}:{}),...(decisions?{decisions}:{}),...(assumptions?{assumptions}:{}),...(constraints?{constraints}:{}),...(actions?{actions}:{}),...(extensions?{extensions}:{})};
 }
 
 export function designForPrompt(design:AiDesign){

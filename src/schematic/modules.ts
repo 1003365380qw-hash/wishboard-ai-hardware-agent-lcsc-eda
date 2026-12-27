@@ -95,6 +95,11 @@ export function aiDesignModuleSheet(run:Run,graph:AiDesign=run.brief.design!){
   const bom=csv([["位号","功能块","网络","状态"],...design.parts.map(part=>[part.id,names[part.id],Object.values(part.pins).join(" / "),"AI 网表，待核对封装和实际引脚"])]);
   const notes=["本页完全由 AI 设计状态生成，端点表示功能块接口，不代表真实芯片引脚。",
     ...graph.tests.map(test=>"仿真测试："+test.name+" · "+test.criterion),
+    ...(graph.components?.length?["AI 器件候选："+graph.components.map(c=>c.id+" / "+c.kind+(c.model?" / "+c.model:"")).join("；")]:[]),
+    ...(graph.decisions?.length?["工程决策："+graph.decisions.map(d=>d.choice+(d.needsApproval?"（待确认）":"")).join("；")]:[]),
+    ...(graph.assumptions?.length?["设计假设："+graph.assumptions.join("；")]:[]),
+    ...(graph.constraints?.length?["设计约束："+graph.constraints.map(c=>c.expression).join("；")]:[]),
+    ...(graph.actions?.length?["待执行动作："+graph.actions.filter(a=>a.requiresApproval).map(a=>a.kind+" → "+a.target).join("；")]:[]),
     ...(graph.board?["PCB 约束来自 AI 设计状态，实际布线仍需导入封装并运行 DRC。"]:["尚未提供板框和布线约束，PCB 阶段保持待定。"] )];
   return {design,bom,notes,sections,graph,simulation:simulationFromDesign(graph),pcb:pcbFromDesign(graph)};
 }

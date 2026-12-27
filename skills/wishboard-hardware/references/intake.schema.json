@@ -17,7 +17,58 @@
         "questions":{"type":"array","items":{"type":"string"}},
         "decisions":{"type":"array","items":{"type":"string"}},
         "blocks":{"type":"array","items":{"type":"string","enum":["pressure","scanner","signal","servo","comm","sound","mcu","power","button","clock","led","display","scale","motion","drive","motor","probe","oxygen","soil","level","limit","hid","wireless","light","hall","slot","memory","env","gas","charge","timer","dial","touch","buzzer","vibration","baro","mic","audio","range","rfid","adc","ir","uart","usb","phoneTx","budsTx","watchTx","tabletOut","battery"]}},
-        "shape":{"type":"string","enum":["disc","square","wide","long"]}
+        "shape":{"type":"string","enum":["disc","square","wide","long"]},
+        "design":{
+          "type":"object","additionalProperties":false,
+          "required":["version","title","purpose","blocks","rails","nets","tests"],
+          "properties":{
+            "version":{"type":"number"},
+            "title":{"type":"string"},
+            "purpose":{"type":"string"},
+            "blocks":{"type":"array","items":{
+              "type":"object","additionalProperties":false,
+              "required":["id","key","title","interfaces"],
+              "properties":{
+                "id":{"type":"string"},"key":{"type":"string"},"title":{"type":"string"},
+                "interfaces":{"type":"array","items":{"type":"string"}},
+                "parameters":{"type":"array","items":{
+                  "type":"object","additionalProperties":false,"required":["key","value"],
+                  "properties":{"key":{"type":"string"},"value":{"type":"string"}}
+                }}
+              }
+            }},
+            "rails":{"type":"array","items":{
+              "type":"object","additionalProperties":false,"required":["name","kind"],
+              "properties":{
+                "name":{"type":"string"},"kind":{"type":"string","enum":["input","logic","load","ground"]},
+                "voltageV":{"type":"number"},"maxCurrentmA":{"type":"number"}
+              }
+            }},
+            "nets":{"type":"array","items":{
+              "type":"object","additionalProperties":false,"required":["name","purpose","endpoints"],
+              "properties":{"name":{"type":"string"},"purpose":{"type":"string"},"endpoints":{"type":"array","items":{"type":"string"}},"rail":{"type":"string"}}
+            }},
+            "tests":{"type":"array","items":{
+              "type":"object","additionalProperties":false,"required":["id","name","stimulus","observe","criterion"],
+              "properties":{"id":{"type":"string"},"name":{"type":"string"},"stimulus":{"type":"string"},"observe":{"type":"string"},"criterion":{"type":"string"}}
+            }},
+            "board":{
+              "type":"object","additionalProperties":false,"required":["widthMm","heightMm","layers"],
+              "properties":{
+                "widthMm":{"type":"number"},"heightMm":{"type":"number"},"layers":{"type":"number"},
+                "placements":{"type":"array","items":{
+                  "type":"object","additionalProperties":false,"required":["ref","xMm","yMm","rotationDeg","side"],
+                  "properties":{"ref":{"type":"string"},"xMm":{"type":"number"},"yMm":{"type":"number"},"rotationDeg":{"type":"number"},"side":{"type":"string","enum":["top","bottom"]}}
+                }},
+                "routes":{"type":"array","items":{
+                  "type":"object","additionalProperties":false,"required":["net","layer","widthMm","points"],
+                  "properties":{"net":{"type":"string"},"layer":{"type":"number"},"widthMm":{"type":"number"},"points":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["xMm","yMm"],"properties":{"xMm":{"type":"number"},"yMm":{"type":"number"}}}}}
+                }},
+                "constraints":{"type":"array","items":{"type":"string"}}
+              }
+            }
+          }
+        }
       }
     },
     "facts": {

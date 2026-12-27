@@ -1,5 +1,6 @@
 import type { planAddresses } from "../address.ts";
 import type {Intent} from "../../skills/wishboard-hardware/scripts/protocol.ts";
+import type {AiDesign} from "./design.ts";
 
 export const labels = {
   product: "应用场景", function: "核心功能", mcu: "主控", sensor: "传感器",
@@ -14,11 +15,13 @@ export const labels = {
 export type Field = keyof typeof labels;
 export type Fields = Partial<Record<Field, string | number>>;
 export type Fact = { key: Field | "delta" | "lock", value: number | string, evidence: string };
-export type Advice={intent?:Intent,summary:string,question:string,questions?:string[],blocks:string[],shape:string,decisions?:string[],schematicReady?:boolean};
+export type Advice={intent?:Intent,summary:string,question:string,questions?:string[],blocks:string[],shape:string,decisions?:string[],schematicReady?:boolean,design?:AiDesign};
 export type Extraction = { facts:Fact[], issues:string[], advice?:Advice };
 export type Brief = {
   confirmations?:{key:Fact["key"],question:string,reply?:string}[];
   advice?:Advice;
+  /** Canonical model-owned electrical design for all engineering stages. */
+  design?:AiDesign;
   proposedInputV?:number;
   plan?:ReturnType<typeof import("./ideas.ts").concept>;
   restored?:boolean;
@@ -43,6 +46,8 @@ export type State = {
   fields: Fields;
   locks: Field[];
   sources: Partial<Record<Field, Trace>>;
+  /** Latest model-owned design graph supplied to the next AI turn. */
+  design?: AiDesign;
 };
 export const keys = Object.keys(labels) as Field[];
 export const isField = (s:unknown): s is Field => typeof s === "string" && Object.hasOwn(labels,s);

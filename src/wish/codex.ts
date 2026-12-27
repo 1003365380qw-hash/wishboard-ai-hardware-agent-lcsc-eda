@@ -8,6 +8,7 @@ import {policy,requestFor,schema,schemaURL,sourceQuote,validQuote,validateReply,
 export type {Turn} from "../../skills/wishboard-hardware/scripts/protocol.ts";
 import {blockLabels} from "./ideas.ts";
 import {visibleQuestions} from "./brief.ts";
+import {validateDesign} from "./design.ts";
 
 const allowed = schema.properties.facts.items.properties.key.enum;
 export type AgentOptions={model?:string,effort?:string};
@@ -47,7 +48,7 @@ export function agentArgs(options:AgentOptions) {
 export function intakeRequest(text:string, prior:State, history:Turn[]=[]) {
   // Numbered replies must refer to the same list the user saw in chat.
   const turns=history.map(t=>({...t,questions:visibleQuestions(t.questions)}));
-  return requestFor({existing:prior.fields,locks:prior.locks,history:turns,request:text});
+  return requestFor({existing:prior.fields,locks:prior.locks,history:turns,request:text,design:prior.design});
 }
 export function modelPrompt(text:string, prior:State, history:Turn[]=[]) {
   const {instructions,input}=intakeRequest(text,prior,history);
@@ -79,7 +80,7 @@ export function decodeModel(raw:unknown, text:string):Extraction {
   const advice=(raw as {advice?:unknown}).advice;
   if(advice===undefined)return {facts:parsed,issues};
   if(!advice||typeof advice!=="object")throw Error("模型建议格式异常");
-  const {summary,questions,shape,blocks,decisions,schematicReady,intent}=advice as Record<string,unknown>;
+  const {summary,questions,shape,blocks,decisions,schematicReady,intent,design:rawDesign}=advice as Record<string,unknown>;
   if(intent!==undefined&&(typeof intent!=="string"||!schema.properties.advice.properties.intent.enum.includes(intent)))throw Error("未知任务类型");
   if(schematicReady!==undefined&&typeof schematicReady!=="boolean")throw Error("原理图准备状态格式异常");
   if(questions!==undefined&&(!Array.isArray(questions)||questions.length>10||questions.some(q=>!clean(q,220))))
@@ -92,9 +93,10 @@ export function decodeModel(raw:unknown, text:string):Extraction {
       typeof shape!=="string"||!["disc","square","wide","long"].includes(shape)||
       !Array.isArray(blocks)||blocks.length>16||blocks.some(k=>typeof k!=="string"))
     throw Error("模型方案格式异常，请重试");
+  const design=validateDesign(rawDesign,Boolean(schematicReady));
   return {facts:parsed,issues,advice:{summary,question,...(batch?{questions:batch}:{}),shape,blocks:blocks.filter(k=>Object.hasOwn(blockLabels,k)),
     ...(intent?{intent:intent as Intent}:{}),
-    ...(typeof schematicReady==="boolean"?{schematicReady}:{}),...(Array.isArray(decisions)?{decisions}:{} )}};
+    ...(typeof schematicReady==="boolean"?{schematicReady}:{}),...(Array.isArray(decisions)?{decisions}:{}),...(design?{design}:{} )}};
 }
 
 export function decisionQuotes(candidates:string[],text:string,history:Turn[]){

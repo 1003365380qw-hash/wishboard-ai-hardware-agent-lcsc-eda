@@ -4,20 +4,22 @@ import {pathToFileURL} from "node:url";
 import {journal} from "./experience.ts";
 import catalog from "../references/catalog.json" with {type:"json"};
 import schema from "../references/intake.schema.json" with {type:"json"};
+import {validateDesign, type AiDesign} from "../../../src/wish/design.ts";
 
 export {schema};
 export const schemaURL=new URL("../references/intake.schema.json",import.meta.url);
 export type Turn={user:string,reply?:string,questions:string[],decisions?:string[]};
-export type Input={existing:Record<string,string|number>,locks:string[],history:Turn[],request:string};
+export type Input={existing:Record<string,string|number>,locks:string[],history:Turn[],request:string,design?:AiDesign};
 const read=(name:string)=>readFileSync(new URL(name,import.meta.url),"utf8").replaceAll("\r\n","\n").trim();
 const guide=read("../SKILL.md");
 const version=guide.match(/^  version: "([0-9]+\.[0-9]+\.[0-9]+)"$/m)?.[1];
 if(!version)throw Error("硬件规则缺少版本号");
 const instructions=[
-  "你是愿板硬件设计顾问，当前仅执行需求提取模式。按下列规则审阅用户资料，禁止调用工具。",
+  "你是愿板硬件设计顾问，当前执行需求提取和 AI 设计状态输出。按下列规则审阅用户资料，禁止调用工具。",
   guide.slice(guide.indexOf("# WishBoard"),guide.indexOf("## 调用方式")).trim(),
   read("../references/regression.md").split("## 本机记录")[0].trim(),
-  read("../references/intake.md"),read("../references/product-design.md").split("## 工作站执行")[0],JSON.stringify(catalog),
+  read("../references/intake.md"),read("../references/product-design.md").split("## 工作站执行")[0],
+  read("../references/design-contract.md"),JSON.stringify(catalog),
 ].join("\n\n");
 // Keep a reproducible identifier for the exact instructions, schema and gates.
 // Normalize line endings so the same checkout works on Windows and Unix.
@@ -50,14 +52,15 @@ export function sourceQuote(value:unknown,sources:string[],limit:number):string{
 const field=(key:unknown)=>typeof key==="string"&&Object.hasOwn(catalog.fields,key);
 export function requestFor(input:Input) {
   requireTrue(plain(input)&&typeof input.request==="string"&&input.request.trim()&&input.request.length<=2000,"请提供 1 至 2000 个字符的硬件需求");
-  const {request,existing,locks,history}=input;
+  const {request,existing,locks,history,design}=input;
   requireTrue(plain(existing)&&Object.entries(existing).every(([k,v])=>field(k)&&(typeof v==="string"||Number.isFinite(v))),"项目字段无效");
   requireTrue(Array.isArray(locks)&&locks.every(field),"锁定字段无效");
   requireTrue(Array.isArray(history)&&history.every(t=>plain(t)&&typeof t.user==="string"&&Array.isArray(t.questions)&&
     (t.decisions===undefined||Array.isArray(t.decisions)&&t.decisions.every(s=>typeof s==="string"))),"对话记录无效");
+  if(design)validateDesign(design);
   const reminders=journal.recall(["intake"]).filter(r=>r.check!=="unknown").map(r=>r.action);
   const notice=reminders.length?"\n根据本机历史失误，优先复核以下事项。\n"+reminders.join("\n"):"";
-  return {policy,instructions:instructions+notice,input:{existing,locks,history,request},schema};
+  return {policy,instructions:instructions+notice,input:{existing,locks,history,request,...(design?{design}:{})},schema};
 }
 
 // The schema intentionally uses only this subset for compatibility with model APIs.
@@ -77,18 +80,20 @@ function check(rule:Rule,value:unknown,path:string) {
     // sourceQuote checks length, characters and provenance once the shape is known.
     requireTrue(typeof value==="string","模型没有提供有效的原文引用，请重试。");
   }else if(rule.type==="boolean")requireTrue(typeof value==="boolean",message);
+  else if(rule.type==="number")requireTrue(typeof value==="number"&&Number.isFinite(value),message);
   else requireTrue(rule.type==="string"&&line(value,500)&&(!rule.enum||rule.enum.includes(value)),message);
 }
 
 export type Intent="consult"|"design"|"revise"|"draw"|"review"|"export";
 export const isReadOnly=(intent?:Intent)=>intent==="consult"||intent==="review"||intent==="export";
 type Reply={facts:{key:string,value:string,evidence:string}[],issues:string[],
-  advice:{intent:Intent,summary:string,blocks:string[],questions:string[],decisions:string[],shape:string,schematicReady:boolean}};
+  advice:{intent:Intent,summary:string,blocks:string[],questions:string[],decisions:string[],shape:string,schematicReady:boolean,design?:AiDesign}};
 // Models cannot grant approval. A successful structural check is still only intake.
 export function validateReply(input:Input,raw:unknown) {
   requestFor(input);
   check(schema,raw,"response");
   const {facts:reported,issues,advice:a}=raw as Reply;
+  const design=validateDesign(a.design,Boolean(a.schematicReady));
   const facts=reported.map(f=>({...f,evidence:sourceQuote(f.evidence,[input.request],500)}));
   if(isReadOnly(a.intent))requireTrue(!facts.length&&!a.questions.length&&!a.schematicReady,"只读请求不能改动需求、追问或批准绘图");
   requireTrue(issues.length<=12&&issues.every(s=>line(s,240))&&line(a.summary,480),"答复或问题过长");
@@ -111,7 +116,7 @@ export function validateReply(input:Input,raw:unknown) {
     requireTrue((input.existing.function||input.existing.features||changed.has("function")||changed.has("features"))&&
       a.blocks.some(k=>!["mcu","power","usb","battery","charge"].includes(k)),"用途或输入输出模块尚未明确");
   }
-  return {facts,issues,advice:{...a,decisions}};
+  return {facts,issues,advice:{...a,decisions,...(design?{design}:{})}};
 }
 
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){

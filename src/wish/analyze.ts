@@ -208,7 +208,7 @@ export function analyze(prior:State, text:string, model?:Extraction, unlock:Fiel
   if(model?.advice&&isReadOnly(model.advice.intent)){
     if(unlock.length||model.facts.length)throw Error("只读请求不能修改或解锁需求");
     return {state:structuredClone(prior),brief:{project:prior.project,revision:prior.revision,text,engine:"codex",
-      advice:model.advice,fields:prior.fields,locks:prior.locks,changes:[],status:"needs_input",
+      advice:model.advice,...(model.advice.design?{design:model.advice.design}:{}),fields:prior.fields,locks:prior.locks,changes:[],status:"needs_input",
       conflicts:[],suggestions:[],questions:[]}};
   }
   const {facts,issues,confirmations}=collect(text,prior,model);
@@ -358,11 +358,13 @@ export function analyze(prior:State, text:string, model?:Extraction, unlock:Fiel
   const initialChoice=!!(plan?.needsPurpose&&!fields.function&&!model?.advice);
   const clarification=initialChoice&&plan?[plan.todo[0]]:[...issues,...(plan?.todo??[])];
   const questions=blocked?[]:[...new Set([...clarification,...(initialChoice||plan&&model?.advice?[]:boardQuestions)])];
-  const state:State=blocked?prior:{...prior,revision:proposed,fields,locks:[...locks],sources};
+  const design=model?.advice?.design??prior.design;
+  const state:State=blocked?prior:{...prior,revision:proposed,fields,locks:[...locks],sources,...(design?{design}:{})};
   return {state,brief:{
     project:state.project,revision:state.revision,text,engine:model?"codex":"local",
     ...(!blocked&&confirmations.length?{confirmations}:{}),
     ...(model?.advice&&!blocked?{advice:model.advice}:{}),
+    ...(design&&!blocked?{design}:{}),
     fields:state.fields,locks:state.locks,changes,status:blocked?"blocked":questions.length?"needs_input":"ready_for_review",
     conflicts:[...conflicts],suggestions:[...suggestions],questions,addresses,...(plan&&!blocked?{plan}:{}),
   }};

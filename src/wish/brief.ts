@@ -63,6 +63,15 @@ export function renderBrief(b: Brief, markdown = false): string {
     section(readOnly?"本轮答复":"本轮方案",[show(b.advice.summary)]);
     section("已确认的要求",(b.advice.decisions??[]).map(show));
   }
+  if(b.design){
+    section("AI 设计状态",[
+      "标题　"+show(b.design.title),
+      "功能块　"+b.design.blocks.map(block=>show(block.id+" / "+block.title)).join("、"),
+      "网络　"+b.design.nets.map(net=>show(net.name+" / "+net.purpose)).join("、"),
+      "仿真测试　"+b.design.tests.map(test=>show(test.id+" / "+test.name)).join("、"),
+      ...(b.design.board?["PCB　"+show(b.design.board.widthMm+" × "+b.design.board.heightMm+" mm / "+b.design.board.layers+" 层")]:["PCB　板框和走线约束待模型补充"]),
+    ]);
+  }
   const addr = b.addresses;
   const conflicts = [...b.conflicts];
   const suggestions = [...b.suggestions];

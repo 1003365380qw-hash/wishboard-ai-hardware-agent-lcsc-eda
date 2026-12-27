@@ -10,6 +10,7 @@ import {isField,keys,type Extraction,type Field,type State} from "./types.ts";
 import type {Turn} from "./codex.ts";
 import {isReadOnly} from "../../skills/wishboard-hardware/scripts/protocol.ts";
 import {visibleQuestions} from "./brief.ts";
+import {validateDesign} from "./design.ts";
 
 type Message=Turn&{version?:number,images?:string[],targets?:string[]};
 export type Attachments={images:string[],targets?:string[]};
@@ -59,6 +60,7 @@ function validate(run:Run,project:string) {
   if(s?.schema!=="wishboard-intake/v1"||s.project!==project||run?.brief?.project!==project||
     !Array.isArray(s.locks)||!s.locks.every(isField)||!s.fields||
     !Object.entries(s.fields).every(([k,v])=>isField(k)&&validValue(k,v)))throw Error("项目对话存档异常");
+  if(s.design)validateDesign(s.design);
 }
 
 function add(d:Dialog,record:RecordItem,legacy=false) {

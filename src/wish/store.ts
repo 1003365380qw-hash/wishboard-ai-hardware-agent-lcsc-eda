@@ -6,6 +6,7 @@ import { renderBrief } from "./brief.ts";
 import { withCodex, type AgentOptions, type Turn } from "./codex.ts";
 import { startsProduct, concept, scopeIssue, detectProduct } from "./ideas.ts";
 import { isField, type Brief, type Field, type State } from "./types.ts";
+import {validateDesign} from "./design.ts";
 
 export type Run = {
   state:State, brief:Brief,
@@ -54,6 +55,9 @@ export function readRevision(project:string, revision:number):{run:Run,dir:strin
       !Object.entries(state.fields).every(([k,value])=>isField(k) && validValue(k,value)) ||
       run.brief?.revision!==state.revision || run.brief.project!==project)
     throw Error("存档不匹配，请核对项目大小写及最近的 requirements.json");
+  if(state.design)validateDesign(state.design);
+  if(run.brief?.design)validateDesign(run.brief.design,Boolean(run.brief.advice?.schematicReady));
+  if(run.brief?.advice?.design)validateDesign(run.brief.advice.design,Boolean(run.brief.advice.schematicReady));
   // 旧版会把全新产品套在示例上。读取时隔离错配字段，保留磁盘中的原始历史。
   const text=run.brief.text;
   const changed=state.sources.product?.revision===revision && (state.sources.function?.revision??revision)<revision;

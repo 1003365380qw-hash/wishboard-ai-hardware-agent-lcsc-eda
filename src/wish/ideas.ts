@@ -288,6 +288,29 @@ export function libraryMatch(m:ModuleChoice){
 export function concept(f:Fields,advice?:import("./types.ts").Advice) {
  const p=String(f.product||""), purpose=String(f.function||"");
  if(advice){
+   if(advice.design){
+     // The model graph is authoritative for a new design. Known physical
+     // categories are only used to keep legacy renderers readable. Unknown
+     // categories remain visible in designBlocks and are never replaced by a
+     // guessed module.
+     const graph=advice.design;
+     const knownIds=new Set(graph.blocks.map(block=>block.key).filter(key=>Object.hasOwn(units,key)));
+     const undecided=!advice.schematicReady;
+     const raw=physicalModules(f,selectedModules(knownIds,undecided),undecided);
+     const labelsByKey=new Map<string,string[]>();
+     for(const block of graph.blocks){
+       const list=labelsByKey.get(block.key)??[];
+       list.push(block.title);
+       labelsByKey.set(block.key,list);
+     }
+     const modules=raw.map(module=>({...module,label:labelsByKey.get(module.key)?.join(" / ")||module.label}));
+     const unknown=[...new Set(graph.blocks.map(block=>block.key).filter(key=>!Object.hasOwn(units,key)))];
+     const todo=[...(advice.questions??(advice.question?[advice.question]:[])),
+       ...unknown.map(key=>"功能块「"+key+"」没有本地物料类别，保留在 AI 设计状态，选型前需确认接口和器件。")];
+     return {title:graph.title||p||purpose||"新产品",shape:advice.shape,modules,
+       designBlocks:graph.blocks.map(block=>({id:block.id,key:block.key,title:block.title,interfaces:block.interfaces})),
+       todo:[...new Set(todo)],needsPurpose:false,summary:advice.summary};
+   }
    // 模型已根据整段对话取舍模块，不再把历史关键词映射的模块拼回去。
    const ids=new Set(advice.blocks.filter(key=>Object.hasOwn(units,key)));
    const needsPurpose=!purpose&&!f.features;

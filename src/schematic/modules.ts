@@ -3,6 +3,8 @@ import {physicalModules} from "../wish/ideas.ts";
 import type {Diagram} from "./design.ts";
 import {addSection,type Section} from "./sections.ts";
 import {csv} from "../parts/csv.ts";
+import type {AiDesign} from "../wish/design.ts";
+import {pcbFromDesign,simulationFromDesign} from "../wish/design-pipeline.ts";
 
 // Port numbers below belong to the module boundary, never to an unverified IC.
 // Keep the excitation pair, sensor pair and load returns off the logic supply.
@@ -57,7 +59,48 @@ function netFor(key:string,net:string,index:number,count:number){
   return net+index;
 }
 
+// A model-owned graph has no verified package pins yet. Render it as a
+// traceable logical sheet so the preview follows the current request instead
+// of silently selecting the legacy sensor template.
+export function aiDesignModuleSheet(run:Run,graph:AiDesign=run.brief.design!){
+  const design:Diagram={name:"WishBoard-AI",pcb:false,sheetNames:["AI_DESIGN"],
+    powers:Object.fromEntries(graph.rails.map(rail=>[rail.name,rail.kind==="ground"?"down":"up"])),
+    parts:[],sch:{place:{},wires:[],flags:[],ports:[]}};
+  const refs=new Map<string,string>();
+  const names:Record<string,string>={};
+  const endpointNets=(id:string,interfaces:string[])=>{
+    const matching=graph.nets.flatMap(net=>net.endpoints.some(endpoint=>endpoint.split(/[.:/]/,1)[0]===id)?[net.name]:[]);
+    return [...new Set([...matching,...interfaces])];
+  };
+  graph.blocks.forEach((block,index)=>{
+    const ref="U"+(index+1);
+    refs.set(block.id,ref);names[ref]=block.title;
+    const nets=endpointNets(block.id,block.interfaces);
+    const pinNames=nets.length?nets:["UNCONNECTED"];
+    design.parts.push({id:ref,name:block.title,value:block.title,pins:Object.fromEntries(pinNames.map((net,j)=>[String(j+1),net])),
+      pinoutSource:"AI design graph logical interface only",
+      symbol:{name:"WB_AI_"+ref,designator:"U",pitch:200,halfW:500,
+        pins:pinNames.map((net,j)=>(j+1)+":"+net+":B:"+(j<Math.ceil(pinNames.length/2)?"L":"R")),groups:[{name:block.title,pins:pinNames.map((_,j)=>String(j+1))}]}});
+  });
+  graph.blocks.forEach((block,index)=>{
+    const ref=refs.get(block.id)!;
+    design.sch.place[ref]=[260+(index%3)*520,760-Math.floor(index/3)*360,0];
+  });
+  const sections:Section[]=[];
+  graph.blocks.forEach((block,index)=>{
+    const ref=refs.get(block.id)!;
+    const x=260+(index%3)*520,y=760-Math.floor(index/3)*360;
+    addSection(sections,block.title,[ref],x-210,y-160,x+210,y+160);
+  });
+  const bom=csv([["位号","功能块","网络","状态"],...design.parts.map(part=>[part.id,names[part.id],Object.values(part.pins).join(" / "),"AI 网表，待核对封装和实际引脚"])]);
+  const notes=["本页完全由 AI 设计状态生成，端点表示功能块接口，不代表真实芯片引脚。",
+    ...graph.tests.map(test=>"仿真测试："+test.name+" · "+test.criterion),
+    ...(graph.board?["PCB 约束来自 AI 设计状态，实际布线仍需导入封装并运行 DRC。"]:["尚未提供板框和布线约束，PCB 阶段保持待定。"] )];
+  return {design,bom,notes,sections,graph,simulation:simulationFromDesign(graph),pcb:pcbFromDesign(graph)};
+}
+
 export function moduleDesign(run:Run,suggested?:number) {
+  if(run.brief.design)return aiDesignModuleSheet(run);
   const {plan,fields:f}=run.brief;
   if(/(?:不需要|无需|不用|無需|不要|无|無)\s*(?:主控|MCU|单片机|單片機)/i.test([run.brief.text,f.function,f.features,f.mcu].join(" ")))
     throw Error("工程禁止添加主控。请核对无源支路、阻容值、通道数、接口与板框，当前条件不能套用控制板。");

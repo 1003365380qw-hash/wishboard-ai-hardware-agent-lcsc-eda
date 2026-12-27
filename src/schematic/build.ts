@@ -162,7 +162,7 @@ export function archive(dir:string,names:string[]){
  return Buffer.concat([...bodies,table,footer]);
 }
 export const boardTask=(choice:Choice,official:boolean,spec?:BoardSpec)=>digestOf(["board",choice.rows.map(r=>[r.refs,r.part.code]),official,spec?.fields,spec?.locks]);
-export const moduleTask=(run:Run,suggested?:number)=>digestOf(["modules",run.state.fields,run.state.locks,run.brief.text,suggested]);
+export const moduleTask=(run:Run,suggested?:number)=>digestOf(["modules",run.state.fields,run.state.locks,run.brief.text,run.brief.design,suggested]);
 function monitored<T>(task:string,progress:Progress,build:(notify:Progress,task:string)=>T){
  let stage:Stage="schematic";
  const notify:Progress=(message,data)=>{

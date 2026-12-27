@@ -1,4 +1,4 @@
-import {classifyProduct} from "./product-profile.js"
+import {classifyProduct,profileModules} from "./product-profile.js"
 
 // 只绘制功能块。形状由应用、输入输出和用户给出的长宽共同决定，不生成焊盘或布线数据。
 const rep=(n,f)=>Array.from({length:n},(_,i)=>f(i)).join("")
@@ -28,19 +28,6 @@ function block(key) {
    return pad+R(-39,-27,78,56,5,"#102131")+R(-39,-31,78,55,4,metal)+R(-30,-25,60,41,3,"#203040")+C(-13,-5,10,"#040e15")+C(13,-5,10,"#040e15")+C(-16,-8,3,"#70c2cd")
   default:return pad+R(-42,-27,84,59,3,"#091519")+R(-42,-31,84,57,4,black)+C(-34,-23,3,"#929ea2")+T(0,1,"W "+codes[key],12,"#c3d1de")
  }
-}
-function profileModules(kind,modules){
- const generic=modules.length&&modules.every(m=>["mcu","power","display","led"].includes(m.key))
- if(!generic)return modules
- const keys={
-  cup:["mcu","probe","display","timer","power"],
-  sensor:["mcu","hall","buzzer","led","wireless","power"],
-  clock:["mcu","ir","display","clock","button","power"],
-  light:["mcu","hall","led","light","power"],
-  plant:["mcu","soil","drive","level","led","power"],
-  feeder:["mcu","ir","motor","scale","display","power"]
- }[kind]
- return keys?keys.map(key=>({key,label:key})):modules
 }
 export function conceptSvg(f,plan,view="iso",labels=true,run){
  const kind=run?classifyProduct(run):"case"

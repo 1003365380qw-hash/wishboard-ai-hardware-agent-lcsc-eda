@@ -24,3 +24,19 @@ export function classifyProduct(run) {
   if(/尾灯|尾燈|车灯|車燈/.test(text))return "light";
   return "case";
 }
+
+const profileKeys={
+  cup:["mcu","probe","display","timer","power"],
+  sensor:["mcu","hall","buzzer","led","wireless","power"],
+  clock:["mcu","ir","display","clock","button","power"],
+  light:["mcu","hall","led","light","power"],
+  plant:["mcu","soil","drive","level","led","power"],
+  feeder:["mcu","ir","motor","scale","display","power"]
+};
+const profileLabels={mcu:"控制核心",power:"供电管理",display:"显示模组",led:"指示灯",probe:"水温探头",timer:"提醒定时",hall:"开合感应",buzzer:"报警蜂鸣",wireless:"无线通信",ir:"红外计数",clock:"时钟定时",button:"控制按键",light:"光照灯窗",soil:"土壤探头",drive:"水泵驱动",level:"液位检测",motor:"出料电机",scale:"称重采集"};
+export function profileModules(kind,modules=[]) {
+  const generic=modules.length&&modules.every(m=>["mcu","power","display","led"].includes(m.key));
+  if(!generic)return modules;
+  const keys=profileKeys[kind];
+  return keys?keys.map(key=>({key,label:profileLabels[key]??key})):modules;
+}

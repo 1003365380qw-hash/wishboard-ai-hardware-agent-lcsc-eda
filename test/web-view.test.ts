@@ -81,6 +81,9 @@ test("旧项目的通用字段也按原始项目名称生成不同 PCB 概念和
    const svg=conceptSvg(run.state.fields,run.brief.plan,"top",true,run);
    boards.push(svg);
    assert.match(svg,new RegExp(`data-block="${expected === "cup" ? "probe" : expected === "sensor" ? "hall" : expected === "clock" ? "ir" : expected === "light" ? "light" : "soil"}"`));
+   const preview=view.preview({run,view:"top",zoom:100});
+   assert.match(preview,new RegExp(project));
+   assert.doesNotMatch(preview,/智能硬件原型.*控制核心.*供电管理.*显示模组.*指示灯/);
  }
  assert.equal(new Set(kinds).size,5);
  assert.equal(new Set(boards).size,5);

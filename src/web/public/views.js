@@ -2,6 +2,7 @@ import {icon as i} from "./icons.js"
 import {boardSvg} from "./board.js"
 import {population,populationSvg} from "./populated.js"
 import {conceptSvg} from "./concept.js"
+import {classifyProduct,profileModules} from "./product-profile.js"
 
 export const labels={product:"应用场景",function:"核心功能",mcu:"主控",sensor:"传感器",points:"测点数量",bus:"传感器总线",outputs:"数据输出",excludeOutputs:"排除的输出",features:"附加要求",power:"供电方式",voltageV:"输入电压",boardMm:"板框尺寸",layers:"PCB 层数",holes:"安装孔",mounting:"孔位与安装",batch:"首批数量",budgetCny:"单板器件预算",productBudgetCny:"单台整机成本上限",controls:"控制方式",enclosure:"外壳",connector:"接口位置",indicator:"指示灯位置",traces:"指定走线",rhErrorPct:"湿度误差上限",minFlashKB:"最低 Flash",requireParts:"指定料号",excludeParts:"排除的料件"}
 export const strategies={cost:"成本优先",accuracy:"精度优先",memory:"存储优先"}
@@ -21,6 +22,10 @@ export function money(value,div=1,precision=2) {
  return (value<0?"−":"")+"¥"+qty(scaled/scale)+"."+String(scaled%scale).padStart(precision,"0")
 }
 export const opt=s=>s.result?.report.options[s.option]
+const planTitle=s=>{
+ const title=String(s.run?.brief?.plan?.title||"")
+ return /^(?:智能硬件原型|硬件样机|新产品)$/.test(title)?String(s.run?.state?.project||title):title
+}
 // Module rows are addressed by an array index in the concept view, while
 // saved discovery results may be addressed by their stable functional key or
 // part number. Keep the lookup in one place so the candidate dialog cannot
@@ -83,7 +88,7 @@ export function feed(s) {
  }else if(b.plan){
   const p=b.plan
   const first=b.advice?p.todo:p.todo.length?p.todo.slice(0,2):b.questions.slice(0,1)
-  content=`<p class="plan-title">${h(p.title)} · 初步构想</p><p>${h(p.summary)}</p>
+  content=`<p class="plan-title">${h(planTitle(s))} · 初步构想</p><p>${h(p.summary)}</p>
     ${first.length?'<p class="next-q">'+h(first[0])+'</p>':""}
     ${(first[1]?'<p>'+h(first[1])+'</p>':"")+button("spec","file","查看需求与待确认项","plain-link")}
     ${b.restored?'<p class="muted">已隔离示例板的旧参数，原始版本仍保存在本机。</p>':""}`
@@ -182,8 +187,8 @@ export function preview(s,flow) {
    <div class="zoom well">${square("minus","minus","缩小")}<button class="bare zoom-value" title="重置缩放" data-act="fit">${s.zoom}%</button>${square("plus","plus","放大")}<em></em>${square("rotate","rotate","旋转 90°")}${square("fit","fit","适应画布")}</div>
   </div>
   <section class="overview">
-   ${p?`<div class="row"><h2>${h(p.title)} ${tag("概念板")}</h2>${button("tab","list","候选器件","plain-link",'data-value="bom"')}</div>
-    <div class="plan-chips">${(s.sourced?.rows||p.modules).map((m,j)=>button("module","","<em>"+String(j+1).padStart(2,"0")+"</em>"+h(m.label),"",'data-value="'+j+'"')).join("")}</div>
+   ${p?`<div class="row"><h2>${h(planTitle(s))} ${tag("概念板")}</h2>${button("tab","list","候选器件","plain-link",'data-value="bom"')}</div>
+    <div class="plan-chips">${(s.sourced?.rows||profileModules(classifyProduct(s.run),p.modules)).map((m,j)=>button("module","","<em>"+String(j+1).padStart(2,"0")+"</em>"+h(m.label),"",'data-value="'+j+'"')).join("")}</div>
     <div class="summary-foot"><span>${p.needsPurpose?"先确认主要功能，再细化板上模块":"候选模块待核对，暂不估算整板价格"}</span>${button("spec","arrow","需求清单","plain-link")}</div>`:`
    <div class="row"><div class="row current"><h2>方案概览</h2>${button("compare","","方案 "+String(option+1).padStart(2,"0")+" · "+strategies[s.strategy]+i("down",13),"bare plan-select")}</div>${button("cost","","查看成本明细"+i("arrow",15),"plain-link")}</div>
    ${stats(c,r)}
@@ -194,7 +199,7 @@ export function preview(s,flow) {
 export function conceptParts(s) {
  const p=s.run.brief.plan,quoted=s.moduleQuote,comparing=s.tab==="cost"
  const smt=quoted?.channel==="smt"
- const plan=s.sourced,rows=plan?.rows??p.modules,verified=rows.filter(m=>m.device)
+ const plan=s.sourced,rows=plan?.rows??profileModules(classifyProduct(s.run),p.modules),verified=rows.filter(m=>m.device)
  const external=rows.filter(m=>m.source==="external").length
  const missing=rows.length-verified.length-external
  const discovery=!comparing?'<div class="source-panel"><div><strong>'+(plan?'板上封装已核对 '+verified.length+' / '+(rows.length-external)+' 项'+(external?' · 外购件 '+external+' 项':''):'按产品需求查找器件')+
@@ -223,7 +228,7 @@ export function conceptParts(s) {
     '</td><td>'+(q?.unit?'¥'+h(q.unit):q?"缺价":"—")+(q?.tierMin?'<small>'+qty(q.tierMin)+' 件起</small>':"")+
     (smt&&q?'<small>库存 '+qty(quoted.stocks[m.code])+(q.stock==="short"?" · 不足":"")+'</small>':"")+'</td></tr>'
  }
- return '<section class="scrollpage procurement"><div class="row"><h2>'+(comparing?"批量采购比价":"器件与封装")+' '+tag(h(p.title))+'</h2><div class="row">'+
+ return '<section class="scrollpage procurement"><div class="row"><h2>'+(comparing?"批量采购比价":"器件与封装")+' '+tag(h(planTitle(s)))+'</h2><div class="row">'+
    (comparing?button("tab","list","物料清单","",'data-value="bom"'):button("bulk","bars","批量比价","",count?"":"disabled"))+
    button("inquire","refresh",smt?"刷新 SMT":"SMT 查价","",'data-value="smt" '+(count?"":"disabled"))+
    button("inquire","refresh",quoted&&!smt?"刷新报价":"商城询价",comparing?"primary":"",count?"":"disabled")+'</div></div>'+

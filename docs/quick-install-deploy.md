@@ -45,14 +45,14 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\quick-start.ps
 
 ### 3. 验收并打开
 
-看到 `WishBoard Agent 1.9.13 | HTTP OK` 或更新的版本、测试 `fail 0` 和「桌面版已构建」后，双击桌面 **WishBoard AI 工作站**。也可以从根目录运行 `.\.local\desktop\WishBoard.exe`。请保留整个目录，单拷贝 exe 无法使用。
+看到 `WishBoard Agent 1.9.14 | HTTP OK` 或更新的版本、测试 `fail 0` 和「桌面版已构建」后，双击桌面 **WishBoard AI 工作站**。也可以从根目录运行 `.\.local\desktop\WishBoard.exe`。请保留整个目录，单拷贝 exe 无法使用。
 
 | 检查 | 成功时应看到 |
 | --- | --- |
 | 核对版本 | 「工程 Agent → 经验与复验」显示 Agent 版本。项目名旁的 V1、V2 只表示方案版本 |
 | 打开示例 | 「项目库」打开「刺绣工坊丝线柜」，切到「3D 成品 → 分解」，可选取并取消选取结构件 |
 | 测试原理图 | 安装工程依赖后，在根目录运行下方可选的桌面自测，检查 `schematic export OK`、`engineering log OK` 和 `PASS` |
-| 记录结果 | 运行 `git rev-parse --short HEAD`，记下提交号及测试的 `pass`、`skipped`、`fail`。1.9.13 新装完整依赖时应为 197、0、0 |
+| 记录结果 | 运行 `git rev-parse --short HEAD`，记下提交号及测试的 `pass`、`skipped`、`fail`。1.9.14 新装完整依赖时应为 197、0、0 |
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\desktop\build.ps1 -Smoke
@@ -98,7 +98,7 @@ git pull --ff-only origin main
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\quick-start.ps1 -Mode Desktop -WithSchematic -Verify
 ```
 
-4. 从桌面重新打开，按第三步核对版本。旧项目可在项目库打开。需要复现某个版本时，在另一个新目录用 `git clone --branch agent-v1.9.13` 加上仓库地址和新目录名，安装时加 `-NoShortcut`。
+4. 从桌面重新打开，按第三步核对版本。旧项目可在项目库打开。需要复现某个版本时，在另一个新目录用 `git clone --branch agent-v1.9.14` 加上仓库地址和新目录名，安装时加 `-NoShortcut`。
 
 ## 故障排查
 

@@ -60,15 +60,45 @@ export function requestFor(input:Input) {
   if(design)validateDesign(design);
   const reminders=journal.recall(["intake"]).filter(r=>r.check!=="unknown").map(r=>r.action);
   const notice=reminders.length?"\n根据本机历史失误，优先复核以下事项。\n"+reminders.join("\n"):"";
-  return {policy,instructions:instructions+notice,input:{existing,locks,history,request,...(design?{design}:{})},schema};
+  return {policy,instructions:instructions+notice,input:{existing,locks,history,request,...(design?{design}:{})},schema:outputSchema};
 }
 
 // The schema intentionally uses only this subset for compatibility with model APIs.
 type Rule={type:string,enum?:string[],properties?:Record<string,Rule>,required?:string[],items?:Rule,additionalProperties?:boolean|Rule};
+// The wire format is closed and all properties are required. Keep the storage
+// format sparse so archived replies and prompts do not acquire null fields.
+function strict(rule:Rule):object {
+  if(rule.type==="array")return {type:"array",items:strict(rule.items!)};
+  if(rule.type!=="object")return rule;
+  if(rule.additionalProperties===true)return {type:"array",items:{
+    type:"object",additionalProperties:false,required:["key","value"],
+    properties:{key:{type:"string"},value:{type:["string","number","boolean"]}}}};
+  const properties=Object.fromEntries(Object.entries(rule.properties!).map(([key,child])=>
+    [key,rule.required?.includes(key)?strict(child):{anyOf:[strict(child),{type:"null"}]}]));
+  return {type:"object",properties,required:Object.keys(properties),additionalProperties:false};
+}
+export const outputSchema=strict(schema);
+function sparse(rule:Rule,value:unknown):unknown{
+  if(rule.type==="array"&&Array.isArray(value))return value.map(v=>sparse(rule.items!,v));
+  if(rule.additionalProperties===true&&Array.isArray(value)){
+    const entries=new Map<string,unknown>();
+    for(const item of value){
+      requireTrue(plain(item)&&Object.keys(item).length===2&&typeof item.key==="string"&&!entries.has(item.key),"模型扩展项无效或重复");
+      entries.set(item.key,item.value);
+    }
+    return Object.fromEntries(entries);
+  }
+  if(!rule.properties||!plain(value))return value;
+  return Object.fromEntries(Object.entries(value).flatMap(([k,v])=>{
+    if(!Object.hasOwn(rule.properties!,k))return [[k,v]];
+    if(v===null&&!rule.required?.includes(k))return [];
+    return [[k,sparse(rule.properties![k],v)]];
+  }));
+}
 function check(rule:Rule,value:unknown,path:string) {
   const message="模型输出格式错误，字段 "+path;
   if(rule.type==="object"){
-    requireTrue(plain(value)&&rule.required?.every(key=>Object.hasOwn(value,key)),message);
+    requireTrue(plain(value)&&(rule.required??[]).every(key=>Object.hasOwn(value,key)),message);
     const properties=rule.properties??{};
     for(const [key,v] of Object.entries(value)){
       if(Object.hasOwn(properties,key))check(properties[key],v,path+"."+key);
@@ -77,7 +107,7 @@ function check(rule:Rule,value:unknown,path:string) {
       else throw Error(message+" 含额外字段");
     }
   }else if(rule.type==="array"){
-    requireTrue(Array.isArray(value)&&value.length<=60,message);
+    requireTrue(Array.isArray(value)&&value.length<=(path.startsWith("response.advice.design.")?256:60),message);
     value.forEach(v=>check(rule.items!,v,path+"[]"));
   }else if(rule===schema.properties.facts.items.properties.evidence||rule===schema.properties.advice.properties.decisions.items){
     // sourceQuote checks length, characters and provenance once the shape is known.
@@ -94,6 +124,7 @@ type Reply={facts:{key:string,value:string,evidence:string}[],issues:string[],
 // Models cannot grant approval. A successful structural check is still only intake.
 export function validateReply(input:Input,raw:unknown) {
   requestFor(input);
+  raw=sparse(schema,raw);
   check(schema,raw,"response");
   const {facts:reported,issues,advice:a}=raw as Reply;
   const design=validateDesign(a.design,Boolean(a.schematicReady));
@@ -114,10 +145,11 @@ export function validateReply(input:Input,raw:unknown) {
   const sources=[input.request,...input.history.map(t=>t.user),...(input.history.at(-1)?.decisions??[])];
   requireTrue(a.decisions.length<=12,"设计决定数量超限");
   const decisions=a.decisions.map(d=>sourceQuote(d,sources,300));
+  if(input.design&&!isReadOnly(a.intent))requireTrue(design,"模型改版缺少当前完整设计图，已保留原方案");
   if(a.schematicReady){
     requireTrue(!a.questions.length&&!issues.length,"仍有未决问题，不能声明可以绘图");
     requireTrue((input.existing.function||input.existing.features||changed.has("function")||changed.has("features"))&&
-      a.blocks.some(k=>!["mcu","power","usb","battery","charge"].includes(k)),"用途或输入输出模块尚未明确");
+      (design||a.blocks.some(k=>!["mcu","power","usb","battery","charge"].includes(k))),"用途或输入输出模块尚未明确");
   }
   return {facts,issues,advice:{...a,decisions,...(design?{design}:{})}};
 }

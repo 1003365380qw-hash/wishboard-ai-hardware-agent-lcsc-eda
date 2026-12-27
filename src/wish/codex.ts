@@ -1,10 +1,9 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmdirSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmdirSync, writeFileSync, unlinkSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { isField, numbers, type Extraction, type Fact, type State } from "./types.ts";
-import {policy,requestFor,schema,schemaURL,sourceQuote,validQuote,validateReply,type Intent,type Turn} from "../../skills/wishboard-hardware/scripts/protocol.ts";
+import {policy,requestFor,schema,outputSchema,sourceQuote,validQuote,validateReply,type Intent,type Turn} from "../../skills/wishboard-hardware/scripts/protocol.ts";
 export type {Turn} from "../../skills/wishboard-hardware/scripts/protocol.ts";
 import {blockLabels} from "./ideas.ts";
 import {visibleQuestions} from "./brief.ts";
@@ -126,13 +125,15 @@ export function readEvents(stream:string,text:string,input?:ReturnType<typeof in
 export function withCodex(text:string, prior:State, options:AgentOptions={},history:Turn[]=[]) {
   const requested=agentArgs(options);
   const cwd=mkdtempSync(join(tmpdir(),"wishboard-intake-"));
+  const format=join(cwd,"format.json");
   try {
+    writeFileSync(format,JSON.stringify(outputSchema),{flag:"wx"});
     const started=Date.now();
     const args=[
       "exec","--ephemeral","--skip-git-repo-check","--sandbox","read-only","--ignore-user-config",...transportArgs,
       "--no-subagents","--disable","shell_tool","--disable","apps","--disable","plugins",
       "-c",'web_search="disabled"',"-c",'approval_policy="never"',
-      "--json","--output-schema",fileURLToPath(schemaURL),"-",
+      "--json","--output-schema",format,"-",
     ];
     const selected=options.model||process.env.WISHBOARD_CODEX_MODEL;
     if(requested.length)args.splice(1,0,...requested);
@@ -153,6 +154,6 @@ export function withCodex(text:string, prior:State, options:AgentOptions={},hist
     const model=r.stderr.match(/^model:\s*([\w.\-]+)/mi)?.[1] ?? selected ?? null;
     return {...result, policy, elapsedMs:Date.now()-started,model,requestedEffort:options.effort??null};
   } finally {
-    try { rmdirSync(cwd); } catch { /* 不递归清除 CLI 产生的其他内容。 */ }
+    try { unlinkSync(format);rmdirSync(cwd); } catch { /* 不递归清除 CLI 产生的其他内容。 */ }
   }
 }

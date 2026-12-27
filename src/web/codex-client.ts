@@ -157,7 +157,12 @@ export async function discuss(text:string,prior:State,options:AgentOptions,histo
       if(/ToolCall|commandExecution|webSearch|fileChange/.test(item?.type))throw Error("分析过程中出现工具调用，未保存本次输出。");
     }else message=appendAgentMessage(message,method,params);
     if(method==="turn/completed"){
-      if(params.turn.status!=="completed"||!message)throw Error("Codex 未返回完整答复，请检查额度、网络和模型后重试。");
+      if(params.turn.status!=="completed"||!message){
+        const cause=String(params.turn.error?.message??"");
+        if(/invalid.*schema|response_format|output_schema/i.test(cause))throw Error("Codex 拒绝了设计输出格式，请更新工作站并重试。");
+        if(/usage.limit|rate.limit|quota/i.test(cause))throw Error("Codex 额度或请求频率受限，请稍后重试。");
+        throw Error("Codex 未返回完整答复，请检查额度、网络和模型后重试。");
+      }
       let extraction;
       try{
         const raw=JSON.parse(message);
@@ -167,14 +172,16 @@ export async function discuss(text:string,prior:State,options:AgentOptions,histo
         // side effect, change the user's input or feed model output into instructions.
         const problem=error instanceof SyntaxError?"模型答复不完整":error instanceof Error?error.message:"";
         const unresolved=/未决问题|用途或输入输出模块尚未明确/.test(problem);
-        if((!unresolved&&!/模型|原文|设计决定|追问过多|答复或问题|板框尺寸格式|功能模块重复/.test(problem))||/额外字段|锁定|只读/.test(problem))throw error;
+        const graph=/^(AI 设计|网络|PCB |仿真|原理图准备|模型改版)/.test(problem);
+        if((!graph&&!unresolved&&!/模型|原文|设计决定|追问过多|答复或问题|板框尺寸格式|功能模块重复/.test(problem))||/额外字段|锁定|只读/.test(problem))throw error;
         if(previous)throw Error("模型再次未能准确整理本轮回答。原方案未改动，输入已保留，请重试。");
         noteFailure("intake","模型答复："+problem,digestOf([input.existing,input.locks,text,history]),policy.digest);
         previous=usage;
         usage={input_tokens:0,cached_input_tokens:0,output_tokens:0};
         message="";
         notify("正在重新核对原话和数值");
-        const guidance=unresolved?"判定绘图状态与待确认项矛盾。仅保留影响模块草图的真实阻碍。若 issues 或 questions 非空，必须保留阻碍并设置 schematicReady=false。后续验证计划放进 summary。":
+        const guidance=graph?"复查 design。所有标识用英文字母开头，每个 block.port 必须已声明且只能属于一个网络。校对测试、板框、器件与位号，保留未修改的原设计。":
+          unresolved?"判定绘图状态与待确认项矛盾。仅保留影响模块草图的真实阻碍。若 issues 或 questions 非空，必须保留阻碍并设置 schematicReady=false。后续验证计划放进 summary。":
           /引用|原文|决定/.test(problem)?"逐项引用用户连续原文，保留简繁、标点、编号及换行。":
           "仅用可用的字段名，数值只填数字。控制方式写 controls，全部成本写 productBudgetCny，数量与预算分开。";
         send(4,"turn/start",{threadId,effort:options.effort||undefined,outputSchema:schema,

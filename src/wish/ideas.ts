@@ -296,7 +296,7 @@ export function concept(f:Fields,advice?:import("./types.ts").Advice) {
      const graph=advice.design;
      const knownIds=new Set(graph.blocks.map(block=>block.key).filter(key=>Object.hasOwn(units,key)));
      const undecided=!advice.schematicReady;
-     const raw=physicalModules(f,selectedModules(knownIds,undecided),undecided);
+     const raw=selectedModules(knownIds,undecided);
      const labelsByKey=new Map<string,string[]>();
      for(const block of graph.blocks){
        const list=labelsByKey.get(block.key)??[];
@@ -304,9 +304,7 @@ export function concept(f:Fields,advice?:import("./types.ts").Advice) {
        labelsByKey.set(block.key,list);
      }
      const modules=raw.map(module=>({...module,label:labelsByKey.get(module.key)?.join(" / ")||module.label}));
-     const unknown=[...new Set(graph.blocks.map(block=>block.key).filter(key=>!Object.hasOwn(units,key)))];
-     const todo=[...(advice.questions??(advice.question?[advice.question]:[])),
-       ...unknown.map(key=>"功能块「"+key+"」没有本地物料类别，保留在 AI 设计状态，选型前需确认接口和器件。")];
+     const todo=advice.questions??(advice.question?[advice.question]:[]);
      return {title:graph.title||p||purpose||"新产品",shape:advice.shape,modules,
        designBlocks:graph.blocks.map(block=>({id:block.id,key:block.key,title:block.title,interfaces:block.interfaces})),
        todo:[...new Set(todo)],needsPurpose:false,summary:advice.summary};

@@ -4,6 +4,13 @@ import {decodeModel,intakeRequest} from "../src/wish/codex.ts";
 import {analyze,emptyState} from "../src/wish/analyze.ts";
 import {validateDesign} from "../src/wish/design.ts";
 import {designViews} from "../src/wish/design-pipeline.ts";
+import {validateReply,outputSchema} from "../skills/wishboard-hardware/scripts/protocol.ts";
+import {aiDesignModuleSheet} from "../src/schematic/modules.ts";
+import {checkSections} from "../src/schematic/sections.ts";
+import {drawingOffer,dialog,saveAnswer,confirmDesign} from "../src/wish/dialog.ts";
+import {mkdtempSync,rmSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
 
 const design=(title:string,key:string,net:string)=>validateDesign({version:1,title,purpose:title+"用途",
   blocks:[{id:"mcu",key:"mcu",title:"控制核心",interfaces:["BUS"]},{id:"input1",key,title:"输入功能",interfaces:["BUS"]}],
@@ -59,4 +66,61 @@ test("模型答复把设计图保留到需求草稿和概念计划",()=>{
   assert.equal(result.brief.plan?.designBlocks?.[1].key,"light");
   assert.equal(result.brief.plan?.modules.some(m=>m.key==="soil"),false);
   assert.equal(intakeRequest("把提醒改成夜间闪烁",result.state).input.design?.title,"光照提醒");
+});
+
+test("结构化输出关闭任意属性，只有可选字段可以从 null 恢复，支持中文参数与开放功能块",()=>{
+  function inspect(rule:any){
+    if(rule.type==="object"){
+      assert.equal(rule.additionalProperties,false);
+      assert.deepEqual(rule.required,Object.keys(rule.properties));
+      Object.values(rule.properties).forEach(inspect);
+    }
+    if(rule.items)inspect(rule.items);
+    rule.anyOf?.forEach(inspect);
+  }
+  inspect(outputSchema);
+  const request="做个光强转频率接口",input=intakeRequest(request,emptyState("光频")).input;
+  const d=design("光频转换","optical_converter","LIGHT_BUS");
+  d.blocks[0].parameters=[{key:"采样频率",value:"200 Hz"}];
+  const raw={facts:[{key:"function",value:request,evidence:request}],issues:[],advice:{intent:"design",summary:request,
+    questions:[],blocks:[],shape:"wide",decisions:[],schematicReady:true,design:{...d,board:null,components:null,extensions:[{key:"rate",value:200}]}}};
+  const response=validateReply(input,raw);
+  assert.deepEqual(response.advice.design,{...d,extensions:{rate:200}});
+  assert.throws(()=>validateReply(input,{...raw,issues:null}));
+  assert.throws(()=>validateReply({...input,design:d},{...raw,advice:{...raw.advice,design:null}}),/缺少/);
+});
+
+test("网络只由端点决定，分隔符别名、同名端口、点号 ID 和未接脚不产生假网络",()=>{
+  const d=design("光频转换","optical_converter","LIGHT_BUS");
+  d.blocks[1].id="adc.one";d.blocks[1].interfaces.push("AUX");
+  d.nets[0].endpoints=["mcu:BUS","adc.one/BUS"];
+  const run={...analyze(emptyState("光频"),"做个光频转换器"),unlocked:[]};
+  const {design:sheet,sections}=aiDesignModuleSheet(run,d);
+  assert.deepEqual(sheet.parts.map(p=>p.pins),[{"1":"LIGHT_BUS"},{"1":"LIGHT_BUS","2":"NC"}]);
+  checkSections(sections,sheet.parts.map(p=>({id:p.id,at:sheet.sch.place[p.id]})));
+  assert.throws(()=>validateDesign({...d,nets:[...d.nets,{name:"SHORT",purpose:"冲突",endpoints:["mcu.BUS","adc.one.AUX"]}]}),/重复/);
+  assert.throws(()=>validateDesign({...d,board:{widthMm:20,heightMm:15,layers:2,placements:[{ref:"U1",side:"top",xMm:30,yMm:10,rotationDeg:0}]}}),/板框/);
+});
+
+test("仅改网络与测试也生成新草稿，重开、旧版和锁定板框保持独立",t=>{
+  const cwd=process.cwd(),root=mkdtempSync(join(tmpdir(),"graph-dialog-"));
+  process.chdir(root);
+  t.after(()=>{process.chdir(cwd);rmSync(root,{recursive:true,force:true})});
+  const project="光频",text="光频转换器，测量光强",d=design("光频转换","optical_converter","LIGHT_BUS");
+  const advice={intent:"design" as const,summary:text,question:"",questions:[],blocks:[],shape:"wide",schematicReady:true,design:d};
+  saveAnswer(dialog(project),emptyState(project),text,[],{facts:[{key:"function",value:"测量光强",evidence:"测量光强"}],issues:[],advice});
+  const before=dialog(project);
+  assert.equal(drawingOffer(before)?.kind,"modules");
+  confirmDesign(project,before.anchor);
+  const confirmed=dialog(project);
+  const changed=design("光频转换","optical_converter","LIGHT_ADC");
+  saveAnswer(confirmed,confirmed.run!.state,"调整网络名",[],{facts:[],issues:[],advice:{...advice,intent:"revise",design:changed}});
+  assert.equal(dialog(project).draft,true);
+  assert.equal(dialog(project).run?.brief.design?.nets[0].name,"LIGHT_ADC");
+  assert.equal(dialog(project,1).run?.brief.design?.nets[0].name,"LIGHT_BUS");
+  const prior=structuredClone(confirmed.run!.state);
+  prior.fields.boardMm="40x20";prior.locks=["boardMm"];
+  const r=analyze(prior,"只改测试",{facts:[],issues:[],advice:{...advice,design:{...d,board:{widthMm:55,heightMm:20,layers:2}}}});
+  assert.equal(r.brief.status,"blocked");
+  assert.deepEqual(r.state,prior);
 });

@@ -86,7 +86,8 @@ function add(d:Dialog,record:RecordItem,legacy=false) {
     d.lastDesign=mapped;
   }
   const last=d.lastDesign?.state;
-  const same=last&&keys.every(key=>last.fields[key]===s.fields[key])&&last.locks.length===s.locks.length&&s.locks.every(k=>last.locks.includes(k));
+  const same=last&&keys.every(key=>last.fields[key]===s.fields[key])&&last.locks.length===s.locks.length&&s.locks.every(k=>last.locks.includes(k))
+    &&JSON.stringify(last.design)===JSON.stringify(s.design);
   d.draft=!confirmed&&(!same||!!b.confirmations?.length||JSON.stringify(d.lastDesign?.partDesign)!==JSON.stringify(run.partDesign));
   d.run=d.draft?mapped:d.lastDesign;
 }
@@ -146,7 +147,7 @@ export function viewDialog(d:Dialog) {
   const run=d.run&&{...d.run,brief:{...d.run.brief,questions:visibleQuestions(d.run.brief.questions)}};
   if(run?.brief.plan){
     const p=run.brief.plan;
-    run.brief.plan={...p,modules:physicalModules(run.state.fields,p.modules,p.needsPurpose)
+    run.brief.plan={...p,modules:(run.brief.design?p.modules:physicalModules(run.state.fields,p.modules,p.needsPurpose))
       .map(m=>({...m,device:libraryMatch(m)}))};
   }
   const drawing=drawingOffer(d);
@@ -163,14 +164,15 @@ export function viewDialog(d:Dialog) {
 export function drawingOffer(d:Dialog){
   const b=d.run?.brief,p=b?.plan;
   if(!b||review(d)||b.status==="blocked"||b.conflicts.length)return null;
-  if(p&&(p.needsPurpose||!p.modules.some(m=>!["mcu","power","battery","usb"].includes(m.key))))return null;
+  if(b.design&&(!b.advice?.schematicReady||b.design.blocks.length<2||!b.design.nets.length||!b.design.tests.length))return null;
+  if(p&&!b.design&&(p.needsPurpose||!p.modules.some(m=>!["mcu","power","battery","usb"].includes(m.key))))return null;
   if(!p&&b.status!=="ready_for_review")return null;
   const latest=d.chat.at(-1),requested=wantsSheet(latest?.user??"");
   const delegated=/(?:你|您|自行|自己|幫我|帮我).{0,8}(?:決定|决定|選|选|安排|看著|看着)/.test(b.text);
   const suggested=b.fields.voltageV||b.locks.includes("voltageV")?undefined:
     b.proposedInputV??(delegated?proposedInput(b.advice?.summary??""):undefined);
-  return {kind:p?"modules":"board",suggested,...(p&&d.run&&channelSpec(d.run)?{channel:true}:{}),
-    ...(d.run&&!d.draft&&supportsRTC(d.run)?{rtc:true}:{}),
+  return {kind:p?"modules":"board",suggested,...(!b.design&&p&&d.run&&channelSpec(d.run)?{channel:true}:{}),
+    ...(!b.design&&d.run&&!d.draft&&supportsRTC(d.run)?{rtc:true}:{}),
     ready:!d.draft||requested||!p||!!suggested||!!b.advice?.schematicReady||!b.questions.length};
 }
 export function requestSheet(d:Dialog,text:string) {

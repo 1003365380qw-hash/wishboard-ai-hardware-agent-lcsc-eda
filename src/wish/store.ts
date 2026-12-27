@@ -69,7 +69,7 @@ export function readRevision(project:string, revision:number):{run:Run,dir:strin
       return {run:{...fresh,unlocked:[]},dir};
     }
   }
-  if(!run.brief.plan&&scopeIssue(state.fields,text)&&run.brief.status!=="blocked")
+  if(!run.brief.plan&&(run.brief.design||scopeIssue(state.fields,text))&&run.brief.status!=="blocked")
     run.brief.plan=concept(state.fields,run.brief.advice);
   return {run,dir};
 }

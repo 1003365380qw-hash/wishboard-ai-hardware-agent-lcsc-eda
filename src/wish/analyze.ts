@@ -326,7 +326,7 @@ export function analyze(prior:State, text:string, model?:Extraction, unlock:Fiel
     conflicts.add("同时要求输出和无需输出，请确认。");
   const excluded=new Set(String(fields.excludeOutputs??"").split("、"));
   for(const [label,key] of [["蜂鸣器","buzzer"],["无线通信","wireless"],["本地显示","display"],["灯光提示","led"],["串口","uart"]]){
-    if(excluded.has(label)&&model?.advice?.blocks.includes(key))
+    if(excluded.has(label)&&(model?.advice?.design?.blocks.some(b=>b.key===key)??model?.advice?.blocks.includes(key)))
       conflicts.add("候选方案包含已排除的"+label+"，已停止改动。");
   }
   if(fields.holes===0 && fields.mounting) {
@@ -349,16 +349,22 @@ export function analyze(prior:State, text:string, model?:Extraction, unlock:Fiel
   }
   for (const key of changed) if(locks.has(key) && prior.fields[key]!==undefined) locked(key);
   const changes=changed.map(key=>({key,before:prior.fields[key]??null,after:fields[key]??null}));
+  const design=model?.advice?.design;
+  if(prior.design&&!design)conflicts.add("本次修改缺少更新后的电路设计，已保留原版。请用工程 Agent 重新提交。");
+  if(design?.board){
+    const [w,h]=String(fields.boardMm).split("x").map(Number);
+    if(fields.boardMm&&(w!==design.board.widthMm||h!==design.board.heightMm))conflicts.add("电路设计与已确认板框尺寸不符。");
+    if(fields.layers&&fields.layers!==design.board.layers)conflicts.add("电路设计与已确认板层数不符。");
+  }
   const blocked=conflicts.size>0;
   const boardQuestions=questionsFor(fields);
   const interfaceDraft=model?.advice&&boardQuestions.length&&
     (model.advice.questions?.length||model.advice.schematicReady&&
       model.advice.blocks.some(k=>!["mcu","power","usb","battery"].includes(k)));
-  const plan=scopeIssue(fields,text)||interfaceDraft?concept(fields,model?.advice):undefined;
+  const plan=design||scopeIssue(fields,text)||interfaceDraft?concept(fields,model?.advice):undefined;
   const initialChoice=!!(plan?.needsPurpose&&!fields.function&&!model?.advice);
   const clarification=initialChoice&&plan?[plan.todo[0]]:[...issues,...(plan?.todo??[])];
   const questions=blocked?[]:[...new Set([...clarification,...(initialChoice||plan&&model?.advice?[]:boardQuestions)])];
-  const design=model?.advice?.design??prior.design;
   const state:State=blocked?prior:{...prior,revision:proposed,fields,locks:[...locks],sources,...(design?{design}:{})};
   return {state,brief:{
     project:state.project,revision:state.revision,text,engine:model?"codex":"local",

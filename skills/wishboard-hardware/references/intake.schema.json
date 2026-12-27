@@ -50,7 +50,9 @@
             }},
             "tests":{"type":"array","items":{
               "type":"object","additionalProperties":false,"required":["id","name","stimulus","observe","criterion"],
-              "properties":{"id":{"type":"string"},"name":{"type":"string"},"stimulus":{"type":"string"},"observe":{"type":"string"},"criterion":{"type":"string"}}
+              "properties":{"id":{"type":"string"},"name":{"type":"string"},"stimulus":{"type":"string"},"observe":{"type":"string"},"criterion":{"type":"string"},
+                "probe":{"type":"object","additionalProperties":false,"required":["drive","sense","volts","atMs","minV","maxV"],
+                  "properties":{"drive":{"type":"string"},"sense":{"type":"string"},"volts":{"type":"number"},"atMs":{"type":"number"},"minV":{"type":"number"},"maxV":{"type":"number"}}}}
             }},
             "board":{
               "type":"object","additionalProperties":false,"required":["widthMm","heightMm","layers"],
@@ -72,6 +74,9 @@
               "properties":{
                 "id":{"type":"string"},"role":{"type":"string"},"kind":{"type":"string"},
                 "model":{"type":"string"},"package":{"type":"string"},
+                "block":{"type":"string"},"lcsc":{"type":"string"},"valueSI":{"type":"number"},
+                "pinMap":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["pin","port"],
+                  "properties":{"pin":{"type":"string"},"port":{"type":"string"}}}},
                 "interfaces":{"type":"array","items":{"type":"string"}},
                 "reason":{"type":"string"},
                 "status":{"type":"string","enum":["candidate","selected","unverified","excluded"]}

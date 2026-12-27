@@ -4,6 +4,7 @@ import type {Diagram} from "./design.ts";
 import {addSection,type Section} from "./sections.ts";
 import {csv} from "../parts/csv.ts";
 import type {AiDesign} from "../wish/design.ts";
+import {terminals} from "../wish/terminals.ts";
 import {pcbFromDesign,simulationFromDesign} from "../wish/design-pipeline.ts";
 
 // Port numbers below belong to the module boundary, never to an unverified IC.
@@ -59,38 +60,35 @@ function netFor(key:string,net:string,index:number,count:number){
   return net+index;
 }
 
-// A model-owned graph has no verified package pins yet. Render it as a
-// traceable logical sheet so the preview follows the current request instead
-// of silently selecting the legacy sensor template.
+// Logical symbols and section bounds are generated from the same terminals
+// used by the electrical solver and routing proposal.
 export function aiDesignModuleSheet(run:Run,graph:AiDesign=run.brief.design!){
-  const design:Diagram={name:"WishBoard-AI",pcb:false,sheetNames:["AI_DESIGN"],
-    powers:Object.fromEntries(graph.rails.map(rail=>[rail.name,rail.kind==="ground"?"down":"up"])),
+  const parts=terminals(graph);
+  const design:Diagram={name:"WishBoard-M4",pcb:false,sheetNames:["P1"],
+    powers:Object.fromEntries(graph.nets.filter(n=>n.rail).map(n=>[n.name,graph.rails.find(r=>r.name===n.rail)?.kind==="ground"?"down":"up"])),
     parts:[],sch:{place:{},wires:[],flags:[],ports:[]}};
-  const refs=new Map<string,string>();
-  const names:Record<string,string>={};
-  const endpointNets=(id:string,interfaces:string[])=>{
-    const matching=graph.nets.flatMap(net=>net.endpoints.some(endpoint=>endpoint.split(/[.:/]/,1)[0]===id)?[net.name]:[]);
-    return [...new Set([...matching,...interfaces])];
-  };
-  graph.blocks.forEach((block,index)=>{
-    const ref="U"+(index+1);
-    refs.set(block.id,ref);names[ref]=block.title;
-    const nets=endpointNets(block.id,block.interfaces);
-    const pinNames=nets.length?nets:["UNCONNECTED"];
-    design.parts.push({id:ref,name:block.title,value:block.title,pins:Object.fromEntries(pinNames.map((net,j)=>[String(j+1),net])),
-      pinoutSource:"AI design graph logical interface only",
-      symbol:{name:"WB_AI_"+ref,designator:"U",pitch:200,halfW:500,
-        pins:pinNames.map((net,j)=>(j+1)+":"+net+":B:"+(j<Math.ceil(pinNames.length/2)?"L":"R")),groups:[{name:block.title,pins:pinNames.map((_,j)=>String(j+1))}]}});
-  });
-  graph.blocks.forEach((block,index)=>{
-    const ref=refs.get(block.id)!;
-    design.sch.place[ref]=[260+(index%3)*520,760-Math.floor(index/3)*360,0];
-  });
-  const sections:Section[]=[];
-  graph.blocks.forEach((block,index)=>{
-    const ref=refs.get(block.id)!;
-    const x=260+(index%3)*520,y=760-Math.floor(index/3)*360;
-    addSection(sections,block.title,[ref],x-210,y-160,x+210,y+160);
+  const names:Record<string,string>={},sections:Section[]=[];
+  const cols=Math.min(4,Math.ceil(Math.sqrt(parts.length)));
+  const longest=Math.max(0,...graph.nets.map(n=>n.name.length));
+  const half=Math.max(60,...parts.flatMap(b=>b.pins.map(p=>p.port.length*6+18)));
+  const width=Math.ceil(Math.max(500,2*(half+135+longest*8),...parts.map(p=>p.block.title.length*19+120))/20)*20;
+  const height=140+20*Math.max(2,...parts.map(p=>Math.ceil(p.pins.length/2)));
+  parts.forEach(({ref,block,pins,component},index)=>{
+    if(!pins.length)throw Error("原理图功能分区缺少接口："+block.title);
+    const left=60+(index%cols)*(width+30);
+    const bottom=200+(Math.ceil(parts.length/cols)-1-Math.floor(index/cols))*(height+30);
+    names[ref]=block.title;
+    const portDefs=pins.map(({pin,port},j)=>pin+":"+port+":P:"+(j<Math.ceil(pins.length/2)?"L":"R"));
+    const discrete=pins.length===2&&pins.map(p=>p.pin).sort().join(",")==="1,2"&&
+      (component?.kind==="resistor"&&/^R\d+$/.test(ref)?"RES":component?.kind==="capacitor"&&/^C\d+$/.test(ref)?"CAP":null);
+    const title=discrete&&component?.valueSI?String(component.valueSI)+(discrete==="RES"?" Ω":" F"):
+      block.title.length>10?block.id.slice(0,12):block.title;
+    design.parts.push({id:ref,name:title,value:title,pins:Object.fromEntries(pins.map(p=>[p.pin,p.net])),
+      pinoutSource:"AI logical ports, pending device verification",
+      symbol:discrete||{name:"WB_AI_"+ref,designator:ref.replace(/\d+$/,""),pitch:200,halfW:half*10,
+        pins:portDefs,groups:[{name:"",pins:portDefs}]}});
+    design.sch.place[ref]=[left+width/2,bottom+height/2-20,0];
+    addSection(sections,block.title,[ref],left,bottom,left+width,bottom+height);
   });
   const bom=csv([["位号","功能块","网络","状态"],...design.parts.map(part=>[part.id,names[part.id],Object.values(part.pins).join(" / "),"AI 网表，待核对封装和实际引脚"])]);
   const notes=["本页完全由 AI 设计状态生成，端点表示功能块接口，不代表真实芯片引脚。",

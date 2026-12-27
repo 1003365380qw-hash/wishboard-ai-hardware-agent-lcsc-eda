@@ -28,6 +28,7 @@ export type DesignTest = {
   stimulus:string;
   observe:string;
   criterion:string;
+  probe?:{drive:string,sense:string,volts:number,atMs:number,minV:number,maxV:number};
 };
 
 export type DesignPlacement = {
@@ -51,6 +52,10 @@ export type DesignComponent = {
   kind:string;
   model?:string;
   package?:string;
+  block?:string;
+  lcsc?:string;
+  valueSI?:number;
+  pinMap?:{pin:string,port:string}[];
   interfaces?:string[];
   reason?:string;
   status:"candidate"|"selected"|"unverified"|"excluded";
@@ -138,7 +143,7 @@ function params(value:unknown):DesignParam[]{
   return list(value??[],"block.parameters",16).map((raw,index)=>{
     const p=raw as Record<string,unknown>;
     if(!p||typeof p!=="object")throw Error("AI 设计参数无效");
-    return {key:id(p.key,"block.parameters["+index+"]"),value:text(p.value,"block.parameters["+index+"]",120)};
+    return {key:text(p.key,"block.parameters["+index+"].key",64),value:text(p.value,"block.parameters["+index+"]",120)};
   });
 }
 
@@ -162,19 +167,24 @@ export function validateDesign(raw:unknown,ready=false):AiDesign|undefined{
       ...(v.maxCurrentmA===undefined?{}:{maxCurrentmA:finite(v.maxCurrentmA,"rails.maxCurrentmA",0,1e6)})};
   });
   unique(rails.map(r=>r.name),"rails");
-  const blockIds=new Set(blocks.map(b=>b.id));
+  // Resolve declared ports, including dots in IDs, without splitting at an
+  // arbitrary separator. A port is a terminal, never an extra net name.
+  const ports=new Map<string,string>(),connected=new Set<string>();
+  for(const block of blocks)for(const port of block.interfaces){
+    const key=block.id+"."+port;
+    if(ports.has(key))throw Error("网络端点存在歧义："+key);
+    for(const separator of [".",":","/"])ports.set(block.id+separator+port,key);
+  }
   const railIds=new Set(rails.map(r=>r.name));
   const nets=list(r.nets,"nets",128).map((item,index)=>{
     const n=item as Record<string,unknown>;
     const endpoints=list(n.endpoints,"nets["+index+"].endpoints",32).map((v,j)=>{
-      const endpoint=text(v,"nets["+index+"].endpoints["+j+"]",96);
-      const match=/^([A-Za-z][A-Za-z0-9_.-]*)[.:/]([A-Za-z][A-Za-z0-9_.-]*)$/.exec(endpoint);
-      if(!match)throw Error("网络端点必须写成 block.interface："+endpoint);
-      const owner=match[1];
-      if(!blockIds.has(owner))throw Error("网络端点没有对应功能块："+endpoint);
-      const block=blocks.find(item=>item.id===owner)!;
-      if(!block.interfaces.includes(match[2]))throw Error("网络端点没有对应接口："+endpoint);
-      return endpoint;
+      const endpoint=text(v,"nets["+index+"].endpoints["+j+"]",97);
+      const key=ports.get(endpoint);
+      if(!key)throw Error("网络端点没有对应功能块或接口："+endpoint);
+      if(connected.has(key))throw Error("网络端点重复连接："+key);
+      connected.add(key);
+      return key;
     });
     if(endpoints.length<2)throw Error("网络至少需要两个端点："+String(n.name));
     const rail=n.rail===undefined?undefined:id(n.rail,"nets["+index+"].rail");
@@ -182,17 +192,38 @@ export function validateDesign(raw:unknown,ready=false):AiDesign|undefined{
     return {name:id(n.name,"nets["+index+"]"),purpose:text(n.purpose,"nets["+index+"].purpose"),endpoints, ...(rail?{rail}:{})};
   });
   unique(nets.map(n=>n.name),"nets");
+  if(nets.some(n=>n.name==="NC"||Object.hasOwn(Object.prototype,n.name)))throw Error("网络名称与保留标识冲突");
   const netIds=new Set(nets.map(n=>n.name));
   const tests=list(r.tests,"tests",32).map((item,index)=>{
     const t=item as Record<string,unknown>;
+    let probe:DesignTest["probe"];
+    if(t.probe!==undefined){
+      const p=t.probe as Record<string,unknown>;
+      const drive=id(p.drive,"probe.drive"),sense=id(p.sense,"probe.sense");
+      if(!netIds.has(drive)||!netIds.has(sense)||drive===sense)throw Error("仿真激励和测量必须引用两个不同的已有网络");
+      probe={drive,sense,volts:finite(p.volts,"probe.volts",-1000,1000),atMs:finite(p.atMs,"probe.atMs"),
+        minV:finite(p.minV,"probe.minV",-1000,1000),maxV:finite(p.maxV,"probe.maxV",-1000,1000)};
+      if(probe.minV>probe.maxV)throw Error("仿真测试电压区间无效");
+    }
     return {id:id(t.id,"tests["+index+"]"),name:text(t.name,"tests["+index+"].name"),stimulus:text(t.stimulus,"tests["+index+"].stimulus"),
-      observe:text(t.observe,"tests["+index+"].observe"),criterion:text(t.criterion,"tests["+index+"].criterion")};
+      observe:text(t.observe,"tests["+index+"].observe"),criterion:text(t.criterion,"tests["+index+"].criterion"),...(probe?{probe}:{})};
   });
   unique(tests.map(t=>t.id),"tests");
   const components=r.components===undefined?undefined:list(r.components,"components",128).map((item,index)=>{
     const c=item as Record<string,unknown>;
+    const block=c.block===undefined?undefined:blocks.find(b=>b.id===c.block);
+    if(c.block!==undefined&&!block)throw Error("AI 设计器件引用了未知功能块");
+    const pinMap=c.pinMap===undefined?undefined:list(c.pinMap,"pinMap",128).map(raw=>{
+      const m=raw as Record<string,unknown>,pin=text(m.pin,"pinMap.pin",12),port=id(m.port,"pinMap.port");
+      if(!/^[A-Za-z0-9_-]+$/.test(pin)||!block?.interfaces.includes(port))throw Error("AI 设计器件引脚或接口无效");
+      return {pin,port};
+    });
+    if(pinMap)unique(pinMap.map(p=>p.pin),"pinMap.pin");
+    if(c.lcsc!==undefined&&!/^C[1-9]\d{1,10}$/.test(text(c.lcsc,"lcsc")))throw Error("AI 设计器件料号无效");
     return {id:id(c.id,"components["+index+"]"),role:text(c.role,"components["+index+"].role"),
       kind:text(c.kind,"components["+index+"].kind"),
+      ...(block?{block:block.id}:{}),...(pinMap?{pinMap}:{}),...(c.lcsc?{lcsc:String(c.lcsc)}:{}),
+      ...(c.valueSI===undefined?{}:{valueSI:finite(c.valueSI,"valueSI",1e-15,1e12)}),
       ...(c.model===undefined?{}:{model:text(c.model,"components["+index+"].model",160)}),
       ...(c.package===undefined?{}:{package:text(c.package,"components["+index+"].package",120)}),
       ...(c.interfaces===undefined?{}:{interfaces:unique(list(c.interfaces,"components["+index+"].interfaces",32).map((v,j)=>id(v,"components["+index+"].interfaces["+j+"]")),"component.interfaces")}),
@@ -253,7 +284,12 @@ export function validateDesign(raw:unknown,ready=false):AiDesign|undefined{
       if(!netIds.has(route.net))throw Error("PCB 走线引用了未知网络："+String(route.net));
       return {net:id(route.net,"board.routes["+index+"]"),layer,widthMm:finite(route.widthMm,"board.routes.widthMm",0.05,20),points};
     });
-    board={widthMm:finite(b.widthMm,"board.widthMm",1,5000),heightMm:finite(b.heightMm,"board.heightMm",1,5000),layers,
+    const widthMm=finite(b.widthMm,"board.widthMm",1,5000),heightMm=finite(b.heightMm,"board.heightMm",1,5000);
+    unique(placements.map(p=>p.ref),"board.placements");
+    for(const point of [...placements,...routes.flatMap(r=>r.points)]){
+      if(point.xMm>widthMm||point.yMm>heightMm)throw Error("PCB 坐标超出板框");
+    }
+    board={widthMm,heightMm,layers,
       ...(placements.length?{placements}:{}),...(routes.length?{routes}:{}),
       ...(b.constraints===undefined?{}:{constraints:list(b.constraints,"board.constraints",32).map((v,j)=>text(v,"board.constraints["+j+"]"))})};
   }

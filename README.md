@@ -2,7 +2,7 @@
 
 #嘉立创EDA AI生态热身赛
 
-[快速安装与部署教程](docs/quick-install-deploy.md) · [Agent 1.9.12 更新与验收](docs/agent-1.9.12.md) · [桌面操作指南](docs/desktop.md)
+[快速安装与部署教程](docs/quick-install-deploy.md) · [Agent 1.9.13 更新与验收](docs/agent-1.9.13.md) · [桌面操作指南](docs/desktop.md)
 
 **让你的 AI 帮你安装**　把下面的说明和命令一起复制给能在本机执行命令的 AI 助手。只想自己动手时，直接看[三步安装](docs/quick-install-deploy.md#三步安装)。
 

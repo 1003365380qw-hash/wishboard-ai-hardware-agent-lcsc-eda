@@ -2,12 +2,21 @@ import {button,h,square} from "./views.js"
 import {icon as i} from "./icons.js"
 import {chargingIntent} from "./product-intent.js"
 import {mountStudio} from "./print-studio.js"
+import {classifyProduct,productSource} from "./product-profile.js"
 
 export function productSpec(run,flow){
  const f=run.state.fields,p=run.brief.plan
- const name=String(f.product||p?.title||f.function||"硬件样机")
- const text=name+" "+(f.function||"")
- const has=key=>!!p?.modules?.some(m=>m.key===key)
+ const source=productSource(run)
+ const generic=/^(?:智能硬件原型|硬件样机|新产品)$/i.test(String(f.product||""))
+ const name=String(generic?(run.state.project||p?.title||f.function):f.product||p?.title||f.function||run.state.project||"硬件样机")
+ const text=source+" "+name
+ const detected=classifyProduct(run)
+ const genericPlan=!!p?.modules?.length&&p.modules.every(m=>["mcu","power","display","led"].includes(m.key))
+ const inferred={
+  cup:["probe","display","timer"],sensor:["hall","buzzer","led"],clock:["display","clock","button"],
+  light:["hall","led","light"],plant:["soil","drive","level","led"],feeder:["ir","motor","scale","display"]
+ }[detected]??["mcu","power","display","led"]
+ const has=key=>genericPlan?inferred.includes(key):!!p?.modules?.some(m=>m.key===key)
  const shell=flow?.shell?.tray&&flow?.shell?.lid?flow.shell:null
  const dimensions=shell?.metrics?.sizeMm
  const form=[text,f.enclosure,f.features].join(" ")
@@ -15,16 +24,11 @@ export function productSpec(run,flow){
  const wired=/[线線]控|有[线線]|外接按[鍵键]/.test(controls)&&!/(?:不要|[无無]需|取消|不[用含])(?:有[线線]|[线線]控)/.test(controls)
  const oval=/跳[蛋彈弹]|[震振][动動]蛋|[卵蛋][形型]|[椭橢][圆圓]球|[鸽鴿]子蛋/.test(form)||has("motor")&&/(?:[雞鸡]蛋|[椭橢][圆圓]形)/.test(form)
  const dock=chargingIntent(f)
- const kind=dock.enabled?"station":shell?"engineering":oval?"ovoid":/喂食|餵食|投饵|投餌|投喂|投餵/.test(text)?"feeder":
-   /水杯|保温杯|保溫杯|杯盖|杯蓋|饮水杯/.test(text)?"cup":
-   /闹钟|鬧鐘|閙钟|闹铃|時鐘|时钟|鬧鍾|计时器|計時器|倒计时|倒計時/.test(text)?"clock":
-   /浇水|澆水|灌溉|花盆|土壤|植物/.test(text)?"plant":
-   /电子秤|電子秤|厨房秤|廚房秤|磅秤|稱重器/.test(text)?"scale":
-   /尾灯|尾燈|车灯|車燈/.test(text)?"light":has("hid")?"pad":p?.shape==="disc"?"disc":"case"
+ const kind=dock.enabled?"station":shell?"engineering":oval?"ovoid":detected!=="case"?detected:has("hid")?"pad":p?.shape==="disc"?"disc":"case"
  const size=String(f.boardMm||"").split("x").map(Number)
  const aspect=size[0]&&size[1]?Math.min(3.8,Math.max(.65,size[0]/size[1])):({square:1,long:2.5,wide:1.7}[p?.shape]||1.74)
  const oxygen=/溶[解]?氧|溶解[态態]氧/.test(text+f.features)
- const screen=has("display")||/OLED|屏幕|显示|顯示/i.test(String(f.outputs||""))||kind==="feeder"&&/顯示|显示/.test(text)
+ const screen=/OLED|LCD|屏幕|显示|顯示|数码管|數碼管/i.test(text)||has("display")&&["cup","clock","feeder"].includes(kind)
  const probe=has("probe")||/水温|水溫/.test(text)
  const keys=has("button")||/按键|按鍵/.test(f.features)
  const parts={
@@ -33,7 +37,7 @@ export function productSpec(run,flow){
   feeder:["储料仓",has("scale")?"称重出料机构":"定量出料口",...(screen?["显示面板"]:[]),...(keys?["机身按键"]:[]),...(probe?["水温探头"]:[]),...(oxygen?["溶氧探头"]:[])],
   engineering:["盖板","电路板","底座"],cup:["保温杯身",screen?"数显杯盖":"密封盖"],
   plant:["控制器","水泵接口","土壤探针"],clock:[screen?"显示面板":"状态光带","控制旋钮","底座"],
-  scale:["秤盘","读数面板","称重底座"],light:["导光罩","固定支架"],pad:["控制按键","外壳"],
+  scale:["秤盘","读数面板","称重底座"],light:["导光罩","固定支架","状态灯窗"],sensor:["磁簧感应仓","报警蜂鸣器","状态灯窗"],pad:["控制按键","外壳"],
   disc:["圆形外壳","指示环"],case:["上下盖",screen?"显示面板":"指示灯",...(has("button")?["控制键"]:[]),"接口"]
  }[kind]
  return {name,kind,aspect,parts,shell,layout:flow?.layout,dimensions,screen,probe,oxygen,keys,

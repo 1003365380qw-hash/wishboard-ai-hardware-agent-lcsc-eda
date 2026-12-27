@@ -167,7 +167,7 @@ export function preview(s,flow) {
  const [width,height]=String(f.boardMm).split("x").map(Number)
  const assembly=population(s,flow)
  const note=assembly?assembly.parts.length+" 个位号 · "+(assembly.placed?"实际布局 · 封装外形示意":flow?.plan?"原理图分区示意 · 未绑定封装":"预计分区 · 未绑定封装"):p?"功能示意 · 器件待验证":"布局示意，非实际 PCB"
- const board=assembly?populationSvg(assembly,view,s.labels):p?conceptSvg(f,p,view,s.labels):boardSvg({choice:c,points:f.points,width,height,holes:f.holes,view})
+ const board=assembly?populationSvg(assembly,view,s.labels):p?conceptSvg(f,p,view,s.labels,s.run):boardSvg({choice:c,points:f.points,width,height,holes:f.holes,view})
  return `<div class="canvas ${view==="top"?"top-view":""}" id="canvas">
    <div class="boardwrap" id="boardwrap">${board}</div>
    <div class="modes well">

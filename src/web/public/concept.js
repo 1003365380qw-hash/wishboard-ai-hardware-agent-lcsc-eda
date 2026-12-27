@@ -1,3 +1,5 @@
+import {classifyProduct} from "./product-profile.js"
+
 // 只绘制功能块。形状由应用、输入输出和用户给出的长宽共同决定，不生成焊盘或布线数据。
 const rep=(n,f)=>Array.from({length:n},(_,i)=>f(i)).join("")
 const R=(x,y,w,h,r,c)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${c}"/>`
@@ -27,8 +29,23 @@ function block(key) {
   default:return pad+R(-42,-27,84,59,3,"#091519")+R(-42,-31,84,57,4,black)+C(-34,-23,3,"#929ea2")+T(0,1,"W "+codes[key],12,"#c3d1de")
  }
 }
-export function conceptSvg(f,plan,view="iso",labels=true){
- const {shape,modules}=plan
+function profileModules(kind,modules){
+ const generic=modules.length&&modules.every(m=>["mcu","power","display","led"].includes(m.key))
+ if(!generic)return modules
+ const keys={
+  cup:["mcu","probe","display","timer","power"],
+  sensor:["mcu","hall","buzzer","led","wireless","power"],
+  clock:["mcu","ir","display","clock","button","power"],
+  light:["mcu","hall","led","light","power"],
+  plant:["mcu","soil","drive","level","led","power"],
+  feeder:["mcu","ir","motor","scale","display","power"]
+ }[kind]
+ return keys?keys.map(key=>({key,label:key})):modules
+}
+export function conceptSvg(f,plan,view="iso",labels=true,run){
+ const kind=run?classifyProduct(run):"case"
+ const shape=({cup:"disc",sensor:"long",clock:"square",light:"long",plant:"long",feeder:"wide"}[kind])||plan.shape
+ const modules=profileModules(kind,plan.modules)
  const [a,b]=String(f.boardMm||"").split("x").map(Number)
  const round=shape==="disc"&&!a
  const ratio=a&&b?Math.min(2.6,Math.max(.62,a/b)):shape==="long"?2.45:shape==="wide"?1.72:1

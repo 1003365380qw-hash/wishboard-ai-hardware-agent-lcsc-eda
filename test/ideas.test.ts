@@ -78,3 +78,15 @@ test("模型输入有边界，建议与确定的需求分开记录",()=>{
  assert.deepEqual(brief.questions,[advice.question]);
  assert.throws(()=>decodeModel({facts:[],issues:[],advice:{...advice,shape:"other"}},text));
 });
+
+test("首轮模型返回通用产品名时保留原文识别的产品与功能",()=>{
+ const text="我想做一只智能水杯，显示水温并定时提醒喝水，Type-C 5V 供电。";
+ const model=decodeModel({facts:[
+   {key:"product",value:"智能硬件原型",evidence:text},
+   {key:"function",value:"监测并提示状态",evidence:text}
+ ],issues:[],advice:{summary:"已整理",question:"",shape:"square",blocks:["mcu","power","display","led"]}},text);
+ const {state,brief}=analyze(emptyState("新项目"),text,model);
+ assert.equal(state.fields.product,"智能水杯");
+ assert.match(String(state.fields.function),/水温|喝水/);
+ assert.equal(brief.plan?.shape,"square");
+});

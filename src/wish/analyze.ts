@@ -109,6 +109,13 @@ function confirmInterpretation(f:Fact){
 function collect(text:string, prior:State, model?:Extraction) {
   const confirmations:NonNullable<Brief["confirmations"]>=[];
   const local=extractLocal(text,prior);
+  // The model sometimes collapses a concrete first-turn product into the
+  // generic labels used by the starter plan. Keep the local product identity
+  // extracted from the original sentence so later renderers can distinguish
+  // the project without changing an existing revision.
+  const inferredIdentity=!prior.revision
+    ? extraFacts(text,prior,local.facts).filter(f=>f.key==="product"||f.key==="function")
+    : [];
   if(!model?.advice) local.facts.push(...extraFacts(text,prior,local.facts));
   else {
     // 型号、数量、锁定及电气条件继续复核，语义和本轮设计决策交给模型。
@@ -126,9 +133,7 @@ function collect(text:string, prior:State, model?:Extraction) {
        [...model.issues,...(model.advice.questions??[])].some(q=>scopeUnclear(q)||/整机.*(?:单板|元件)|单板.*整机/.test(simplify(q)))&&
        !model.facts.some(f=>f.key==="budgetCny"))
       local.facts=local.facts.filter(f=>f.key!=="budgetCny");
-    if(!prior.revision&&!model.facts.some(f=>f.key==="product")){
-      local.facts.push(...extraFacts(text,prior,local.facts).filter(f=>f.key==="product"));
-    }
+    if(!prior.revision) local.facts.push(...inferredIdentity);
   }
   // 多功能需求优先保留原用途，附加功能随本轮 features 一并记录。
   const functions=local.facts.filter(v=>v.key==="function");
@@ -142,6 +147,8 @@ function collect(text:string, prior:State, model?:Extraction) {
     for (const issue of model.issues) issues.add(issue);
     for (const f of model.facts) {
       if(!text.includes(f.evidence) || !f.evidence) throw Error("未找到模型事实的原文依据");
+      const inferred=inferredIdentity.find(a=>a.key===f.key);
+      if(inferred&&["智能硬件原型","硬件样机","监测并提示状态","监测状态"].includes(String(f.value))) continue;
       const existing=local.facts.filter(a=>a.key===f.key);
       if (f.key==="lock") {
         if(!isField(f.value)) throw Error("锁定目标无效");

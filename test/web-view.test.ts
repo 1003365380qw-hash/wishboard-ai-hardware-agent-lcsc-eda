@@ -62,6 +62,30 @@ test("3D 成品根据当前产品、功能与工程网格选择不同结构",asy
  assert.deepEqual(result.dimensions,[69,40,16.5]);
 });
 
+test("旧项目的通用字段也按原始项目名称生成不同 PCB 概念和外观类型",async()=>{
+ const {productSpec}=await import(new URL("product.js",dir).href);
+ const {conceptSvg}=await import(new URL("concept.js",dir).href);
+ const names=[
+   ["智能水杯-11","我想做一只智能水杯，显示水温并定时提醒喝水","cup"],
+   ["门窗感应器","我想做一块门窗开合报警板，磁簧开关输入，蜂鸣器和红灯输出","sensor"],
+   ["手冲滴水计数器-7","我想做一个手冲滴水计数器，用红外感测并显示滴数","clock"],
+   ["一个暗房门口佔用灯-8","我想做一个暗房门口佔用灯，用红绿灯显示占用状态","light"],
+   ["植物养护器-8","我想做一个盆栽缺水提示器，用土壤湿度测点和水泵接口","plant"]
+ ] as const;
+ const kinds:string[]=[],boards:string[]=[];
+ for(const [project,text,expected] of names){
+   const run={state:{project,fields:{product:"智能硬件原型",function:"监测并提示状态",boardMm:"60x35",holes:2}},
+     brief:{project,text,plan:{title:"智能硬件原型",shape:"square",modules:["mcu","power","display","led"].map(key=>({key}))}}};
+   const spec=productSpec(run);
+   kinds.push(spec.kind);assert.equal(spec.kind,expected);
+   const svg=conceptSvg(run.state.fields,run.brief.plan,"top",true,run);
+   boards.push(svg);
+   assert.match(svg,new RegExp(`data-block="${expected === "cup" ? "probe" : expected === "sensor" ? "hall" : expected === "clock" ? "ir" : expected === "light" ? "light" : "soil"}"`));
+ }
+ assert.equal(new Set(kinds).size,5);
+ assert.equal(new Set(boards).size,5);
+});
+
 test("更换模型后仅保留该模型支持的思考深度，默认模型不发深度",async()=>{
  const {choosePreference}=await import(new URL("model-menu.js",dir).href);
  const s={models:[{id:"X",efforts:["low","medium","high"],preferred:"medium"},

@@ -48,6 +48,7 @@ export function prepareEditor(dir:string,stage:Stage){
  const name=d.sheetNames[0]+".esch2";
  if(basename(name)!==name||!/^[\w-]+\.esch2$/.test(name))throw Error("原理图名称无效");
  const sheet=join("sch","Schematic1",name);
+ if(stage==="pcb"&&info.graph)throw Error("当前 AI 设计只有布局研究，尚未生成原生 PCB。");
  const fixture=stage==="pcb"&&!!info.modules;
  if(stage==="pcb"&&!fixture&&!info.engineering&&!info.channelBoard)throw Error("该方案尚未生成 PCB");
  const label=fixture?"review-interconnect-v2":"review-drawing";

@@ -5,6 +5,7 @@ import {journal} from "./experience.ts";
 import catalog from "../references/catalog.json" with {type:"json"};
 import schema from "../references/intake.schema.json" with {type:"json"};
 import {validateDesign, type AiDesign} from "../../../src/wish/design.ts";
+import {library} from "../../../src/engineering/graph-parts.ts";
 
 export {schema};
 export const schemaURL=new URL("../references/intake.schema.json",import.meta.url);
@@ -20,6 +21,7 @@ const instructions=[
   read("../references/regression.md").split("## 本机记录")[0].trim(),
   read("../references/intake.md"),read("../references/product-design.md").split("## 工作站执行")[0],
   read("../references/design-contract.md"),JSON.stringify(catalog),
+  "以下为可供布局研究的已缓存焊盘和标称参数。仅在符合当前需求时使用，允许选用表外器件。明确选用时填写 selected、block、位号、model、lcsc、package、pinMap，阻容填 valueSI。selected 仅表示方案选用，尚待原生验证。"+JSON.stringify(library),
 ].join("\n\n");
 // Keep a reproducible identifier for the exact instructions, schema and gates.
 // Normalize line endings so the same checkout works on Windows and Unix.

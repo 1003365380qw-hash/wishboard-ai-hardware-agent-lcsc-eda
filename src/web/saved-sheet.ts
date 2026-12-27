@@ -9,6 +9,8 @@ import {digestOf,journal,noteFailure,type Check} from "../../skills/wishboard-ha
 import {channelSpec} from "../engineering/channels.ts";
 import {readBoardArt} from "../engineering/board-art.ts";
 import {physicalModules} from "../wish/ideas.ts";
+import {graphStudy} from "../engineering/graph-study.ts";
+import {isDeepStrictEqual} from "node:util";
 
 // A drawing belongs to one confirmed module design. Follow-up questions leave
 // that identity intact. Drafts and other revisions never inherit a drawing.
@@ -47,7 +49,7 @@ export function loadSheet(run:Run,suggested?:number){
     if(typeof name!=="string"||!/^design-[A-Za-z0-9]{6}$/.test(name))invalid("恢复索引异常");
     const dir=join(root,name);
     if(!directory(dir)||!["frames.json","summary.json","design.json","WishBoard-M4.zip"].every(f=>file(join(dir,f))))invalid("恢复工程缺少文件");
-    const {info}=JSON.parse(readFileSync(join(dir,"summary.json"),"utf8"));
+    const {info,nets}=JSON.parse(readFileSync(join(dir,"summary.json"),"utf8"));
     // Superseded formats require regeneration and are not new failures.
     // The last module-only format has the same sections and geometry. Preserve
     // the original policy label and apply every readback gate below. This
@@ -60,6 +62,12 @@ export function loadSheet(run:Run,suggested?:number){
       (info.policy?.version==="1.6.0"&&info.policy.digest==="ec3c4235604e811e4318bc0195b7441d5fff144033608ee2c938e5f94cb4e007"))&&
       info.modules&&!info.channelBoard&&!info.engineering&&!info.manufacturingReady;
     if(info.policy?.digest!==policy.digest&&!legacyModule)return;
+    if(run.brief.design||info.graph){
+      check="netlist";
+      if(!run.brief.design||!info.graph)return;
+      const study=graphStudy(run.brief.design,nets,run.state.fields.holes);
+      if(!isDeepStrictEqual(JSON.parse(JSON.stringify(study)),info.graph))invalid("恢复设计、测试或布线结果不符");
+    }
     const bytes=readFileSync(join(dir,"frames.json"));
     if(createHash("sha256").update(bytes).digest("hex")!==digest)invalid("恢复图纸帧校验失败");
     if(archiveDigest(dir)!==archive)invalid("恢复工程包校验失败");

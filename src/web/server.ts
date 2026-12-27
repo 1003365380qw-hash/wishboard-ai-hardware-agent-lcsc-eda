@@ -131,7 +131,7 @@ export function createServer() {
     };
     const layers=info.engineering?.layers??info.channelBoard?.layers??2;
     let study,studyError;
-    if(info.modules){
+    if(info.modules&&!info.graph){
       try{study=studyFor(dir)}
       catch(e){studyError=e instanceof Error?e.message:"互连试验板未生成"}
     }

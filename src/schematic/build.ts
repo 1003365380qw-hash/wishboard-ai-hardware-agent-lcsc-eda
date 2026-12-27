@@ -6,6 +6,7 @@ import {join} from "node:path";
 import {crc32,deflateRawSync} from "node:zlib";
 import {defineSchematic,wireSheet,type Diagram} from "./design.ts";
 import {moduleDesign} from "./modules.ts";
+import {graphStudy} from "../engineering/graph-study.ts";
 import type {Run} from "../wish/store.ts";
 import type {Choice} from "../parts/types.ts";
 import {bill} from "../parts/csv.ts";
@@ -194,7 +195,7 @@ export function buildModuleSheet(run:Run,suggested?:number,notify:Progress=()=>{
  const aiGraph=run.brief.design;
  if(aiGraph){
    const {design,bom,notes,sections}=moduleDesign(run,suggested);
-   return buildProject(task,design,bom,sections,false,undefined,progress,{revision:run.state.revision,title:run.brief.plan?.title??aiGraph.title,notes});
+   return buildProject(task,design,bom,sections,false,undefined,progress,{revision:run.state.revision,title:aiGraph.title,notes},undefined,undefined,run);
  }
  const spec=channelSpec(run);
  if(spec){
@@ -213,7 +214,7 @@ export function buildRTC(run:Run,notify:Progress=()=>{}){
  });
 }
 function buildProject(task:string,design:Diagram,bom:string,sections:Section[],official:boolean,spec:BoardSpec|undefined,progress:Progress,
- modules?:{revision:number,title:string,notes:string[]},channel?:ReturnType<typeof channelPlan>,rtc?:ReturnType<typeof rtcPlan>) {
+ modules?:{revision:number,title:string,notes:string[]},channel?:ReturnType<typeof channelPlan>,rtc?:ReturnType<typeof rtcPlan>,aiRun?:Run) {
  progress("核对器件与原理图连接");
  if(spec&&!official)throw Error("工程布线需要嘉立创专业版系统库");
  if(!available())throw Error("未发现 easyeda-eprj3 工程技能，请按工作台指南安装。");
@@ -337,6 +338,8 @@ function buildProject(task:string,design:Diagram,bom:string,sections:Section[],o
  if(native&&(!native.passed||result.schDrc?.total!==0))
    throw Error("客户端电气检查未通过，已停止导出。请查看本机 runs/schematics 下的检查报告。");
  progress("引脚与网表复核完成",{kind:"gate",key:"netlist"});
+ if(aiRun)progress("按本版网表核对测试、器件和布局");
+ const graph=aiRun?.brief.design?graphStudy(aiRun.brief.design,nets,aiRun.state.fields.holes):undefined;
  if(layout){
    progress("复核 PCB、制板文件与装配");
    const drc=run("drc","--dir",project,"--routed","--design",source,"--json");
@@ -353,7 +356,7 @@ function buildProject(task:string,design:Diagram,bom:string,sections:Section[],o
  const info={policy,parts:design.parts.length,nets:Object.keys(nets).length,wires:design.sch.wires.length,modules,sections,
    ercErrors:result.erc.errors.length,ercWarnings:result.erc.warnings.length,layoutScore:result.lint.score,netMatch:check.ok,
    nativeVerified:!!native?.passed,readback,drawing,
-   engineering,channelBoard,rtcBoard,
+   engineering,channelBoard,rtcBoard,...(graph?{graph}:{}),
    pending:rtcBoard?["供电与总线实测","排针装配与坐标角度","外部主控固件","整机集成与实样测试"]:channelBoard?[...(channelBoard.gerber.verified?[]:["Gerber 与钻孔比对"]),"物料与封装实物匹配","额定值及容差","负载和实测波形","可制造性复审"]:
      engineering?[...(engineering.gerber?.verified?[]:["Gerber 与钻孔比对"]),"完整器件模型与实测波形","外壳实物试装","回流与可制造性复审"]:
      [...(modules?["器件选型与真实引脚核对","封装匹配"]:[]),"电路仿真","PCB 布局布线与连通性","PCB DRC","Gerber 与钻孔比对","外壳配合","实物测试"],

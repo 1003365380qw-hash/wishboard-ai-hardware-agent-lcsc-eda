@@ -36,6 +36,21 @@ test("模块原理图按本项目的输入与执行机构布网，区分逻辑�
  }
 });
 
+test("重复传感器、执行器和控制件必须展开为独立位号与网络",()=>{
+ const r=example("auto");
+ r.brief.fields={function:"4支土壤湿度探头分别独立控制4个水泵",controls:"4个手动按键",points:4,voltageV:12};
+ r.brief.plan=concept(r.brief.fields,{blocks:["soil","drive","button"],shape:"wide",question:"",summary:""});
+ const {design,notes}=moduleDesign(r);
+ const values=design.parts.map(p=>p.value);
+ assert.equal(values.filter(v=>v.startsWith("土壤探头 ")).length,4);
+ assert.equal(values.filter(v=>v.startsWith("负载驱动 ")).length,4);
+ assert.equal(values.filter(v=>v.startsWith("按键输入 ")).length,4);
+ const main=design.parts.find(p=>p.value==="主控接口")!;
+ for(const n of ["SOIL_ADC1","SOIL_ADC2","SOIL_ADC3","SOIL_ADC4","LOAD_EN1","LOAD_EN2","LOAD_EN3","LOAD_EN4","KEY_IN1","KEY_IN2","KEY_IN3","KEY_IN4"])
+   assert.ok(Object.values(main.pins).includes(n),n);
+ assert.ok(notes.some(n=>n.includes("4 个独立通道")));
+});
+
 test("Agent 强制按功能分区，喂食器的八个区覆盖全部位号且关键接口归属正确",()=>{
  const r=example("auto");
  assert.match(modelPrompt("请接着画",r.state),/原理图必须按功能分区/);

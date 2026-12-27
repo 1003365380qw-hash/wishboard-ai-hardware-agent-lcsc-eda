@@ -862,6 +862,8 @@ async function produce(value) {
  s.product=false
  const {result,option}=s
  const modules=value==="modules"
+ if(!modules&&!result?.files?.["selection.json"])
+   throw Error("当前方案是模块原理图草稿，尚无可用于整机布线的选型快照。请先完成真实器件、封装和引脚核对，再生成工程。");
  const request=modules?{kind:"modules",project:s.project,revision:rev(),anchor:s.anchor}:
    {selection:result.files["selection.json"],index:option,official:value!=="draft",engineering:value==="engineering"}
  if(!modules)result.flows??={}

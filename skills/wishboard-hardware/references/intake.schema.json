@@ -16,7 +16,7 @@
         "schematicReady":{"type":"boolean"},
         "questions":{"type":"array","items":{"type":"string"}},
         "decisions":{"type":"array","items":{"type":"string"}},
-        "blocks":{"type":"array","items":{"type":"string","enum":["pressure","scanner","signal","servo","comm","sound","mcu","power","button","clock","led","display","scale","motion","drive","motor","probe","oxygen","soil","level","hid","wireless","light","hall","slot","memory","env","gas","charge","timer","dial","touch","buzzer","vibration","baro","mic","audio","range","rfid","adc","ir","uart","usb","phoneTx","budsTx","watchTx","tabletOut","battery"]}},
+        "blocks":{"type":"array","items":{"type":"string","enum":["pressure","scanner","signal","servo","comm","sound","mcu","power","button","clock","led","display","scale","motion","drive","motor","probe","oxygen","soil","level","limit","hid","wireless","light","hall","slot","memory","env","gas","charge","timer","dial","touch","buzzer","vibration","baro","mic","audio","range","rfid","adc","ir","uart","usb","phoneTx","budsTx","watchTx","tabletOut","battery"]}},
         "shape":{"type":"string","enum":["disc","square","wide","long"]}
       }
     },

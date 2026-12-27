@@ -36,6 +36,16 @@ test("原理图入口随准备状态出现，允许继续完善，历史版和�
  assert.doesNotMatch(drawingPrompt({...s,refining:true}),/是否生成原理图/);
 });
 
+test("模块原理图完成后不显示伪造的整机工程入口",async()=>{
+ const {drawingPrompt}=await import(new URL("agent.js",dir).href);
+ const s={run:{state:{fields:{voltageV:12}},brief:{plan:{}}},drawing:{kind:"modules",ready:true},versions:[{}],draft:false,
+   moduleFlow:{result:{info:{modules:{revision:1},engineering:null}}}};
+ const prompt=drawingPrompt(s);
+ assert.match(prompt,/模块原理图草稿已生成/);
+ assert.match(prompt,/不能直接制板/);
+ assert.doesNotMatch(prompt,/生成完整工程/);
+});
+
 test("3D 成品根据当前产品、功能与工程网格选择不同结构",async()=>{
  const {productSpec}=await import(new URL("product.js",dir).href);
  const product=(product:string,keys:string[])=>({state:{fields:{product}},brief:{plan:{modules:keys.map(key=>({key}))}}});

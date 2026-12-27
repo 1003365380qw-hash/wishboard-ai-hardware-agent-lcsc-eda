@@ -49,6 +49,7 @@ export function drawingPrompt(s){
    return i("cube",16)+'<span>在对话里修改外观，满意后在 3D 视图确认</span>'
  if(flow?.result){
    if(flow.result.info.engineering)return ""
+    if(flow.result.info.modules)return i("ok",16)+'<span>模块原理图草稿已生成，器件封装和引脚仍待核对，不能直接制板</span>'+button("showSheet","","查看图纸","bare")
    return i("ok",16)+'<span>原理图'+(flow.result.info.nativeVerified?"":"草稿")+'已生成</span>'+
      button("showSheet","","查看图纸","bare")+
      (!nextStep(s)?button("schematic","","生成完整工程","bare",'data-value="engineering"'):"")

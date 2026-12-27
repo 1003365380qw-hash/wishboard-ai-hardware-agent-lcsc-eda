@@ -53,6 +53,7 @@
     "oxygen": "溶氧采集",
     "soil": "土壤探头",
     "level": "液位检测",
+    "limit": "限位开关",
     "hid": "USB 控制",
     "wireless": "无线通信",
     "light": "照度采集",

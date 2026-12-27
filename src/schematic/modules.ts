@@ -15,7 +15,7 @@ const channels:Record<string,string[]>={
   motor:["M_IN1","M_IN2"],button:["KEY_IN"],buzzer:["BUZ_EN"],uart:["TX","RX"],
   wireless:["RF_TX","RF_RX"],rfid:["RF_SCK","RF_MOSI","RF_MISO","RF_CS"],comm:["COM_TX","COM_RX"],
   hid:["USB_DP","USB_DM"],mic:["MIC_WS","MIC_CLK","MIC_DATA"],audio:["AUD_IN"],sound:["PLAY"],
-  hall:["HALL_IN"],level:["LEVEL_IN"],soil:["SOIL_ADC"],pressure:["PRESS_IN"],ir:["IR_RX"],
+  hall:["HALL_IN"],level:["LEVEL_IN"],limit:["LIMIT_IN"],soil:["SOIL_ADC"],pressure:["PRESS_IN"],ir:["IR_RX"],
   led:["LED_EN"],dial:["ENC_A","ENC_B"],drive:["LOAD_EN"],touch:["TOUCH_IN"],vibration:["VIB_EN"],
   signal:["SIG_IN"],timer:["TIMER_OUT"],servo:["SERVO_PWM"],slot:["SD_CS","SD_CLK","SD_MOSI","SD_MISO"],
   scanner:["SCAN_TX","SCAN_RX"]
@@ -25,6 +25,38 @@ const base=new Set(["mcu","power","battery","usb","charge"]);
 type Module={id:string,title:string,nets:string[]};
 const pins=(nets:string[])=>Object.fromEntries(nets.map((n,j)=>[String(j+1),n]));
 
+// A module key describes a function, while a product can contain many
+// channels of that function. Expand quantities before assigning any net or
+// reference. Numbers are accepted only next to the named function, with an
+// explicit points field as the one project-wide exception.
+const numberWords:Record<string,number>={一:1,二:2,兩:2,两:2,三:3,四:4,五:5,六:6,七:7,八:8,九:9,十:10};
+function quantityFor(key:string,text:string,fields:Record<string,unknown>){
+  if(["soil","probe","env","pressure"].includes(key)&&Number.isSafeInteger(fields.points)&&Number(fields.points)>0)
+    return Math.min(16,Number(fields.points));
+  const word="(\\d+|[一二兩两三四五六七八九十])";
+  const names:Record<string,string>={
+    soil:"土壤|湿度探头|濕度探頭|浇水|澆水|水泵|水泵",
+    probe:"温度探头|溫度探頭|水温探头|水溫探頭",
+    env:"温湿度|溫濕度", pressure:"压力|壓力",
+    motor:"步进电机|步進電機|电机|電機|电机驱动|電機驅動",
+    drive:"水泵|水泵驱动|水泵輸出|水泵输出|风扇|风扇驱动|風扇",
+    button:"按键|按鈕|按钮", dial:"旋钮|旋鈕|编码器|編碼器",
+    adc:"推杆|滑杆|滑臺|滑台|fader",
+    limit:"限位|限位开关|限位開關|行程开关|行程開關",
+    level:"液位|液位开关|液位開關",
+  };
+  const name=names[key]; if(!name)return 1;
+  const re=[new RegExp(word+"\\s*(?:路|个|個|支|只|台|组|組|轴|軸)?\\s*(?:独立|獨立|手动|手動|带灯|帶燈)?\\s*(?:"+name+")","i"),
+    new RegExp("(?:"+name+")\\s*"+word+"\\s*(?:路|个|個|支|只|台|组|組|轴|軸)?","i")];
+  for(const r of re){const m=text.match(r);if(!m)continue;const raw=m[1];const n=/^\d+$/.test(raw)?Number(raw):numberWords[raw];if(Number.isInteger(n)&&n>0)return Math.min(16,n)}
+  return 1;
+}
+function netFor(key:string,net:string,index:number,count:number){
+  if(count<2)return net;
+  if(["display","clock","env","light","baro","motion","memory","gas","wireless","comm","uart","hid","slot"].includes(key))return net;
+  return net+index;
+}
+
 export function moduleDesign(run:Run,suggested?:number) {
   const {plan,fields:f}=run.brief;
   if(/(?:不需要|无需|不用|無需|不要|无|無)\s*(?:主控|MCU|单片机|單片機)/i.test([run.brief.text,f.function,f.features,f.mcu].join(" ")))
@@ -32,7 +64,7 @@ export function moduleDesign(run:Run,suggested?:number) {
   if(!plan||plan.needsPurpose)throw Error("请先确定产品用途");
   const keys=new Map(physicalModules(f,plan.modules).map(m=>[m.key,m.label]));
   // Older projects used one generic probe/signal key even for two different sensors.
-  const text=[f.function,f.features,f.outputs].filter(Boolean).join("。");
+  const text=[f.function,f.features,f.outputs,f.controls,f.sensor,f.connector].filter(Boolean).join("。");
   // Preserve the role of the input. Hall sensors can sense doors, position or speed.
   if(keys.has("hall"))keys.set("hall",/回零|归零|歸零|原[点點]/.test(text)?"霍尔回零检测":
     /[转轉]速|测速|測速/.test(text)?"霍尔转速采集":/门|門|开合|開合/.test(text)?"开合检测":"霍尔位置检测");
@@ -41,6 +73,7 @@ export function moduleDesign(run:Run,suggested?:number) {
   if(/溶[解]?氧/.test(text)&&!/(?:取消|不要|去掉|不再|无需|無需|移除|不[测測]).{0,8}溶[解]?氧/.test(text)&&!keys.has("oxygen"))
     keys.set("oxygen","溶氧调理接口");
   if(/(?:定[时時]|[时時]段|[鬧闹][钟鐘])/.test(text)&&!keys.has("clock")&&!keys.has("timer"))keys.set("clock","定时接口");
+  if(/限位|行程开关|行程開關/.test(text)&&!keys.has("limit"))keys.set("limit","限位开关输入");
   const input=f.voltageV??(typeof suggested==="number"&&Number.isFinite(suggested)&&suggested>0?suggested:undefined);
   const vin=typeof input==="number"&&input>0&&input<=1000?"VIN"+String(input).replace(".","P"):"VIN";
   const groups=new Map<string,Module[]>();
@@ -49,17 +82,27 @@ export function moduleDesign(run:Run,suggested?:number) {
   const moduleKeys=[...keys.keys()].filter(key=>!base.has(key)).sort();
   if(!moduleKeys.length)throw Error("请先确定至少一项输入、输出或执行功能。");
   const hasLoad=moduleKeys.some(k=>actuators.has(k));
+  const quantities=new Map<string,number>();
+  for(const key of moduleKeys)quantities.set(key,quantityFor(key,text,f as Record<string,unknown>));
   for(const key of moduleKeys){
-    const io=key==="led"&&/三色|RGB/i.test(text)?["LED_R","LED_G","LED_B"]:channels[key];
-    if(!io)throw Error("请先核对模块接口。");
+    const baseIo=key==="led"&&/三色|RGB/i.test(text)?["LED_R","LED_G","LED_B"]:
+      key==="adc"&&/推杆|滑杆|滑臺|滑台|fader/i.test(text)?["FADER_ADC"]:channels[key];
+    if(!baseIo)throw Error("请先核对模块接口。");
     const column:Module[]=[];
     groups.set(key,column);
-    const extra=key==="scale"?["EXC_P","EXC_N","BR_P","BR_N"]:key==="motor"?["MOT_A","MOT_B"]:[];
+    const count=quantities.get(key)??1;
+    const extraBase=key==="scale"?["EXC_P","EXC_N","BR_P","BR_N"]:key==="motor"?["MOT_A","MOT_B"]:[];
     const supply=actuators.has(key)?[logic,load,g]:[logic,g];
     const title=key==="scale"?"称重采集接口":key==="oxygen"?"溶氧调理接口":keys.get(key)!;
-    column.push({id:"U"+(++u),title,nets:[...supply,...io,...extra]});
-    for(const net of io)signals.add(net);
-    if(extra.length)column.push({id:"J"+(++j),title:key==="scale"?"称重桥接口":"电机接口",nets:extra});
+    for(let index=1;index<=count;index++){
+      const suffix=count>1?" "+index:"";
+      const io=baseIo.map(net=>netFor(key,net,index,count));
+      const extra=extraBase.map(net=>netFor(key,net,index,count));
+      const itemTitle=title+suffix;
+      column.push({id:"U"+(++u),title:itemTitle,nets:[...supply,...io,...extra]});
+      for(const net of io)signals.add(net);
+      if(extra.length)column.push({id:"J"+(++j),title:(key==="scale"?"称重桥接口":"电机接口")+suffix,nets:extra});
+    }
   }
   const design:Diagram={name:"WishBoard-M4",pcb:false,sheetNames:["P1"],
     powers:{GND:"down",VIO:"up",VACT:"up"},parts:[],sch:{place:{},wires:[],flags:[],ports:[]}};
@@ -74,7 +117,7 @@ export function moduleDesign(run:Run,suggested?:number) {
     names[id]=value;
     design.parts.push({id,name:value,value,symbol:id[0]==="R"?"RES":"CAP",pins:pins(nets)});
   };
-  const pulls=[...signals].filter(n=>["TEMP_DQ","SDA","SCL","KEY_IN"].includes(n));
+  const pulls=[...signals].filter(n=>n==="TEMP_DQ"||n==="SDA"||n==="SCL"||/^KEY_IN\d*$/.test(n)||/^ENC_[AB]\d+$/.test(n));
   const supply=String(f.power??"");
   const source=/Type[ -]?C/i.test(supply)?"Type-C 供电":/USB/i.test(supply)||keys.has("usb")?"USB 供电":
     (/电池|電池/.test(supply)||keys.has("battery"))&&!keys.has("charge")?"电池输入":"电源输入";
@@ -106,7 +149,8 @@ export function moduleDesign(run:Run,suggested?:number) {
     "VIO 为逻辑电源，电压及电平转换待核对。",...(hasLoad?["VACT 为独立负载电源，额定电压、启动电流和保护待选型。"]:[]),
     ...(signals.has("O2_ADC")?["溶氧探头经调理后接入模拟采集口，量程及校准待核对。"]:[]),
     ...(stop?["按键仅为逻辑请求。独立停机回路、断电与故障响应均未设计或验证。"]:[]),
-    ...(signals.has("SDA")?["共享 I²C 接口的电压、地址和上拉阻值待校核。"]:[])];
+    ...(signals.has("SDA")?["共享 I²C 接口的电压、地址和上拉阻值待校核。"]:[]),
+    ...[...quantities.entries()].filter(([,n])=>n>1).map(([key,n])=>"已按需求展开 "+keys.get(key)+" 为 "+n+" 个独立通道，网络与位号分别编号.")];
   if(cap>2)notes.push("按模块预留逻辑去耦与负载储能电容。定值、耐压及模块内部已有的器件须按选型复核，不可直接采购或制板。");
   return {design,bom,notes,sections};
 }
@@ -133,7 +177,7 @@ function arrange(design:Diagram,groups:Map<string,Module[]>,power:string[],charg
     [group("无线充电发射","phoneTx","budsTx","watchTx"),group("有线输出","tabletOut"),
      group("水温与溶氧监测","probe","oxygen"),group("称重采集与桥路","scale"),
      group("环境监测","env","light","baro","gas","soil","pressure","level"),
-     group("运动与位置检测","motion","hall","ir","range"),group("信号采集","signal","adc","mic")],
+     group("运动与位置检测","motion","hall","ir","range","limit"),group("信号采集","signal","adc","mic")],
     [block("主控与去耦",[["U1"],["C1"]]),group("时钟与存储","clock","timer","memory","slot"),
      block("信号上拉",pulls.filter((_,i)=>i%2===0).map((_,i)=>pulls.slice(2*i,2*i+2)))],
     [group("人机交互与提示","button","dial","touch","display","led","buzzer"),

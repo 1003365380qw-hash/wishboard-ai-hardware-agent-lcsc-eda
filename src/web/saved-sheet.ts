@@ -8,18 +8,35 @@ import {evidence} from "../../skills/wishboard-hardware/scripts/evidence.ts";
 import {digestOf,journal,noteFailure,type Check} from "../../skills/wishboard-hardware/scripts/experience.ts";
 import {channelSpec} from "../engineering/channels.ts";
 import {readBoardArt} from "../engineering/board-art.ts";
-import {physicalModules} from "../wish/ideas.ts";
+import {planModules} from "../wish/ideas.ts";
 import {graphStudy} from "../engineering/graph-study.ts";
 import {isDeepStrictEqual} from "node:util";
 
 // A drawing belongs to one confirmed module design. Follow-up questions leave
 // that identity intact. Drafts and other revisions never inherit a drawing.
 const root=join("runs","schematics");
+// Only a verified snapshot of this exact version may inform the next AI turn.
+// Omit file names, raw traces, account information and the rest of the archive.
+export function engineeringReview(run:Run,suggested?:number){
+  if(!run.brief.design||!run.state.design||!run.state.revision)return;
+  const sheet=loadSheet(run,suggested);
+  const graph:ReturnType<typeof graphStudy>|undefined=sheet?.info.graph;
+  if(!graph)return;
+  const r=graph.routing;
+  return {
+    revision:run.state.revision,
+    scope:"工作站已回读本版原理图与网表。计算仅覆盖标称模型，顶层试布线未做原生 DRC。待验证项没有实测结果。",
+    tests:graph.measurements.map(({test,status,voltage,note,refs})=>({id:test.id,status,voltageV:voltage,refs,note})),
+    routing:{bound:r.bound,parts:graph.parts.length,open:r.open,issues:r.issues,
+      segments:r.tracks.reduce((count,t)=>count+t.points.length-1,0),pending:r.pending.slice(0,12)}
+  };
+}
+
 export function sheetKey(run:Run,suggested?:number){
   const p=run.brief.plan;
   // UI-only pin tables are not part of the drawing. A changed set of functional
   // blocks, however, must never reuse a previously generated schematic.
-  const plan=p&&{...p,modules:physicalModules(run.state.fields,p.modules,p.needsPurpose)};
+  const plan=p&&{...p,modules:planModules(run.state.fields,p,run.brief.design)};
   return createHash("sha256").update(JSON.stringify([run.state,plan,suggested])).digest("hex");
 }
 const index=(key:string)=>join(root,"sheet-"+key+".json");

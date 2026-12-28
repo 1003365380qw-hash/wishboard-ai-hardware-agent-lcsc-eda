@@ -121,11 +121,15 @@ export function routeGraph(d:AiDesign,parts:Terminals,holes?:number){
   }
   if(!d.board)issues.push("缺少板框尺寸与层数");
   if(holes)issues.push("需确认 "+holes+" 个安装孔的坐标及禁布区");
-  for(const rule of d.constraints??[])if(rule.severity==="blocking")issues.push(rule.expression);
-  for(const a of d.actions??[])if(a.requiresApproval)issues.push("待批准 · "+a.kind+" → "+a.target);
-  for(const choice of d.decisions??[])if(choice.needsApproval)issues.push("待确认 · "+choice.choice);
+  // The host computes a dry run on the confirmed graph. This is neither
+  // authorization to apply model actions nor evidence a constraint is met.
+  const pending=[
+    ...(d.constraints??[]).filter(r=>r.severity==="blocking").map(r=>r.expression),
+    ...(d.actions??[]).filter(a=>a.requiresApproval).map(a=>"未执行 · "+a.kind+" → "+a.target),
+    ...(d.decisions??[]).filter(c=>c.needsApproval).map(c=>"待确认 · "+c.choice)
+  ];
   const note="仅研究顶层走线，线宽和净距均为 8 mil。未检查本体、载流、回流和原生 DRC。模型建议线段不作为铜线。";
-  const base={issues,bound:footprints.length,note};
+  const base={issues,pending,bound:footprints.length,note};
   const stopped={...base,open:d.nets.map(n=>n.name),tracks:[] as Track[],layout:undefined};
   if(issues.length||!footprints.length)return stopped;
   try{

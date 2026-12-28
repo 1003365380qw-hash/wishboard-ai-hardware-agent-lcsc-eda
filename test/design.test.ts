@@ -11,6 +11,18 @@ import {drawingOffer,dialog,saveAnswer,confirmDesign} from "../src/wish/dialog.t
 import {mkdtempSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {extractQuantities} from "../src/wish/quantities.ts";
+
+test("测量窗口和阶跃激励不作为供电范围，紧接 mm 的双层板仍取到层数",()=>{
+  const a=extractQuantities("0到5V阶跃，26x17mm双层板，0.1ms时测量电压应在3.1V至3.2V");
+  assert.deepEqual(a.issues,[]);
+  assert.deepEqual(a.facts.map(f=>f.key),["boardMm","layers"]);
+  assert.equal(extractQuantities("0 V 至 5 V 階躍，26x17mm雙層板").facts.at(-1)?.value,2);
+  assert.ok(extractQuantities("3.3V至5V供电").issues.length);
+  assert.equal(extractQuantities("5V供电，0到3V阶跃").facts[0].value,5);
+  assert.deepEqual(extractQuantities("仍以0.1ms的3.1V至3.2V驗收"),{facts:[],issues:[]});
+  assert.ok(extractQuantities("0.1ms后电源按3.1V至3.2V验收").issues.length);
+});
 
 const design=(title:string,key:string,net:string)=>validateDesign({version:1,title,purpose:title+"用途",
   blocks:[{id:"mcu",key:"mcu",title:"控制核心",interfaces:["BUS"]},{id:"input1",key,title:"输入功能",interfaces:["BUS"]}],

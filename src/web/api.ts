@@ -9,16 +9,16 @@ import {lockedEdit} from "../wish/analyze.ts";
 import {example, runParts} from "../parts/command.ts";
 import {bill} from "../parts/csv.ts";
 import {modelList,agentArgs,type AgentOptions} from "../wish/codex.ts";
-import {dialog,viewDialog,checkDialog,confirmDesign,context,saveAnswer,savePartAnswer,requestSheet,wantsSheet,acceptBudget} from "../wish/dialog.ts";
+import {dialog,viewDialog,checkDialog,confirmDesign,context,saveAnswer,savePartAnswer,requestSheet,wantsSheet,acceptBudget,drawingOffer} from "../wish/dialog.ts";
 import {discuss,planSearch,type Progress} from "./codex-client.ts";
 import {editParts,imageInputs,ScopeExpansionError} from "./part-edit.ts";
 import {discoveryInput,discover,quotePicks,retryInput} from "../parts/discovery.ts";
 import {selectionKey as searchKey,selectionRecord,loadSelection,saveSelection,previousCandidates,type Selection} from "./saved-selection.ts";
-import {startsProduct,detectProduct,physicalModules,libraryMatch} from "../wish/ideas.ts";
+import {startsProduct,detectProduct,planModules,libraryMatch} from "../wish/ideas.ts";
 import {queryLcsc} from "../parts/lcsc-client.ts";
 import {smtQuote} from "../parts/smt.ts";
 import {printService} from "../parts/jlc-print.ts";
-import {loadSheet} from "./saved-sheet.ts";
+import {engineeringReview,loadSheet} from "./saved-sheet.ts";
 import {lcscQuote} from "../parts/lcsc.ts";
 import {batchQuotes} from "../parts/batches.ts";
 import type {Catalog} from "../parts/catalog.ts";
@@ -165,7 +165,8 @@ export async function answer(input:Input,notify?:Progress){
   const active={...prior,locks:prior.locks.filter(k=>!unlock.includes(k))};
   const task=digestOf([active.fields,active.locks,text,history,...images]);
   try{
-    const {extraction,...metrics}=await discuss(text,active,options,history,notify,images);
+    const review=d.run&&!d.draft&&active.design?engineeringReview(d.run,drawingOffer(d)?.suggested):undefined;
+    const {extraction,...metrics}=await discuss(text,active,options,history,notify,images,review);
     notify?.("正在保存对话");
     const answer=saveAnswer(d,prior,text,unlock,extraction,metrics,{images});
     const mismatch=answer.run?.brief.confirmations?.length?"数量不一致，等待用户确认":undefined;
@@ -272,7 +273,7 @@ export async function inquire(input:Input) {
     if(!result)throw Error("尚无通过库核对的器件。");
     return result;
   }
-  const picks=physicalModules(run.state.fields,plan.modules,plan.needsPurpose);
+  const picks=planModules(run.state.fields,plan,run.brief.design);
   if(input.channel==="smt")return smtQuote(picks.map(m=>({...m,device:libraryMatch(m)})),batch);
   const quantities:Record<string,number>={};
   for(const m of picks)if(m.code&&libraryMatch(m))quantities[m.code]=(quantities[m.code]??0)+1;

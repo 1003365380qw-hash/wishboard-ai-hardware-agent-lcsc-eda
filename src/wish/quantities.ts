@@ -51,7 +51,7 @@ export function extractQuantities(raw: string): { facts: Fact[]; issues: string[
     const left = text.slice(Math.max(0, m.index - 50), m.index);
     const end = m.index + m[0].length;
     const right = text.slice(end, end + 65);
-    if (/^0x[a-f0-9]/i.test(text.slice(m.index)) || /(?:SHT|(?<!BO)M|GPIO|TP|U)$/i.test(left)) continue;
+    if (/^0x[a-f0-9]/i.test(text.slice(m.index)) || /(?:SHT|(?<!BO|\dM)M|GPIO|TP|U)$/i.test(left)) continue;
     const range = /(?:[0-9一二两三四五六七八九十](?:\s*(?:元|块|片|层|V|mm|cm))?\s*[-~～—–至到或/]|[约≈負负-])\s*$/i.test(left);
     const qty = (key: Key, suffix: string, prefix = "", value = n, uncertain = range) => {
       consumed = end + suffix.length;
@@ -114,6 +114,14 @@ export function extractQuantities(raw: string): { facts: Fact[]; issues: string[
     }
     const voltage = right.match(/^\s*(?:V(?![A-Za-z])|伏特?)/i);
     if (voltage) {
+      // A measured window or test step does not specify a supply rail. Keep
+      // supply ranges ambiguous even when the same request also names a probe.
+      const lead=left.split(/[,。;!?、\n]/).at(-1)??"";
+      const rest=right.slice(voltage[0].length).split(/[,。;!?、\n]/)[0];
+      if(!/供电|电源|电池|工作电压/.test(lead+rest)&&
+        (/(?:阶跃|階躍|激励|激勵|测量电压|量测电压|[输輸]入信[号號]|信[号號]幅值|[输輸]出电压|[验驗]收电压)/.test(lead)||
+         /^\s*(?:[-~—–至到]\s*\d+(?:\.\d+)?\s*V?\s*)?(?:阶跃|階躍|脉冲|脈衝|方波)/i.test(rest)||
+         /\d\s*(?:[munμµ]?s|毫秒|微秒)/i.test(lead)&&/^\s*(?:[-~—–至到]\s*\d+(?:\.\d+)?\s*V?\s*)?[验驗]收/i.test(rest)))continue;
       // “5V 或 3.3V”是两个明确候选，交给上游拦截。范围和缺失单位的选项不能擅取端点。
       const between = /[0-9一二两三四五六七八九十](?:\s*(?:V|伏特?))?\s*[-~—–至到]\s*$/i.test(left);
       const alt = /[0-9一二两三四五六七八九十]\s*(V|伏特?)?\s*(?:或者?|\/)\s*$/i.exec(left);

@@ -49,6 +49,11 @@ export function drawingPrompt(s){
    return i("cube",16)+'<span>在对话里修改外观，满意后在 3D 视图确认</span>'
  if(flow?.result){
    if(flow.result.info.engineering)return ""
+   if(flow.graph){
+     const failed=flow.graph.measurements.filter(r=>r.status==="fail").length
+     return i(failed?"alert":"list",16)+"<span>"+(failed?failed+" 项测试未达标":"原理图已生成，实物与制板条件待核对")+"</span>"+
+       button("phase","","查看复验","bare",'data-value="check"')
+   }
     if(flow.result.info.modules)return i("ok",16)+'<span>模块原理图草稿已生成，器件封装和引脚仍待核对，不能直接制板</span>'+button("showSheet","","查看图纸","bare")
    return i("ok",16)+'<span>原理图'+(flow.result.info.nativeVerified?"":"草稿")+'已生成</span>'+
      button("showSheet","","查看图纸","bare")+

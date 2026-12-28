@@ -4,6 +4,7 @@ import {sheet,plots,pcb} from "./drawings.js"
 import {boardNets} from "./pcb-art.js"
 import {productPage} from "./product.js"
 import {scopeDrawing,sampleStudy,drawSample} from "./scope.js"
+import {graphConcept,layoutReview,testReview,checkReview} from "./design-review.js"
 
 const stages=[["concept","概念"],["schematic","原理图"],["sim","仿真"],["pcb","PCB 布线"],["shell","外壳"],["check","复验"]]
 export const flowAt=s=>s.run?.brief.plan?s.moduleFlow:s.result?.flows?.[s.option]
@@ -95,7 +96,13 @@ export function sequence(kind,refresh){
  f.settle=(result,error)=>{
    clearTimeout(next);queue.length=0
    f.live=false;f.ended=time();f.result=result;f.failure=error||""
-   const study=result?.study
+   f.graph=result?.info.graph
+   const study=!f.graph&&result?.study
+   if(f.graph){
+     f.seen.add("sim");f.seen.add("pcb")
+     f.layout=f.graph.routing.layout
+     f.copper=f.graph.routing.tracks.map(track=>({kind:"track",track}))
+   }
    if(study&&!f.layout){
      f.level=3;f.scope=sampleStudy(study.nets,f.level)
      f.layout=study.layout
@@ -113,13 +120,13 @@ export function sequence(kind,refresh){
  return f
 }
 
-export function stageBar(flow,product=false){
+export function stageBar(flow,product=false,graph=!!flow?.graph){
  const active=product?"product":viewOf(flow),short=flow&&flow.kind!=="engineering"
- const order=stages.filter(([key])=>(flow?.plan?.channel||flow?.scope||flow?.result?.studyError)?key!=="shell":!short||["concept","schematic","check"].includes(key))
+ const order=stages.filter(([key])=>(graph||flow?.plan?.channel||flow?.scope||flow?.result?.studyError)?key!=="shell":!short||["concept","schematic","check"].includes(key))
  order.push(["product","3D 成品"])
  return '<nav class="process-rail" aria-label="工程阶段">'+order.map(([key,label],j)=>{
    const current=key===active,enabled=key==="product"?!flow?.live:key==="concept"||flow?.seen.has(key)
-   const visited=enabled&&!current&&!flow?.failure&&(!product||!!flow)&&!(flow?.scope&&["sim","pcb"].includes(key))
+   const visited=enabled&&!current&&!flow?.failure&&(!product||!!flow)&&!(flow?.scope&&["sim","pcb"].includes(key))&&!(graph&&["sim","pcb","check"].includes(key))
    const reason=flow?.result?.studyError||"完成对应工程步骤后可查看"
    return (j?'<em></em>':"")+'<button data-act="phase" data-value="'+key+'" class="bare" aria-pressed="'+current+'" '+(enabled?"":'disabled title="'+h(reason)+'"')+'><b>'+(key==="product"?i("cube",14):visited?i("check",14):String(j+1))+'</b>'+label+'</button>'
  }).join("")+"</nav>"
@@ -136,7 +143,7 @@ function verification(f){
 function player(f){
  const k=viewOf(f),final=f.result
  let content="",options="",key="",source="",detail=""
- if(k==="schematic"||k==="check"&&(!f.layout||f.scope)){
+ if(k==="schematic"||k==="check"&&(!f.layout||f.scope||f.graph)){
    const real=final?.png&&(k==="check"||f.native)
    content=real?'<img class="artifact" src="'+h(final.png)+'" alt="嘉立创原理图">':f.plan?sheet(f):""
    if(final?.png&&k!=="check")options=setting("symbol","simple","绘制",!real)+setting("symbol","native","原图",!!real)
@@ -160,15 +167,19 @@ function player(f){
  }else if(k==="pcb"||k==="check"){
    content=pcb(f)
    const n=f.layout.board.layers||2
-   options=["全部","顶层","底层"].map((label,j)=>setting("layer",j,label,f.layer===j)).join("")
+   if(!f.graph)options=["全部","顶层","底层"].map((label,j)=>setting("layer",j,label,f.layer===j)).join("")
    options+=setting("markings","","标注",f.markings!==false)+'<select id="board-net" aria-label="高亮网络"><option value="">全部网络</option>'+
      boardNets(f).map(net=>'<option '+(f.focusNet===net?"selected":"")+'>'+h(net)+'</option>').join("")+'</select>'
-   if(n>2)options+='<select id="inner-layer" aria-label="选择内层" style="background:transparent;color:inherit;border:0;padding:6px">'+
+   if(n>2&&!f.graph)options+='<select id="inner-layer" aria-label="选择内层" style="background:transparent;color:inherit;border:0;padding:6px">'+
     '<option value="0">内层</option>'+Array.from({length:n-2},(_,i)=>'<option style="color:#16435d" value="'+(15+i)+'" '+(f.layer===15+i?"selected":"")+'>L'+(i+2)+' · 内层 '+(i+1)+'</option>').join("")+'</select>'
    key=f.layer===1?"L1 · 顶层":f.layer===2?"L"+n+" · 底层":f.layer?"L"+(f.layer-13)+" · 内层 "+(f.layer-14):n+" 层 · 全部走线"
    const poured=f.artwork?.fills.some(p=>p.layer===(f.layer||2))
    detail=f.scope?"排针互连试验板 · 未铺地铜 · 非产品 PCB":"顶红 · 底蓝 · "+(poured?"地铜已回读":f.layer===1?"顶层无铺铜":"未显示地铜")+" · "+f.layout.pads.length+" 个位号"+(f.markings===false?"":" · 框线与网名为辅助标注")
    if(f.focusNet)key=h(f.focusNet)+" · "+f.layout.pads.flatMap(p=>p.pads).filter(v=>v.net===f.focusNet).length+" 个焊盘　·　"+key
+   if(f.graph){
+     key=f.graph.routing.open.length?"顶层试布线 · 未布通 "+h(f.graph.routing.open.join("、")):"顶层试布线 · 未运行原生 DRC"
+     detail="缓存焊盘 · 线宽与净距 8 mil · 未铺铜 · 不可制板"
+   }
    source=f.layer?link(f.layer===1?final?.top:f.layer===2?final?.bottom:final?.inners?.[f.layer-15],"原图"):link(final?.routing,"原图")
    if(!f.scope&&final?.populated)options+=setting("phase","concept","装配",false)
  }else if(k==="shell"){
@@ -178,14 +189,14 @@ function player(f){
    source=link(final?.assembly,"打开原图")
  }
  const play=span(f)&&!f.native?'<div class="play-tray"><button type="button" class="bare playback" data-act="play">'+i("refresh",15)+'回放</button><input type="range" id="timeline" aria-label="绘制进度" min="0" max="1000" value="0" step="1"></div>':""
- const dark=k==="pcb"||k==="check"&&f.layout&&!f.scope||k==="sim"&&f.scope
+ const dark=k==="pcb"||k==="check"&&f.layout&&!f.scope&&!f.graph||k==="sim"&&f.scope
  const edaLabel={schematic:"原理图",sim:"仿真图页",pcb:f.scope?"试验板":"PCB"}[k]
- const open=final?.url&&edaLabel?button("openEDA","link","嘉立创 · "+edaLabel,"bare open-eda",'data-value="'+k+'" title="在嘉立创 EDA 专业版打开工作副本"'):""
+ const open=final?.url&&edaLabel&&!(f.graph&&k==="pcb")?button("openEDA","link","嘉立创 · "+edaLabel,"bare open-eda",'data-value="'+k+'" title="在嘉立创 EDA 专业版打开工作副本"'):""
  return `<div id="canvas" class="canvas drafting ${dark?"night":""} page-${k}">
   <div id="boardwrap" class="boardwrap">${content}</div>
   <div class="view-controls">${options?'<div class="well">'+options+'</div>':""}${play}${source}</div>
   <div class="corner well">${open}${square("expand","expand","展开或收起画布")}</div>
-  ${k==="check"&&f.layout&&!f.scope?verification(f):""}
+  ${k==="check"&&f.layout&&!f.scope&&!f.graph?verification(f):""}
   <div class="drawing-key"><strong>${key}</strong><small>${detail}</small></div>
   <div class="zoom well">${square("minus","minus","缩小")}<button class="bare zoom-value" title="重置缩放" data-act="fit">100%</button>${square("plus","plus","放大")}<em></em>${square("rotate","rotate","旋转 90°")}${square("fit","fit","适应画布")}</div>
   </div>`
@@ -194,8 +205,18 @@ const metric=(title,num,unit="",klass="")=>`<div class="measure ${klass}"><small
 function inspector(f){
  const k=viewOf(f),result=f.result,info=result?.info,eng=info?.engineering??info?.channelBoard
  const sim=(f.after?f.simulation:f.estimate)?.report
+ const review=f.graph&&["sim","pcb","check"].includes(k)
+ const reviewStatus=k==="sim"?"标称计算 · 未经实测":k==="pcb"?"布局研究 · 待原生复核":"本版核对 · 尚不可制板"
  let body=""
- if(k==="sim"&&f.scope){
+ if(k==="sim"&&f.graph){
+   const tests=f.graph.measurements,count=s=>tests.filter(r=>r.status===s).length
+   body=metric("已计算",count("pass")+count("fail"),"项")+metric("满足判据",count("pass"),"项")+
+     metric("未满足",count("fail"),"项",count("fail")?"warn":"")+metric("待验证",count("pending"),"项",count("pending")?"warn":"")
+ }else if(k==="pcb"&&f.graph){
+   const r=f.graph.routing
+   body=metric("焊盘匹配",r.bound+" / "+f.graph.parts.length,"")+metric("未布通",r.open.length,"组",r.open.length?"warn":"")+
+    metric("试布线",r.tracks.reduce((n,t)=>n+t.points.length-1,0),"段")+metric("原生 DRC","未运行","","warn")
+ }else if(k==="sim"&&f.scope){
    const m=f.scope
    body=metric("激励频率",m.frequency,"Hz")+metric("PWM 占空比",f.level*20,"%")+metric("时间常数",Number((m.tau*1e6).toPrecision(4)),"μs")+
      metric(m.motor?"峰值电流":"峰值电压",m.peak.toFixed(m.motor?1:2),m.unit)
@@ -215,7 +236,7 @@ function inspector(f){
    body=(f.focusNet?'<div class="measure net-pins"><small>连接端点</small><strong>'+h(pins.join(" · "))+'</strong></div>':
      metric("逻辑网络",info.nets,"组"))+metric("端口 / 过孔",pins.length,"个")+
      metric("走线",result.study.tracks.filter(selected).length,"段")+metric("产品封装","待绑定","","warn")
- }else if(k==="pcb"||k==="check"&&f.layout){
+ }else if(k==="pcb"||k==="check"&&f.layout&&!f.graph){
    const count=f.copper.reduce((a,v)=>a+(v.track?v.track.points.length-1:0),0)
    body=metric("走线",eng?.traces??count,"段")+metric("过孔",eng?.vias??f.copper.filter(v=>v.via).length,"个")+
    metric("未连接",eng?.rats??"—",eng?"条":"")+
@@ -228,7 +249,7 @@ function inspector(f){
      metric("电气规则",info?info.ercErrors+" 错误":"待复验","",info&&!info.ercErrors?"pass":""))
  }
  return `<section class="studio-summary">
-  <div class="work-state">${f.live?'<i class="spin"></i>':i(f.failure?"alert":"ok",17)}<strong role="status">${h(k==="sim"&&f.scope?"等效计算 · 未绑定芯片模型":k==="pcb"&&f.scope?"独立试验板 · 仅核对端口连接":f.status)}</strong><time id="buildTime"></time>
+  <div class="work-state">${f.live?'<i class="spin"></i>':i(f.failure||review?"alert":"ok",17)}<strong role="status">${h(review?reviewStatus:k==="sim"&&f.scope?"等效计算 · 未绑定芯片模型":k==="pcb"&&f.scope?"独立试验板 · 仅核对端口连接":f.status)}</strong><time id="buildTime"></time>
     <span id="drawingStatus"></span><div class="grow"></div>
     ${f.live?button("follow","arrow","跟随进度","bare",f.pin?"":"hidden"):""}${result?button("inspect","list","检查记录","bare")+download(result.url,info.modules):""}
   </div>
@@ -237,7 +258,12 @@ function inspector(f){
 }
 export function studio(s){
  const f=flowAt(s)
- if(s.product)return stageBar(f,true)+productPage(s,f)
+ if(s.product)return stageBar(f,true,!!s.run.brief.design)+productPage(s,f)
+ if(s.run.brief.design&&viewOf(f)==="concept")return stageBar(f,false,true)+graphConcept(s,f)
+ const editable=!s.readOnly&&!s.draft&&!s.blocked&&!s.demo
+ if(f?.graph&&viewOf(f)==="sim")return stageBar(f)+testReview(f.graph,editable)+inspector(f)
+ if(f?.graph&&viewOf(f)==="pcb"&&!f.layout)return stageBar(f)+layoutReview(f.graph,editable)+inspector(f)
+ if(f?.graph&&viewOf(f)==="check")return stageBar(f)+checkReview(f.result.info,editable)+inspector(f)
  if(!f||viewOf(f)==="concept")return stageBar(f)+preview(s,f)+(f?.live&&f.pin?'<div class="resume-live">'+button("follow","arrow","跟随工程进度","primary")+'</div>':"")
  return stageBar(f)+player(f)+inspector(f)
 }
@@ -302,6 +328,9 @@ export function report(f){
  row("互连试验板","独立两层排针板，未铺地铜，不可通电或用于成品打样。",true)+
  row("试验板原生 DRC",f.fixtureDrc===true?"上次打开时通过，仅适用于当时的试验板副本":f.fixtureDrc===false?"尚未确认通过，请在嘉立创查看检查记录":"打开嘉立创 PCB 时检查",f.fixtureDrc===false):""}
  ${f.result.studyError?row("试验板未生成",f.result.studyError,true):""}
+ ${f.graph?row("测试与计算",f.graph.measurements.map(r=>r.test.name+" · "+({pending:"待验证",pass:"满足",fail:"未满足"})[r.status]).join("，"))+
+   row("布线范围",f.graph.routing.note,true)+f.graph.routing.issues.map(x=>row("未完成",x,true)).join("")+
+   f.graph.routing.pending.map(x=>row("待核对",x,true)).join(""):""}
  ${info.policy?row("工程 Agent 规则",info.policy.name+" · v"+info.policy.version+" · "+info.policy.digest.slice(0,10)):""}
  ${row("网络与引脚",info.nets+" 个网络 · "+info.wires+" 段引线"+(info.readback?" · 回读 "+info.readback.pins+" 个引脚":""))}
  ${row(info.modules?"离线电气检查":"电气检查",info.ercErrors+" 个错误 · "+info.ercWarnings+" 个警告",info.ercWarnings)}

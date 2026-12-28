@@ -1,6 +1,6 @@
 import {channelSpec} from "../engineering/channels.ts";
 import {moduleDesign} from "../schematic/modules.ts";
-import {physicalModules,libraryMatch} from "./ideas.ts";
+import {planModules,libraryMatch} from "./ideas.ts";
 import {supportsRTC} from "../engineering/rtc.ts";
 import {existsSync,lstatSync,mkdirSync,mkdtempSync,readFileSync,readdirSync,writeFileSync} from "node:fs";
 import {join} from "node:path";
@@ -147,7 +147,8 @@ export function viewDialog(d:Dialog) {
   const run=d.run&&{...d.run,brief:{...d.run.brief,questions:visibleQuestions(d.run.brief.questions)}};
   if(run?.brief.plan){
     const p=run.brief.plan;
-    run.brief.plan={...p,modules:(run.brief.design?p.modules:physicalModules(run.state.fields,p.modules,p.needsPurpose))
+    if(run.brief.design)run.brief.design=validateDesign(run.brief.design);
+    run.brief.plan={...p,modules:planModules(run.state.fields,p,run.brief.design)
       .map(m=>({...m,device:libraryMatch(m)}))};
   }
   const drawing=drawingOffer(d);

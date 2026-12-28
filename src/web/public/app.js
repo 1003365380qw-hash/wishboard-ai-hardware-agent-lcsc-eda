@@ -142,6 +142,7 @@ async function activate(run,sheet,keepProduct=false,sourced=null) {
  $("workspace").classList.remove("expanded")
  s.moduleFlow?.dispose()
  s.moduleFlow=null
+ s.graphNet=""
  s.refining=false
  s.run=run
  s.product=keepProduct
@@ -354,7 +355,7 @@ async function confirm(draw=false){
      s.refining=false
      return produce(s.run.brief.plan?"modules":"draft")
    }
-   if(s.run.brief.plan){s.product=true;renderStage()}
+   if(s.run.brief.plan){s.product=!s.run.brief.design;renderStage()}
    if(s.mode==="agent") {
      const reason=nextStep(s)
      if(!reason){s.building=true;return produce("engineering")}
@@ -605,6 +606,16 @@ const submit=scopeOverride=>task("正在读取本项目对话",async()=>{
  return submitText(text,s.unlock,undefined,scopeOverride)
 },true)
 const actions={
+ graphNet:name=>{s.graphNet=s.graphNet===name?"":name;renderStage()},
+ reviewDesign:mode=>{
+   if(working||!last()||s.draft||!flowAt(s)?.graph)return
+   if(input.value.trim()||s.images.length||s.selection)return toast("已保留尚未发送的内容，请先处理当前输入。")
+   input.value=mode==="sim"?"根据本版计算结果调整电路，解决未满足的测试。保留验收条件、板框和接口，说明修改理由。":
+     mode==="pcb"?"请根据本版布局检查列出的缺项调整器件与位置。保留已确认的功能、板框和接口，无法核实的引脚继续标为待核对。":
+     "请分析本版测试和布局检查记录。哪些条件没有满足，哪些还没验证？给出改进建议，暂时不要修改方案。"
+   fitText();input.focus()
+   toast("已填入对话框，可编辑后发送。")
+ },
  reference:url=>show("参考图",'<img class="ref-full" alt="参考图" src="'+h(url)+'">',true),
  acceptMeaning:()=>{
    const text=s.run?.brief.confirmations?.[0]?.reply

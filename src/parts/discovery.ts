@@ -1,5 +1,5 @@
 import {parseNeeds,reviewByKey,type Need} from "../../skills/wishboard-hardware/scripts/sourcing.ts";
-import {libraryMatch,physicalModules} from "../wish/ideas.ts";
+import {libraryMatch,planModules} from "../wish/ideas.ts";
 import type {Run} from "../wish/store.ts";
 import {verifyDevice,checkLibraryIdentity,nonSoldered,type RawDevice} from "./pad-check.ts";
 import {readDevices} from "./device-reader.ts";
@@ -8,7 +8,7 @@ import {lcscQuote,catalogId,checkIdentity} from "./lcsc.ts";
 import {batchQuotes} from "./batches.ts";
 import type {Catalog} from "./catalog.ts";
 
-type Module=ReturnType<typeof physicalModules>[number];
+type Module=ReturnType<typeof planModules>[number];
 type Candidate={code:string,mpn:string,package:string,brand:string,id:string,title:string,type:string,specs:Record<string,string>,stock:string};
 type Device=ReturnType<typeof verifyDevice>;
 export type Pick=Module&{quantity:number,device?:Device|null,source:"catalog"|"search"|"gap"|"external",keywords?:string[],
@@ -117,7 +117,7 @@ function enrich(item:Candidate,entry:Record<string,unknown>):Candidate{
 export function discoveryInput(run:Run){
  const {state,brief}=run;
  if(!brief.plan||brief.conflicts.length||brief.confirmations?.length)throw Error("请先核对产品需求和冲突，再开始选型。");
- const picks=physicalModules(state.fields,brief.plan.modules,brief.plan.needsPurpose);
+ const picks=planModules(state.fields,brief.plan,brief.design);
  const existing=picks.map(({key,label,mpn,code})=>({key,label,mpn,code}));
  const unresolved=picks.filter(p=>!libraryMatch(p)||needsReview(run,p)).map(p=>p.key);
  const evidence=Object.fromEntries(Object.entries(state.sources).filter(([k])=>Object.hasOwn(state.fields,k)).map(([k,v])=>[k,v.evidence]));

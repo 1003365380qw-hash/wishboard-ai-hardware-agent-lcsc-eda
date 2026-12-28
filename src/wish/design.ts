@@ -154,8 +154,11 @@ export function validateDesign(raw:unknown,ready=false):AiDesign|undefined{
   if(r.version!==1)throw Error("AI 设计版本不支持");
   const blocks=list(r.blocks,"blocks",32).map((item,index)=>{
     const b=item as Record<string,unknown>;
+    const heading=text(b.title,"blocks["+index+"]",120);
+    const ordinal=String(index+1).padStart(2,"0");
+    const title=heading.startsWith(ordinal+" ")?heading.slice(3).trim()||heading:heading;
     return {id:id(b.id,"blocks["+index+"]"),key:id(b.key,"blocks["+index+"]"),
-      title:text(b.title,"blocks["+index+"]",120),interfaces:unique(list(b.interfaces,"blocks["+index+"].interfaces",24).map((v,j)=>id(v,"blocks["+index+"].interfaces["+j+"]")),"block.interfaces"),
+      title,interfaces:unique(list(b.interfaces,"blocks["+index+"].interfaces",24).map((v,j)=>id(v,"blocks["+index+"].interfaces["+j+"]")),"block.interfaces"),
       ...(b.parameters===undefined?{}:{parameters:params(b.parameters)})};
   });
   unique(blocks.map(b=>b.id),"blocks");
@@ -295,6 +298,8 @@ export function validateDesign(raw:unknown,ready=false):AiDesign|undefined{
   }
   const title=text(r.title,"title",120),purpose=text(r.purpose,"purpose",480);
   if(ready&&(!blocks.length||!nets.length||!tests.length))throw Error("原理图准备完成时必须同时提供功能块、网络和仿真测试");
+  if(ready&&(blocks.length<2||blocks.some(b=>!/[\u4e00-\u9fff]/.test(b.title)||!b.interfaces.length)))
+    throw Error("原理图准备完成时至少需要两个功能区，每个功能区需有中文标题和接口");
   return {version:1,title,purpose,blocks,rails,nets,tests,...(board?{board}:{}),...(components?{components}:{}),...(decisions?{decisions}:{}),...(assumptions?{assumptions}:{}),...(constraints?{constraints}:{}),...(actions?{actions}:{}),...(extensions?{extensions}:{})};
 }
 

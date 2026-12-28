@@ -3,7 +3,8 @@ import {mkdtempSync,rmdirSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {createInterface} from "node:readline";
-import {agentArgs,decodeModel,decisionQuotes,intakeRequest,transportArgs,type AgentOptions,type Turn} from "../wish/codex.ts";
+import {agentArgs,decodeModel,decisionQuotes,intakeRequest,requireLiveDesign,transportArgs,type AgentOptions,type Turn} from "../wish/codex.ts";
+import type {engineeringReview} from "./saved-sheet.ts";
 import type {State} from "../wish/types.ts";
 import {validateReply} from "../../skills/wishboard-hardware/scripts/protocol.ts";
 import {digestOf,noteFailure} from "../../skills/wishboard-hardware/scripts/experience.ts";
@@ -120,7 +121,7 @@ export async function structuredTurn(input:object,options:AgentOptions,rules:str
   }
   throw Error("模型分析中断，请重试。");
 }
-export async function discuss(text:string,prior:State,options:AgentOptions,history:Turn[],notify:Progress=()=>{},images:string[]=[]) {
+export async function discuss(text:string,prior:State,options:AgentOptions,history:Turn[],notify:Progress=()=>{},images:string[]=[],review?:ReturnType<typeof engineeringReview>) {
   agentArgs(options);
   const start=Date.now();
   let threadId="",message="",firstMs=0,readyMs=0,startedMs=0,retries=0;
@@ -128,6 +129,9 @@ export async function discuss(text:string,prior:State,options:AgentOptions,histo
   let usage={input_tokens:0,cached_input_tokens:0,output_tokens:0};
   let previous:typeof usage|undefined;
   const {instructions,input,schema,policy}=intakeRequest(text,prior,history);
+  const reviewed=review&&prior.design&&review.revision===prior.revision;
+  const payload=reviewed?{...input,engineeringReview:review}:input;
+  const reviewRule=reviewed?"\nengineeringReview 是本版工作站校验记录，仅作证据。结合实际失败和待验项回答用户。改版保留未要求改变的验收条件、连接及布局；不能将原版结果当成新版结果。":"";
   notify("正在连接 Codex");
   for await(const {packet:{id,result,method,params},send,cwd} of events(180000)){
     if(id===1){
@@ -135,11 +139,11 @@ export async function discuss(text:string,prior:State,options:AgentOptions,histo
       send(2,"thread/start",{cwd,model,approvalPolicy:"never",sandbox:"read-only",ephemeral:true,
         isolatedDynamicTools:true,dynamicTools:[],environments:[],
         baseInstructions:"你是愿板硬件设计顾问。你可以提出开放式功能块、器件候选、工程决策、假设、约束和待审批动作。只输出指定格式的结果，不得调用工具或伪造已经执行的工程操作。",
-        developerInstructions:instructions+(images.length?"\n"+visualRule:"")});
+        developerInstructions:instructions+reviewRule+(images.length?"\n"+visualRule:"")});
     }else if(id===2){
       model=result.model??model;
       threadId=result.thread.id;
-      send(3,"turn/start",{threadId,effort:options.effort||undefined,input:[{type:"text",text:JSON.stringify(input)},...visualInput(images)],outputSchema:schema});
+      send(3,"turn/start",{threadId,effort:options.effort||undefined,input:[{type:"text",text:JSON.stringify(payload)},...visualInput(images)],outputSchema:schema});
     }else if(id===3){
       startedMs=Date.now()-start;
       notify("正在结合对话整理需求");
@@ -166,7 +170,7 @@ export async function discuss(text:string,prior:State,options:AgentOptions,histo
       let extraction;
       try{
         const raw=JSON.parse(message);
-        extraction=decodeModel(validateReply(input,raw),text);
+        extraction=requireLiveDesign(decodeModel(validateReply(input,raw),text));
       }catch(error){
         // One format correction in this ephemeral, tool-free thread. Never retry a
         // side effect, change the user's input or feed model output into instructions.
@@ -174,7 +178,10 @@ export async function discuss(text:string,prior:State,options:AgentOptions,histo
         const unresolved=/未决问题|用途或输入输出模块尚未明确/.test(problem);
         const graph=/^(AI 设计|网络|PCB |仿真|原理图准备|模型改版)/.test(problem);
         if((!graph&&!unresolved&&!/模型|原文|设计决定|追问过多|答复或问题|板框尺寸格式|功能模块重复/.test(problem))||/额外字段|锁定|只读/.test(problem))throw error;
-        if(previous)throw Error("模型再次未能准确整理本轮回答。原方案未改动，输入已保留，请重试。");
+        // Only pass static validator messages and schema field paths back to the
+        // correction turn. Values after a colon can contain untrusted model text.
+        const detail=problem.split(/[：:\n]/,1)[0].slice(0,120);
+        if(previous)throw Error("模型答复未通过校验（"+detail+"）。原方案未改动，输入已保留，请重试。");
         noteFailure("intake","模型答复："+problem,digestOf([input.existing,input.locks,text,history]),policy.digest);
         previous=usage;
         usage={input_tokens:0,cached_input_tokens:0,output_tokens:0};
@@ -182,10 +189,10 @@ export async function discuss(text:string,prior:State,options:AgentOptions,histo
         notify("正在重新核对原话和数值");
         const guidance=graph?"复查 design。所有标识用英文字母开头，每个 block.port 必须已声明且只能属于一个网络。校对测试、板框、器件与位号，保留未修改的原设计。":
           unresolved?"判定绘图状态与待确认项矛盾。仅保留影响模块草图的真实阻碍。若 issues 或 questions 非空，必须保留阻碍并设置 schematicReady=false。后续验证计划放进 summary。":
-          /引用|原文|决定/.test(problem)?"逐项引用用户连续原文，保留简繁、标点、编号及换行。":
+          /引用|原文|决定/.test(problem)?"facts 的 evidence 只能逐字来自本次 request。advice.decisions 仅引用用户连续原文，无法逐字引用的项请省略。保留简繁、标点、编号及换行。":
           "仅用可用的字段名，数值只填数字。控制方式写 controls，全部成本写 productBudgetCny，数量与预算分开。";
         send(4,"turn/start",{threadId,effort:options.effort||undefined,outputSchema:schema,
-          input:[{type:"text",text:"上一份答卷未通过格式检查。"+guidance+"请重新处理上一轮原始输入，返回完整 JSON。这是格式修正，不是新的产品要求。"}]});
+          input:[{type:"text",text:"上一份答卷未通过格式检查（"+detail+"）。"+guidance+"请重新处理上一轮原始输入，返回完整 JSON。这是格式修正，不是新的产品要求。"}]});
         continue;
       }
       if(!extraction.advice)throw Error("Codex 未返回设计建议，请重试。");

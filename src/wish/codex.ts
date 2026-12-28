@@ -122,6 +122,15 @@ export function readEvents(stream:string,text:string,input?:ReturnType<typeof in
   return { extraction:decodeModel(input?validateReply(input,raw):raw,text),usage };
 }
 
+// Legacy records can still be inspected with validateReply. A new model
+// response must never silently select the old product template pipeline.
+export function requireLiveDesign(extraction:Extraction){
+  const a=extraction.advice;
+  if(a&&!a.design&&(a.intent==="design"||a.intent==="revise"||a.intent==="draw"))
+    throw Error("AI 设计缺少本轮完整功能块、网络与测试，请返回 design。信息不足时保留待确认项。");
+  return extraction;
+}
+
 export function withCodex(text:string, prior:State, options:AgentOptions={},history:Turn[]=[]) {
   const requested=agentArgs(options);
   const cwd=mkdtempSync(join(tmpdir(),"wishboard-intake-"));
@@ -148,6 +157,7 @@ export function withCodex(text:string, prior:State, options:AgentOptions={},hist
       throw Error("Codex 分析未完成，请检查 codex login status、CLI 版本和网络。"+(reason||""));
     }
     const result=readEvents(r.stdout,text,intakeRequest(text,prior,history).input);
+    requireLiveDesign(result.extraction);
     if(!result.extraction.advice)throw Error("模型没有返回本轮设计答复，需求未保存，请重试。");
     const advice=result.extraction.advice;
     advice.decisions=decisionQuotes(advice.decisions??[],text,history);

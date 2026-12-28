@@ -11,7 +11,12 @@ import {routeGraph} from "../src/engineering/graph-layout.ts";
 import {graphStudy} from "../src/engineering/graph-study.ts";
 import {analyze,emptyState} from "../src/wish/analyze.ts";
 import {available,buildModuleSheet} from "../src/schematic/build.ts";
-import {sheetKey,saveSheet,loadSheet} from "../src/web/saved-sheet.ts";
+import {sheetKey,saveSheet,loadSheet,engineeringReview} from "../src/web/saved-sheet.ts";
+import {graphModules,libraryMatch} from "../src/wish/ideas.ts";
+import {requireLiveDesign} from "../src/wish/codex.ts";
+import {aiDesignModuleSheet} from "../src/schematic/modules.ts";
+import {graphConcept,layoutReview,testReview,checkReview} from "../src/web/public/design-review.js";
+import {discoveryInput} from "../src/parts/discovery.ts";
 import {prepareEditor} from "../src/engineering/editor.ts";
 
 function filter(cap=true){
@@ -36,6 +41,55 @@ function filter(cap=true){
   },true)!;
 }
 const nets={DRIVE:["J1.1","R1.1"],SENSE:["J1.2","R1.2","C1.1"],GND:["J1.3","C1.2"]};
+
+function graphRun(design:AiDesign){
+  const text="做一个输入调理板";
+  const extraction={facts:[{key:"function" as const,value:text,evidence:text}],issues:[],
+    advice:{intent:"design" as const,summary:text,questions:[],question:"",shape:"wide",blocks:[],schematicReady:true,design}};
+  return {...analyze(emptyState("接口"),text,extraction),unlocked:[]};
+}
+
+test("元件清单、报价槽位和导出逐个保留同类位号，未选定、排除或不匹配的器件不能计价",()=>{
+  const d=filter(false),run=graphRun(d),{picks}=discoveryInput(run);
+  assert.deepEqual(picks.map(m=>m.code),["C2932698","C21190","C21190"]);
+  assert.equal(new Set(picks.map(m=>m.key)).size,3);
+  assert.ok(picks.every(libraryMatch));
+  assert.deepEqual(picks,run.brief.plan?.modules);
+  const {bom,design}=aiDesignModuleSheet(run,d);
+  assert.equal(bom.match(/C21190/g)?.length,2);
+  assert.equal(design.parts[1].value,"1 kΩ");
+  assert.equal(aiDesignModuleSheet(run,filter()).design.parts[2].value,"100 nF");
+  assert.deepEqual(graphModules(d,{excludeParts:"C21190"}).map(m=>m.code),["C2932698",undefined,undefined]);
+  d.components![1].status="candidate";d.components![2].valueSI=3000;
+  assert.equal(graphModules(d,{}).filter(libraryMatch).length,1);
+  assert.throws(()=>requireLiveDesign({facts:[],issues:[],advice:{...run.brief.advice!,design:undefined}}),/缺少/);
+});
+
+test("概念显示本版端口和器件，未达标允许发起复核，缺模型或焊盘时不显示样板结果",()=>{
+  const d=filter();
+  d.blocks[0].title="01 输入接口";
+  d.blocks[1].parameters=[{key:"负载",value:"<外接>"}];
+  const run=graphRun(d);
+  const concept=graphConcept({run,graphNet:"DRIVE"});
+  assert.match(concept,/series\.A/);assert.match(concept,/&lt;外接&gt;/);
+  assert.match(concept,/connected/);assert.match(concept,/muted-block/);
+  const {sections}=aiDesignModuleSheet(run,d);
+  assert.equal(sections[0].title,"01   输入接口");
+  const resistor=d.components![1];
+  Object.assign(resistor,library.find(x=>x.lcsc==="C25804"));
+  const graph=graphStudy(d,nets);
+  const result=testReview(graph,true);
+  assert.match(result,/0\.47578 V/);assert.match(result,/条件未满足/);
+  assert.match(result,/reviewDesign/);assert.doesNotMatch(testReview(graph),/reviewDesign/);
+  assert.match(checkReview({graph,sections,nets:3},true),/1 项未满足/);
+  delete d.tests[0].probe;
+  d.components![2].status="candidate";
+  const unverified=graphStudy(d,nets);
+  assert.match(testReview(unverified),/待验证/);
+  assert.doesNotMatch(testReview(unverified),/<svg|PWM|0\.47578/);
+  assert.match(layoutReview(unverified),/尚未生成布线/);
+  assert.doesNotMatch(layoutReview(unverified),/试验板|<svg/);
+});
 
 test("阻容阶跃和分压直流分别求解，变更数值使原判据失败，未绑定的有源负载不冒充开路",()=>{
   const d=filter(),dc=filter(false);
@@ -81,9 +135,7 @@ test("真实绘图、回读分区与网表后才能展示计算，重开复核�
   const root=mkdtempSync(join(tmpdir(),"wishboard-graph-")),cwd=process.cwd();
   process.chdir(root);
   t.after(()=>{process.chdir(cwd);rmSync(root,{recursive:true,force:true})});
-  const design=filter(),text="做一个输入滤波器";
-  const run={...analyze(emptyState("接口"),text,{facts:[{key:"function",value:text,evidence:text}],issues:[],
-    advice:{intent:"design",summary:text,questions:[],question:"",shape:"wide",blocks:[],schematicReady:true,design}}),unlocked:[]};
+  const run=graphRun(filter());
   const frames:unknown[]=[];
   const {dir,info}=buildModuleSheet(run,undefined,(_,f)=>{if(["plan","part"].includes(f?.kind))frames.push(f)});
   assert.equal(info.graph?.measurements[0].status,"pass");
@@ -92,8 +144,14 @@ test("真实绘图、回读分区与网表后才能展示计算，重开复核�
   assert.throws(()=>prepareEditor(dir,"pcb"),/布局研究/);
   saveSheet(sheetKey(run),dir,frames);
   assert.equal(loadSheet(run)?.info.graph.routing.tracks.length,4);
+  const feedback=engineeringReview(run)!;
+  assert.equal(feedback.tests[0].status,"pass");
+  assert.equal(feedback.tests[0].voltageV,info.graph?.measurements[0].voltage);
+  assert.doesNotMatch(JSON.stringify(feedback),/trace|path|account|directory/);
+  assert.equal(engineeringReview({...run,state:{...run.state,revision:run.state.revision+1}}),undefined);
   const file=join(dir,"summary.json"),summary=JSON.parse(readFileSync(file,"utf8"));
   summary.info.graph.measurements[0].voltage=90;
   writeFileSync(file,JSON.stringify(summary));
   assert.equal(loadSheet(run),undefined);
+  assert.equal(engineeringReview(run),undefined);
 });

@@ -60,6 +60,12 @@ function netFor(key:string,net:string,index:number,count:number){
   return net+index;
 }
 
+function engineeringValue(value:number,resistor:boolean){
+  const prefixes:[number,string][]=[[1e9,"G"],[1e6,"M"],[1e3,"k"],[1,""],[1e-3,"m"],[1e-6,"µ"],[1e-9,"n"],[1e-12,"p"],[1e-15,"f"]];
+  const [scale,prefix]=prefixes.find(([scale])=>value>=scale)!;
+  return Number((value/scale).toPrecision(8))+" "+prefix+(resistor?"Ω":"F");
+}
+
 // Logical symbols and section bounds are generated from the same terminals
 // used by the electrical solver and routing proposal.
 export function aiDesignModuleSheet(run:Run,graph:AiDesign=run.brief.design!){
@@ -81,8 +87,8 @@ export function aiDesignModuleSheet(run:Run,graph:AiDesign=run.brief.design!){
     const portDefs=pins.map(({pin,port},j)=>pin+":"+port+":P:"+(j<Math.ceil(pins.length/2)?"L":"R"));
     const discrete=pins.length===2&&pins.map(p=>p.pin).sort().join(",")==="1,2"&&
       (component?.kind==="resistor"&&/^R\d+$/.test(ref)?"RES":component?.kind==="capacitor"&&/^C\d+$/.test(ref)?"CAP":null);
-    const title=discrete&&component?.valueSI?String(component.valueSI)+(discrete==="RES"?" Ω":" F"):
-      block.title.length>10?block.id.slice(0,12):block.title;
+    const title=discrete&&component?.valueSI?engineeringValue(component.valueSI,discrete==="RES"):
+      block.title.length>12?block.title.slice(0,11)+"…":block.title;
     design.parts.push({id:ref,name:title,value:title,pins:Object.fromEntries(pins.map(p=>[p.pin,p.net])),
       pinoutSource:"AI logical ports, pending device verification",
       symbol:discrete||{name:"WB_AI_"+ref,designator:ref.replace(/\d+$/,""),pitch:200,halfW:half*10,
@@ -90,7 +96,9 @@ export function aiDesignModuleSheet(run:Run,graph:AiDesign=run.brief.design!){
     design.sch.place[ref]=[left+width/2,bottom+height/2-20,0];
     addSection(sections,block.title,[ref],left,bottom,left+width,bottom+height);
   });
-  const bom=csv([["位号","功能块","网络","状态"],...design.parts.map(part=>[part.id,names[part.id],Object.values(part.pins).join(" / "),"AI 网表，待核对封装和实际引脚"])]);
+  const bom=csv([["位号","功能块","网络","型号建议","料号建议","封装建议","状态"],
+    ...parts.map(({ref,pins,component:c})=>[ref,names[ref],pins.map(p=>p.pin+"="+p.net).join(" / "),
+      c?.model??null,c?.lcsc??null,c?.package??null,"AI 网表，待核对封装和实际引脚"])]);
   const notes=["本页完全由 AI 设计状态生成，端点表示功能块接口，不代表真实芯片引脚。",
     ...graph.tests.map(test=>"仿真测试："+test.name+" · "+test.criterion),
     ...(graph.components?.length?["AI 器件候选："+graph.components.map(c=>c.id+" / "+c.kind+(c.model?" / "+c.model:"")).join("；")]:[]),

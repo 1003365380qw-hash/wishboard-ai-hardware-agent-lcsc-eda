@@ -107,9 +107,11 @@ export function feed(s) {
    result=transcript(s.chat)
    if(c&&!s.draft&&s.chat.at(-1).version) result+=assistant(content)
    else if(b.plan&&!s.draft&&s.chat.at(-1).version)result+=s.moduleFlow?.result?
-     (s.moduleFlow.result.study?'<p>原理图草稿已保存。右侧可以调节等效仿真参数，在互连试验板上逐条核对网络。成品板还需要确认实际引脚和封装。</p>':
+     (s.moduleFlow.result.info.graph?'<p>已按本版网表生成原理图。仿真页列出计算结果和待验工况，PCB 页可查看试布线或缺少的条件。</p>':
+       s.moduleFlow.result.study?'<p>原理图草稿已保存。右侧可以调节等效仿真参数，在互连试验板上逐条核对网络。成品板还需要确认实际引脚和封装。</p>':
        '<p>原理图草稿已保存到本版。右侧可以回放绘制过程、查看检查记录或下载原理图包。</p>'):
-     '<p>已整理 '+b.plan.modules.length+' 个候选模块。可在右侧查看结构和成品外观。</p>'
+     (b.design?'<p>已整理 '+b.design.blocks.length+' 个功能块和 '+b.design.nets.length+' 组网络。可在右侧点选端口，查看同一网络的连接。</p>':
+       '<p>已整理 '+b.plan.modules.length+' 个候选模块。可在右侧查看结构和成品外观。</p>')
    const reply=b.confirmations?.length===1&&b.confirmations[0].reply
    if(s.draft)result+='<div class="conversation-links">'+
      (reply?button("acceptMeaning","check","是的，按这个","plain-link")+button("quick","edit","修改","plain-link",'data-value="'+h(reply)+'"'):"")+
@@ -199,7 +201,7 @@ export function preview(s,flow) {
 export function conceptParts(s) {
  const p=s.run.brief.plan,quoted=s.moduleQuote,comparing=s.tab==="cost"
  const smt=quoted?.channel==="smt"
- const plan=s.sourced,rows=plan?.rows??profileModules(classifyProduct(s.run),p.modules),verified=rows.filter(m=>m.device)
+ const plan=s.sourced,rows=plan?.rows??(s.run.brief.design?p.modules:profileModules(classifyProduct(s.run),p.modules)),verified=rows.filter(m=>m.device)
  const external=rows.filter(m=>m.source==="external").length
  const missing=rows.length-verified.length-external
  const discovery=!comparing?'<div class="source-panel"><div><strong>'+(plan?'板上封装已核对 '+verified.length+' / '+(rows.length-external)+' 项'+(external?' · 外购件 '+external+' 项':''):'按产品需求查找器件')+

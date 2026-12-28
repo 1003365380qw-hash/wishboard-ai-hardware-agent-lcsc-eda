@@ -4,6 +4,9 @@ import matches from "../parts/module-parts.json" with {type:"json"};
 import stock from "../parts/snapshot.json" with {type:"json"};
 import {chargingIntent} from "../web/public/product-intent.js";
 import padMap from "../parts/pad-map.json" with {type:"json"};
+import {terminals} from "./terminals.ts";
+import type {AiDesign} from "./design.ts";
+import {partProblem} from "../engineering/graph-parts.ts";
 
 // 产品卡仅提供设计建议。未经用户确认的模块、结构和器件不能写入需求或参与整板核价。
 type Profile = [pattern:RegExp,title:string,goal:string,shape:string,blocks:string,question:string,sample:string];
@@ -244,6 +247,30 @@ function selectedModules(ids:Set<string>,undecided:boolean) {
  });
 }
 type ModuleChoice=ReturnType<typeof selectedModules>[number];
+// Preserve one slot per drawn block, including repeated or custom functions.
+// A proposal with no verified identity can be searched but never priced.
+export function graphModules(graph:AiDesign,f:Fields):ModuleChoice[]{
+ const excluded=new Set(String(f.excludeParts??"").toUpperCase().split(/[、,，\s]+/));
+ return terminals(graph).map(({ref,block,component:c,mapped})=>{
+   const repeated=graph.blocks.some(b=>b.key===block.key&&b.id!==block.id);
+   const key=repeated?"ref:"+ref:block.key;
+   const row={key,label:ref+" · "+block.title};
+   if(!c)return {...row,note:"待确定该功能块的器件和引脚。"};
+   if(excluded.has(c.lcsc||"-")||excluded.has(c.model?.toUpperCase()||"-"))
+     return {...row,note:"候选已按排除条件移除，需要匹配替代型号。"};
+   const problem=partProblem(c);
+   const item=c.lcsc&&padMap[c.lcsc as keyof typeof padMap];
+   if(!item||problem||!c.package||c.status!=="selected")
+     return {...row,mpn:c.model,package:c.package,note:problem||"候选器件尚未核定，暂不计价。"};
+   const record=stock[c.lcsc as keyof typeof stock];
+   return {...row,code:c.lcsc,mpn:item.mpn,package:item.package,brand:record?.brand,
+     note:mapped?"库内料号已匹配，实物方向与引脚功能仍需复核。":"已匹配器件，逻辑端口待映射至真实引脚。"};
+ });
+}
+
+export function planModules(f:Fields,plan:{modules:ModuleChoice[],needsPurpose?:boolean},graph?:AiDesign){
+ return graph?graphModules(graph,f):physicalModules(f,plan.modules,plan.needsPurpose);
+}
 // Re-evaluate legacy plans for display, quotes and drawing without modifying project history.
 export function physicalModules(f:Fields,modules:ModuleChoice[],undecided=false){
  const intent=chargingIntent(f);
@@ -289,21 +316,8 @@ export function concept(f:Fields,advice?:import("./types.ts").Advice) {
  const p=String(f.product||""), purpose=String(f.function||"");
  if(advice){
    if(advice.design){
-     // The model graph is authoritative for a new design. Known physical
-     // categories are only used to keep legacy renderers readable. Unknown
-     // categories remain visible in designBlocks and are never replaced by a
-     // guessed module.
      const graph=advice.design;
-     const knownIds=new Set(graph.blocks.map(block=>block.key).filter(key=>Object.hasOwn(units,key)));
-     const undecided=!advice.schematicReady;
-     const raw=selectedModules(knownIds,undecided);
-     const labelsByKey=new Map<string,string[]>();
-     for(const block of graph.blocks){
-       const list=labelsByKey.get(block.key)??[];
-       list.push(block.title);
-       labelsByKey.set(block.key,list);
-     }
-     const modules=raw.map(module=>({...module,label:labelsByKey.get(module.key)?.join(" / ")||module.label}));
+     const modules=graphModules(graph,f);
      const todo=advice.questions??(advice.question?[advice.question]:[]);
      return {title:graph.title||p||purpose||"新产品",shape:advice.shape,modules,
        designBlocks:graph.blocks.map(block=>({id:block.id,key:block.key,title:block.title,interfaces:block.interfaces})),

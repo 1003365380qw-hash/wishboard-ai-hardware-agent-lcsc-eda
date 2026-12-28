@@ -120,7 +120,14 @@ test("一条短答确认两项，模型格式错误原线程只修正一次，�
          {key:"productBudgetCny",value:"50",evidence:"50塊包含所有成本"}]:
         [{key:"delta",value:"外接線控按鍵",evidence:"外接線控按鍵"}];
       const reply={facts,issues:[],advice:{intent:"design",shape:"wide",summary:"藍牙保留，加外接線控。整機上限50元，成本待核算。",
-        blocks:["button","wireless","led"],questions:[],decisions:[],schematicReady:true}};
+        blocks:["button","wireless","led"],questions:[],decisions:[],schematicReady:true,
+        design:{version:1,title:"藍牙燈",purpose:"線控與藍牙點燈",rails:[],blocks:[
+          {id:"button",key:"button",title:"線控輸入",interfaces:["OUT"]},
+          {id:"radio",key:"wireless",title:"藍牙控制",interfaces:["KEY","LED"]},
+          {id:"light",key:"led",title:"燈光輸出",interfaces:["IN"]}],
+          nets:[{name:"KEY",purpose:"按鍵",endpoints:["button.OUT","radio.KEY"]},
+            {name:"LED",purpose:"亮燈",endpoints:["radio.LED","light.IN"]}],
+          tests:[{id:"press",name:"點亮",stimulus:"按下",observe:"燈",criterion:"亮起"}]}}};
       post({id:p.id,result:{}});
       post({method:"thread/tokenUsage/updated",params:{threadId:"test",tokenUsage:{last:{inputTokens:20,cachedInputTokens:0,outputTokens:5}}}});
       post({method:"item/completed",params:{threadId:"test",item:{type:"agentMessage",text:JSON.stringify(reply)}}});

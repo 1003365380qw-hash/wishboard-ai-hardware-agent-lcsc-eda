@@ -31,21 +31,19 @@ function questionsFor(f:Fields) {
   const questions:string[]=[];
   if (!f.function) questions.push("你希望产品在什么情况下执行什么动作？");
   if (!f.points && (f.sensor || /监测|采集|测量|感测|传感|温度|湿度|光照|土壤/.test(simplify(String(f.function)))))
-    questions.push("一块板需要几个测点？例如 1 个测点。");
+    questions.push("请说明测点数量和每个测点要观察的信号；没有偏好时我会先按一个测点设计。");
   if (!f.outputs && !/呼吸灯|分压/.test(String(f.function)))
-    questions.push("怎么看结果？例如串口输出、OLED 显示，或无需输出。");
-  if (!f.power) questions.push("打算怎么供电？例如 Type-C 供电。");
-  else if (!f.voltageV) questions.push("输入电压是多少？例如 5 V。");
-  if (!f.boardMm) questions.push("电路板可用的长和宽是多少？例如板框 60 × 35 mm。");
+    questions.push("请说明结果输出或提示方式，例如串口、显示器、指示灯或无需输出。");
+  if (!f.power || !f.voltageV) questions.push("请一起说明供电方式和输入电压，例如 Type-C 5 V；未指定时我会按常见低压方案估计。");
+  if (!f.boardMm || !f.layers) questions.push("如果有板框长和宽或层数偏好可以一起告诉我；没有偏好时我会按当前电路估计。");
   if (f.holes==null) questions.push("怎么固定？例如无安装孔，或 2 个安装孔并说明孔径和孔距。");
   else if (f.holes) {
     const given=mountingParts(String(f.mounting));
-    if(!given.includes("diameter")) questions.push("安装孔的孔径是多少？例如孔径 3 mm。");
-    if(!given.includes("location")) questions.push("请说明孔位坐标、孔距或对应的结构图纸。");
+    if(!given.includes("diameter")||!given.includes("location"))
+      questions.push("请一起补充安装孔的孔径和孔位、孔距或结构图纸。");
   }
-  if (!f.layers) questions.push("能用双层板吗？可回复“双层板”。");
-  else if (Number(f.layers)<2||Number(f.layers)>32||Number(f.layers)%2) questions.push("嘉立创原生铜层配置支持 2 至 32 的偶数层，请确认叠层。");
-  if (!f.budgetCny) questions.push(f.productBudgetCny?"已记录整机成本目标。单独核算电路板器件时，最多可分配多少元？":"单板元器件预算上限是多少元？不含制板和贴装。");
+  if (f.layers && (Number(f.layers)<2||Number(f.layers)>32||Number(f.layers)%2))
+    questions.push("当前层数不适合原生板配置，请给出 2 至 32 的偶数层，或让我按电路复杂度选择。");
   if (isShtDis(f.sensor) && Number(f.points)>1 && !f.bus)
     questions.push("这些 "+f.sensor+" 是否共用一条 I²C 总线？例如共用 I2C1。");
   return questions;

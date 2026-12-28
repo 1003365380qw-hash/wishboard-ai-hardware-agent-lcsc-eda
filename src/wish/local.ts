@@ -42,7 +42,7 @@ export function moving(evidence:string) {
   const text=simplify(evidence);
   return !keep.test(text) && movement.test(text);
 }
-const excludes = /(?:不要|无需|不需要|不用|取消|去掉|关闭|不使用|不带|不加|别用|移除|禁止|不做|不选)(?:再|改用|使用|添加|增加|加装|带|用)?\s*$/;
+const excludes = /(?:无|没有|不要|无需|不需要|不用|取消|去掉|关闭|不使用|不带|不加|别用|移除|禁止|不做|不选)(?:再|改用|使用|添加|增加|加装|带|用)?\s*$/;
 const outputs: [RegExp,string][]=[
   [/UART|串口|串行口/i,"串口"],[/OLED/i,"OLED"],[/LCD/i,"LCD"],
   [/蓝牙|BLE\b/i,"蓝牙"],[/Wi-?Fi/i,"Wi-Fi"],[/RS[\s-]?485/i,"RS-485"],
@@ -156,8 +156,9 @@ export function extractLocal(raw:string, prior:State):Extraction {
       if(excludes.test(before))add("excludeOutputs",label);
       else if(String(prior.fields.excludeOutputs??"").split("、").includes(label)&&/恢复|重新|改用|改回|加回/.test(before))add("outputs",label);
     }
-    if(!freeze && /小灯|指示灯|灯光|(?<!O)LED/i.test(s) && /闪|亮|提示|提醒|报警|告警|指示/.test(s))
-      add(wanted(/小灯|指示灯|灯光|(?<!O)LED/i)?"outputs":"excludeOutputs","灯光提示");
+    const indicator=/小灯|指示灯|灯光|[红紅绿蓝黄]灯|(?<!O)LED/i;
+    if(!freeze && indicator.test(s) && /闪|亮|提示|提醒|报警|告警|指示/.test(s))
+      add(wanted(indicator)?"outputs":"excludeOutputs","灯光提示");
     if(wanted(/不需要输出|无需输出|不需要显示也不通信/)) add("outputs","无需输出");
     if(wanted(/蜂鸣|报警|告警|提醒|闪烁|慢慢闪/) || (!freeze && wanted(/指示灯|(?<!O)LED/i))) add("features",evidence);
     if(/(?:不|别).{0,6}(?:吵|扰|手机|花盆)/.test(s)) add("features",evidence);

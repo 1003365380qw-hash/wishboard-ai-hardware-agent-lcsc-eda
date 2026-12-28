@@ -262,7 +262,7 @@ export function graphModules(graph:AiDesign,f:Fields):ModuleChoice[]{
    const item=c.lcsc&&padMap[c.lcsc as keyof typeof padMap];
    if(!item||problem||!c.package||c.status!=="selected")
      return {...row,mpn:c.model,package:c.package,note:problem||"候选器件尚未核定，暂不计价。"};
-   const record=stock[c.lcsc as keyof typeof stock];
+   const record=stock[c.lcsc as keyof typeof stock]??matches[c.lcsc as keyof typeof matches];
    return {...row,code:c.lcsc,mpn:item.mpn,package:item.package,brand:record?.brand,
      note:mapped?"库内料号已匹配，实物方向与引脚功能仍需复核。":"已匹配器件，逻辑端口待映射至真实引脚。"};
  });

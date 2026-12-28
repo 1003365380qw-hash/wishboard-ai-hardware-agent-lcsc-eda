@@ -218,7 +218,10 @@ export function validateDesign(raw:unknown,ready=false):AiDesign|undefined{
     if(c.block!==undefined&&!block)throw Error("AI 设计器件引用了未知功能块");
     const pinMap=c.pinMap===undefined?undefined:list(c.pinMap,"pinMap",128).map(raw=>{
       const m=raw as Record<string,unknown>,pin=text(m.pin,"pinMap.pin",12),port=id(m.port,"pinMap.port");
-      if(!/^[A-Za-z0-9_-]+$/.test(pin)||!block?.interfaces.includes(port))throw Error("AI 设计器件引脚或接口无效");
+      // Datasheet labels may contain mux separators such as PA0/ADC0,
+      // hash suffixes and polarity marks. Keep the declared block port
+      // strict, while retaining the physical label for package verification.
+      if(!/^\S+$/u.test(pin)||!block?.interfaces.includes(port))throw Error("AI 设计器件引脚或接口无效");
       return {pin,port};
     });
     if(pinMap)unique(pinMap.map(p=>p.pin),"pinMap.pin");
@@ -234,6 +237,18 @@ export function validateDesign(raw:unknown,ready=false):AiDesign|undefined{
       status:choice(c.status,"components["+index+"].status",["candidate","selected","unverified","excluded"]) as DesignComponent["status"]};
   });
   if(components)unique(components.map(c=>c.id),"components");
+  if(ready){
+    // Each symbol is projected once from its block. Do not silently drop a
+    // selected load from both the drawn netlist and the simulation.
+    const owners=new Map<string,string>();
+    for(const c of components??[]){
+      if(c.status!=="selected")continue;
+      if(!c.block)throw Error(c.id+" 已选用但未指定功能块，无法确定接线");
+      const owner=owners.get(c.block);
+      if(owner)throw Error(owner+" 与 "+c.id+" 共用同一功能块，请分别标出各自的端口及连接");
+      owners.set(c.block,c.id);
+    }
+  }
   const decisions=r.decisions===undefined?undefined:list(r.decisions,"decisions",64).map((item,index)=>{
     const d=item as Record<string,unknown>;
     return {id:id(d.id,"decisions["+index+"]"),choice:text(d.choice,"decisions["+index+"].choice",480),

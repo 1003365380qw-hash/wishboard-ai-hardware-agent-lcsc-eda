@@ -42,6 +42,50 @@ function filter(cap=true){
 }
 const nets={DRIVE:["J1.1","R1.1"],SENSE:["J1.2","R1.2","C1.1"],GND:["J1.3","C1.2"]};
 
+test("繁简体无屏幕与亮灯可以同时成立，正向屏幕需求仍保留",()=>{
+  for(const phrase of ["低於 30％ 亮紅燈，超過 40％ 熄滅，無屏幕","只亮红灯，没有显示屏"]){
+    const {fields}=analyze(emptyState("提示器"),phrase).state;
+    assert.equal(fields.outputs,"灯光提示");
+    assert.equal(fields.excludeOutputs,"本地显示");
+  }
+  assert.equal(analyze(emptyState("提示器"),"需要屏幕").state.fields.outputs,"本地显示");
+});
+
+test("独立器件不得在投影到图纸时丢失，无归属和共享同一符号的位号要点名",()=>{
+  const d=filter();
+  d.components!.push({id:"U9",kind:"sensor",role:"采样负载",status:"selected"});
+  assert.throws(()=>graphStudy(d,nets),/U9.*功能块/);
+  d.components!.at(-1)!.block="load";
+  assert.throws(()=>graphStudy(d,nets),/C1.*U9/);
+  d.components!.at(-1)!.status="excluded";
+  assert.equal(graphStudy(d,nets).measurements[0].status,"pass");
+});
+
+test("霍尔器件按库中非顺序焊盘放置，缺少行为模型时不生成电压，错脚阻止试布线",()=>{
+  const d=filter();
+  const chip=library.find(x=>x.lcsc==="C18221460")!;
+  assert.deepEqual(chip.pinNames,{"1":"VSUP","2":"GND","3":"VOUT"});
+  d.blocks[2]={id:"hall",key:"hall",title:"霍尔检测",interfaces:["VSUP","GND","VOUT"]};
+  d.components![2]={id:"U1",kind:"hall",role:"磁感应",block:"hall",status:"selected",model:chip.model,
+    package:chip.package,lcsc:chip.lcsc,pinMap:Object.entries(chip.pinNames!).map(([pin,port])=>({pin,port}))};
+  d.nets[0].endpoints.push("hall.VSUP");
+  d.nets[1].endpoints[2]="hall.VOUT";
+  d.nets[2].endpoints[1]="hall.GND";
+  const links={DRIVE:["J1.1","R1.1","U1.1"],SENSE:["J1.2","R1.2","U1.3"],GND:["J1.3","U1.2"]};
+  const {routing,measurements}=graphStudy(d,links);
+  assert.equal(routing.bound,3);
+  assert.equal(measurements[0].status,"pending");
+  assert.equal(measurements[0].trace,undefined);
+  const pins=routing.layout!.pads.find(p=>p.ref==="U1")!.pads;
+  assert.deepEqual(Object.fromEntries(pins.map(p=>[p.num,p.net])),{1:"DRIVE",2:"GND",3:"SENSE"});
+  assert.ok(graphModules(d,{}).find(m=>m.code===chip.lcsc)?.brand);
+  const [a,b]=d.components![2].pinMap!;
+  [a.port,b.port]=[b.port,a.port];
+  const blocked=routeGraph(d,terminals(d));
+  assert.equal(blocked.layout,undefined);
+  assert.match(blocked.issues.join(),/U1.*1=VSUP/);
+});
+
 function graphRun(design:AiDesign){
   const text="做一个输入调理板";
   const extraction={facts:[{key:"function" as const,value:text,evidence:text}],issues:[],

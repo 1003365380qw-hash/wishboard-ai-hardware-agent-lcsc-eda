@@ -4,7 +4,7 @@ import {planModules,libraryMatch} from "./ideas.ts";
 import {supportsRTC} from "../engineering/rtc.ts";
 import {existsSync,lstatSync,mkdirSync,mkdtempSync,readFileSync,readdirSync,writeFileSync} from "node:fs";
 import {join} from "node:path";
-import {analyze,emptyState,validValue} from "./analyze.ts";
+import {analyze,dedupeQuestions,emptyState,validValue} from "./analyze.ts";
 import {directory,readRevision,writeRun,publish,RevisionConflict,type Run} from "./store.ts";
 import {isField,keys,type Extraction,type Field,type State} from "./types.ts";
 import type {Turn} from "./codex.ts";
@@ -53,7 +53,7 @@ function message(run:Run):Message {
   const questions=a?.questions??(a?.question?[a.question]:b.plan?.todo??[]);
   return {user:b.text,reply:b.confirmations?.length&&a?.summary?a.summary.replace(/^已(?:经|經)?[确確][认認][，,]?/,"暂按以下理解，"):
       a?.summary||b.plan?.summary||(b.status==="ready_for_review"?"已整理设计要求。":"请补充以下需求。"),
-    questions:[...new Set([...questions,...b.questions])],decisions:a?.decisions};
+    questions:dedupeQuestions([...questions,...b.questions]),decisions:a?.decisions};
 }
 function validate(run:Run,project:string) {
   const s=run?.state;

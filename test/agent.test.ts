@@ -191,6 +191,22 @@ test("模型正在澄清时仅展示当前需要的决定，未确认的预算�
   assert.equal(result.brief.status,"needs_input");
 });
 
+test("模型优先决定问题，重复的供电、输出和板框追问合并且不强加表单项",()=>{
+  const text="做一个会记录温度的桌面设备";
+  const model=decodeModel({
+    facts:[{key:"function",value:"记录温度",evidence:"记录温度"}],
+    issues:[],
+    advice:{...note("design").advice,blocks:["sensor","mcu"],questions:[
+      "怎么供电？","输入电压是多少？","怎么看结果？","用什么显示？","板框多大？"
+    ]}
+  },text);
+  const result=analyze(emptyState("自由设计"),text,model);
+  assert.ok(result.brief.questions.length<=3);
+  assert.equal(result.brief.questions.filter(q=>/供电|电压/.test(q)).length,1);
+  assert.equal(result.brief.questions.filter(q=>/输出|显示|结果/.test(q)).length,1);
+  assert.equal(result.brief.questions.some(q=>/板框/.test(q)),false);
+});
+
 test("多行仅对原文引用开放，拒绝拼接、改字、越权使用旧话和控制字符",()=>{
   const prior=emptyState("quote");
   const history=[{user:"旧电源\n旧接口",questions:[],reply:"建议蓝牙"}];

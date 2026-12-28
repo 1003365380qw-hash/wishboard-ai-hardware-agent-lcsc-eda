@@ -51,6 +51,30 @@ function questionsFor(f:Fields) {
   return questions;
 }
 
+// Questions are a conversation aid. Keep one question per missing decision,
+// and collapse different phrasings that ask for the same engineering input.
+export function dedupeQuestions(items:string[],limit=5){
+  const seen=new Set<string>(),out:string[]=[];
+  for(const raw of items){
+    const q=String(raw).trim();
+    if(!q)continue;
+    const s=simplify(q).replace(/\s+/g,"");
+    const key=/供电|电源|输入电压/.test(s)?"power":
+      /测点|几个.*点|传感器数量|探头数量/.test(s)?"sensing":
+      /怎么看|输出|显示|结果/.test(s)?"output":
+      /板框|长和宽|板子尺寸/.test(s)?"board":
+      /孔距|孔位|坐标/.test(s)?"hole-location":
+      /孔径|直径/.test(s)?"hole-diameter":
+      /安装孔|固定/.test(s)?"mounting":
+      /层数|层板/.test(s)?"layers":
+      /预算|成本|价格|单板器件/.test(s)?"budget":s.replace(/[，。？?、:：]/g,"").slice(0,80);
+    if(seen.has(key))continue;
+    seen.add(key);out.push(q);
+    if(out.length>=limit)break;
+  }
+  return out;
+}
+
 // 只有在输入明确包含型号、数量和总线时才做静态地址预检。三个已足以证明冲突。
 function addressesFor(f:Fields) {
   if (!isShtDis(f.sensor) || !f.points || !/^I2C\d*$/.test(String(f.bus))) return;
@@ -364,7 +388,14 @@ export function analyze(prior:State, text:string, model?:Extraction, unlock:Fiel
   const plan=design||scopeIssue(fields,text)||interfaceDraft?concept(fields,model?.advice):undefined;
   const initialChoice=!!(plan?.needsPurpose&&!fields.function&&!model?.advice);
   const clarification=initialChoice&&plan?[plan.todo[0]]:[...issues,...(plan?.todo??[])];
-  const questions=blocked?[]:[...new Set([...clarification,...(initialChoice||plan&&model?.advice?[]:boardQuestions)])];
+  // A model response already contains its own prioritized questions. Do not
+  // append generic board prompts to it. Local extraction keeps the broader
+  // fallback for users who have not enabled a model.
+  const modelQuestions=model?.advice?.questions??(model?.advice?.question?[model.advice.question]:[]);
+  const candidates=model?.advice
+    ? [...issues,...modelQuestions].filter(q=>!/(板框|长和宽|安装孔|孔距|孔径|层板)/.test(q))
+    : initialChoice&&plan?[plan.todo[0]]:[...clarification,...boardQuestions];
+  const questions=blocked?[]:dedupeQuestions(candidates,model?.advice?3:12);
   const state:State=blocked?prior:{...prior,revision:proposed,fields,locks:[...locks],sources,...(design?{design}:{})};
   return {state,brief:{
     project:state.project,revision:state.revision,text,engine:model?"codex":"local",

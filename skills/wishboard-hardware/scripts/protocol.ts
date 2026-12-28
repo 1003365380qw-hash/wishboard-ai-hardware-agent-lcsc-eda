@@ -22,7 +22,7 @@ const instructions=[
   read("../references/intake.md"),read("../references/product-design.md").split("## 工作站执行")[0],
   read("../references/design-contract.md"),JSON.stringify(catalog),
   "以下为可供布局研究的已缓存焊盘和标称参数。仅在符合当前需求时使用，允许选用表外器件。明确选用时填写 selected、block、位号、model、lcsc、package、pinMap，阻容填 valueSI。selected 仅表示方案选用，尚待原生验证。"+JSON.stringify(library),
-].join("\n\n");
+].join("\n\n")+"\n\n自由度优先。这些检查服务于防止输出伪造和执行阶段误导，产品创意仍由模型决定。模型可以自由选择电路架构、功能分区、器件候选、测试方法和暂定参数。只有缺口会阻止理解主要功能或造成危险歧义时才追问，其余内容写入假设和待验证项，在原理图、仿真、布线或复验输出中检查。不要重复问已在原话、历史或当前设计状态回答过的主题。";
 // Keep a reproducible identifier for the exact instructions, schema and gates.
 // Normalize line endings so the same checkout works on Windows and Unix.
 export const policy={name:"wishboard-hardware",version,digest:createHash("sha256")

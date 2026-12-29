@@ -189,7 +189,11 @@ export function validateDesign(raw:unknown,ready=false):AiDesign|undefined{
       connected.add(key);
       return key;
     });
-    if(endpoints.length<2)throw Error("网络至少需要两个端点："+String(n.name));
+    // A draft may contain an intentionally unfinished connection. Keep it in
+    // the graph so the user can see and complete it. A production-ready
+    // design still requires a real connection between at least two ports.
+    if(endpoints.length<1)throw Error("网络至少需要一个端点："+String(n.name));
+    if(ready&&endpoints.length<2)throw Error("网络至少需要两个端点："+String(n.name));
     const rail=n.rail===undefined?undefined:id(n.rail,"nets["+index+"].rail");
     if(rail&&!railIds.has(rail))throw Error("网络引用了未知电源域："+rail);
     return {name:id(n.name,"nets["+index+"]"),purpose:text(n.purpose,"nets["+index+"].purpose"),endpoints, ...(rail?{rail}:{})};

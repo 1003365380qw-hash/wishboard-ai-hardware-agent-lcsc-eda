@@ -92,10 +92,18 @@ export function decodeModel(raw:unknown, text:string):Extraction {
       typeof shape!=="string"||!["disc","square","wide","long"].includes(shape)||
       !Array.isArray(blocks)||blocks.length>16||blocks.some(k=>typeof k!=="string"))
     throw Error("模型方案格式异常，请重试");
-  const design=validateDesign(rawDesign,Boolean(schematicReady));
-  return {facts:parsed,issues,advice:{summary,question,...(batch?{questions:batch}:{}),shape,blocks:blocks.filter(k=>Object.hasOwn(blockLabels,k)),
+  // Decode the model's graph as a draft first. A single dangling terminal is
+  // useful design information and must not discard the whole turn. Promote it
+  // to ready only after the graph has at least two endpoints per net.
+  const design=validateDesign(rawDesign,false);
+  const incompleteNet=Boolean(design?.nets.some(net=>net.endpoints.length<2));
+  const acceptedReady=Boolean(schematicReady)&&!incompleteNet;
+  const decodedIssues=[...issues];
+  if(Boolean(schematicReady)&&incompleteNet)
+    decodedIssues.push("设计仍有未连接网络，已保留为草稿，请在输出检查中补齐端点。");
+  return {facts:parsed,issues:decodedIssues,advice:{summary,question,...(batch?{questions:batch}:{}),shape,blocks:blocks.filter(k=>Object.hasOwn(blockLabels,k)),
     ...(intent?{intent:intent as Intent}:{}),
-    ...(typeof schematicReady==="boolean"?{schematicReady}:{}),...(Array.isArray(decisions)?{decisions}:{}),...(design?{design}:{} )}};
+    ...(typeof schematicReady==="boolean"?{schematicReady:acceptedReady}:{}),...(Array.isArray(decisions)?{decisions}:{}),...(design?{design}:{} )}};
 }
 
 export function decisionQuotes(candidates:string[],text:string,history:Turn[]){

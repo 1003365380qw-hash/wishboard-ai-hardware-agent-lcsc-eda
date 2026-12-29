@@ -129,10 +129,17 @@ export function validateReply(input:Input,raw:unknown) {
   raw=sparse(schema,raw);
   check(schema,raw,"response");
   const {facts:reported,issues,advice:a}=raw as Reply;
-  const design=validateDesign(a.design,Boolean(a.schematicReady));
+  // Keep a graph with a dangling terminal as a draft. The model's answer is
+  // still useful and the output checker can ask for the missing connection.
+  const design=validateDesign(a.design,false);
+  const incompleteNet=Boolean(design?.nets.some(net=>net.endpoints.length<2));
+  const ready=a.schematicReady&&!incompleteNet;
+  const normalizedIssues=[...issues];
+  if(a.schematicReady&&incompleteNet)
+    normalizedIssues.push("设计仍有未连接网络，已保留为草稿，请在输出检查中补齐端点。");
   const facts=reported.map(f=>({...f,evidence:sourceQuote(f.evidence,[input.request],500)}));
-  if(isReadOnly(a.intent))requireTrue(!facts.length&&!a.questions.length&&!a.schematicReady,"只读请求不能改动需求、追问或批准绘图");
-  requireTrue(issues.length<=12&&issues.every(s=>line(s,240))&&line(a.summary,480),"答复或问题过长");
+  if(isReadOnly(a.intent))requireTrue(!facts.length&&!a.questions.length&&!ready,"只读请求不能改动需求、追问或批准绘图");
+  requireTrue(normalizedIssues.length<=12&&normalizedIssues.every(s=>line(s,240))&&line(a.summary,480),"答复或问题过长");
   const changed=new Set<string>();
   for(const f of facts){
     requireTrue(line(f.value,240),"模型给出的需求值过长或格式无效");
@@ -148,12 +155,12 @@ export function validateReply(input:Input,raw:unknown) {
   requireTrue(a.decisions.length<=12,"设计决定数量超限");
   const decisions=a.decisions.map(d=>sourceQuote(d,sources,300));
   if(input.design&&!isReadOnly(a.intent))requireTrue(design,"模型改版缺少当前完整设计图，已保留原方案");
-  if(a.schematicReady){
-    requireTrue(!a.questions.length&&!issues.length,"仍有未决问题，不能声明可以绘图");
+  if(ready){
+    requireTrue(!a.questions.length&&!normalizedIssues.length,"仍有未决问题，不能声明可以绘图");
     requireTrue((input.existing.function||input.existing.features||changed.has("function")||changed.has("features"))&&
       (design||a.blocks.some(k=>!["mcu","power","usb","battery","charge"].includes(k))),"用途或输入输出模块尚未明确");
   }
-  return {facts,issues,advice:{...a,decisions,...(design?{design}:{})}};
+  return {facts,issues:normalizedIssues,advice:{...a,schematicReady:ready,decisions,...(design?{design}:{})}};
 }
 
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){

@@ -80,6 +80,24 @@ test("模型答复把设计图保留到需求草稿和概念计划",()=>{
   assert.equal(intakeRequest("把提醒改成夜间闪烁",result.state).input.design?.title,"光照提醒");
 });
 
+test("模型返回悬空网络时保留设计草稿并降级为待补全",()=>{
+  const complete=design("桌游计分台","score","SCORE_BUS");
+  const draft={...complete,nets:[{...complete.nets[0],endpoints:["mcu.BUS"]}]};
+  const text="做一个桌游翻牌计分台，按键控制自动翻牌";
+  const extraction=decodeModel({facts:[{key:"function",value:"桌游计分计分",evidence:"桌游翻牌计分台"}],issues:[],advice:{
+    intent:"design",summary:"按键控制翻牌并记录分数",questions:[],decisions:[],blocks:["mcu","button"],shape:"wide",schematicReady:true,design:draft,
+  }},text);
+  assert.equal(extraction.advice?.schematicReady,false);
+  assert.equal(extraction.advice?.design?.nets[0].endpoints.length,1);
+  assert.match(extraction.issues.join(""),/未连接网络/);
+  const input=intakeRequest(text,emptyState("桌游计分台")).input;
+  const raw={facts:[{key:"function",value:"桌游计分计分",evidence:"桌游翻牌计分台"}],issues:[],advice:{
+    intent:"design",summary:"按键控制翻牌并记录分数",questions:[],decisions:[],blocks:["mcu","button"],shape:"wide",schematicReady:true,design:draft,
+  }};
+  assert.doesNotThrow(()=>validateReply(input,raw));
+  assert.equal(validateReply(input,raw).advice.schematicReady,false);
+});
+
 test("结构化输出关闭任意属性，只有可选字段可以从 null 恢复，支持中文参数与开放功能块",()=>{
   function inspect(rule:any){
     if(rule.type==="object"){

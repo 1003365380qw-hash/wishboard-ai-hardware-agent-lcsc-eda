@@ -8,7 +8,7 @@ https://github.com/1003365380qw-hash/wishboard-ai-hardware-agent-lcsc-eda
 
 - GitHub 仓库是公开项目，README.md 使用中文并保留了完整话题 `#嘉立创EDA AI生态热身赛`
 - README 已链接快速安装教程、桌面操作指南、目标验收表和本自查表
-- 本地 `main` 已有 81 个连续提交，含 `agent-v1.9.2` 到 `agent-v1.9.21` 标签和本轮参赛文档提交
+- 代码核对时本地 `main` 有 80 个连续代码提交，含 `agent-v1.9.2` 到 `agent-v1.9.21` 标签。随后新增的参赛文档提交保持在线性历史中
 - Node.js 24 完整测试结果为 216 个通过、0 个失败、0 个跳过
 - 三组可单独复现的核心测试均通过
 
@@ -32,7 +32,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\quick-start.ps
 
 ### 推送最新提交
 
-本地 `main` 比 `origin/main` 多 2 个提交。一个是 `agent-v1.9.21` 代码提交，一个是本轮参赛文档提交 `5d77ce4`。当前环境没有可用的 GitHub 凭据，因此还未推送。推送后需要在 GitHub 页面再次核对 README、提交记录和测试文档。
+本地 `main` 目前比 `origin/main` 多出尚未推送的代码和参赛文档提交。当前环境没有可用的 GitHub 凭据，因此还未推送。推送前运行 `git log --oneline origin/main..main`，推送后再在 GitHub 页面核对 README、提交记录和测试文档。
 
 ### 合并真实演示
 

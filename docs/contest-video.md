@@ -36,7 +36,7 @@
 
 仓库包含真实的连续提交记录。安装后可以运行以下三组命令，分别复现地址分配、原理图逻辑和结构装配检查。
 
-发布时请使用 `WishBoard-2027-CN-参赛提交版.mp4`。这个版本在宣传片之后加入了仓库中的真实工作台录屏 `WishBoard/runs/WishBoard-preview/WishBoard-Workbench.mp4`、两个实际异常状态截图和简体字幕，让评审能看到实际操作、运行结果和异常恢复。字幕文件是 `WishBoard-2027-参赛提交版.zh-Hans.srt`。
+发布时请使用工作区生成的 `WishBoard-2027-CN-参赛提交版.mp4`。这个版本在宣传片之后加入了本地真实工作台录屏 `WishBoard/runs/WishBoard-preview/WishBoard-Workbench.mp4`、两个实际异常状态截图和简体字幕，让评审能看到实际操作、运行结果和异常恢复。字幕文件是 `WishBoard-2027-参赛提交版.zh-Hans.srt`。视频和字幕作为 B 站发布素材单独上传，不放进源码仓库。
 
 node --test test/address.test.ts
 node --test test/schematic.test.ts

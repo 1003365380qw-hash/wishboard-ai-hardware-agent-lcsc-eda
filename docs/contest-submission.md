@@ -38,7 +38,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\quick-start.ps
 
 `launch-film-atlas/WishBoard-2027-CN.mp4` 是产品宣传版，原理图、仿真和 PCB 画面来自同一套模块数据。仓库另有 24.625 秒的真实工作台录屏 `runs/WishBoard-preview/WishBoard-Workbench.mp4`，包含模型选择、原理图、外壳、仿真和 PCB 操作。
 
-已生成参赛提交版 `launch-film-atlas/WishBoard-2027-CN-参赛提交版.mp4`。它在宣传片后加入真实工作台录屏、两个实际异常状态截图和简体字幕，时间轴为 01:09 真实工作台、01:36 异常处理 01、01:40 异常处理 02、01:43 提交核对收束。发布时应上传这个版本，并把 `WishBoard-2027-参赛提交版.zh-Hans.srt` 作为简体字幕文件。
+工作区已经生成参赛提交版 `launch-film-atlas/WishBoard-2027-CN-参赛提交版.mp4`。它在宣传片后加入真实工作台录屏、两个实际异常状态截图和简体字幕，时间轴为 01:09 真实工作台、01:36 异常处理 01、01:40 异常处理 02、01:43 提交核对收束。发布时应上传这个版本，并把 `WishBoard-2027-参赛提交版.zh-Hans.srt` 作为简体字幕文件。视频和字幕属于 B 站发布素材，没有放进源码仓库。
 
 原始 `WishBoard-2027-CN.mp4` 仍保留为产品宣传版。参赛版中的嘉立创制板、3D 打印和异常截图属于流程与证据展示，真实器件封装、工厂 ERC/DRC、下单和实物验证仍需在投产前完成。
 

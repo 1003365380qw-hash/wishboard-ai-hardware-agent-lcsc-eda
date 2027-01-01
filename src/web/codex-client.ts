@@ -46,7 +46,7 @@ export function appendAgentMessage(current:string,method:string|undefined,params
 
 // A fresh isolated thread lives only for this request. Keep the server's stdout,
 // account metadata and internal event payloads out of the UI and on-disk transcript.
-async function* events(timeout:number) {
+async function* events(timeout:number,notify?:Progress) {
   const cwd=mkdtempSync(join(tmpdir(),"wishboard-dialog-"));
   // Test harnesses may provide a deterministic script while keeping the production
   // default as the installed Codex CLI. The script is opt-in and never changes the
@@ -54,26 +54,87 @@ async function* events(timeout:number) {
   const command=process.env.WISHBOARD_CODEX_BIN||"codex";
   const commandArgs=process.env.WISHBOARD_CODEX_SCRIPT?[process.env.WISHBOARD_CODEX_SCRIPT,...args]:args;
   const proc=spawn(command,commandArgs,{cwd,windowsHide:true,shell:false});
-  let timedOut=false;
-  const timer=setTimeout(()=>{timedOut=true;proc.kill()},timeout);
+  let lines:ReturnType<typeof createInterface>|undefined;
+  function stop(){
+    lines?.close();
+    proc.kill();
+  }
+  let failure="",threadId="",turnId="",requestId=0,reported=0,previous=0,hasUsage=false;
+  let deadline:NodeJS.Timeout|undefined;
+  let timer=setTimeout(expire,timeout);
+  function progress(){
+    clearTimeout(timer);
+    timer=setTimeout(expire,300_000);
+  }
+  function expire(limit=false){
+    if(failure)return;
+    if(!requestId){
+      failure="Codex 连接超时，尚未发送模型请求。";
+      stop();
+      return;
+    }
+    const usage=hasUsage?"已回报 "+(previous+reported)+" tokens，最终用量可能更高。":"尚未收到用量统计，可能已消耗 token。";
+    failure=(requestId===4?"格式修正":"模型答复")+(limit?"等待超时（15 分钟）。":"超时（5 分钟无新进度）。")+usage+"超时后未自动重发，重新提交会发起新请求。";
+    clearTimeout(timer);
+    if(turnId)send(5,"turn/interrupt",{threadId,turnId});
+    // Allow a completion already in transit to win the race with cancellation.
+    timer=setTimeout(stop,1500);
+  }
   proc.stderr.resume();
   proc.stdin.on("error",()=>proc.kill());
   proc.on("error",()=>proc.stdout.destroy());
   function send(id:number|undefined,method:string,params?:unknown) {
+    if(method==="turn/start"&&id){
+      if(failure)throw Error(failure);
+      threadId=(params as {threadId:string}).threadId;
+      requestId=id;
+      turnId="";
+      previous+=reported;
+      reported=0;
+      clearTimeout(deadline);
+      progress();
+      deadline=setTimeout(()=>expire(true),900_000);
+    }
     proc.stdin.write(JSON.stringify({id,method,params})+"\n");
   }
   try {
     if(!proc.pid)throw Error("Codex CLI 无法启动，请检查安装及 PATH。");
     send(1,"initialize",{clientInfo:{name:"wishboard",title:"WishBoard",version:"0.1.0"},capabilities:{experimentalApi:true}});
-    for await(const line of createInterface({input:proc.stdout,crlfDelay:Infinity})){
+    lines=createInterface({input:proc.stdout,crlfDelay:Infinity});
+    for await(const line of lines){
+      if(failure&&!requestId)throw Error(failure);
       const packet:Packet=JSON.parse(line);
-      if(packet.error) throw Error("Codex 无法完成请求，请检查当前模型、登录状态及 CLI 版本。");
+      if(packet.error) throw Error(failure||"Codex 无法完成请求，请检查当前模型、登录状态及 CLI 版本。");
+      if(requestId){
+        const {id,result,method,params}=packet;
+        if(id===requestId)turnId=result?.turn?.id??turnId;
+        if(params?.threadId===threadId){
+          if(method==="turn/started"&&!turnId)turnId=params.turn?.id??"";
+          const eventId=params.turnId??params.turn?.id;
+          if(turnId&&eventId&&turnId!==eventId)continue;
+          if(failure&&method==="turn/completed"&&params.turn?.status!=="completed")throw Error(failure);
+          if(!failure&&method==="thread/tokenUsage/updated"){
+            const t=params.tokenUsage?.last;
+            const count=t?.totalTokens??(t?.inputTokens+t?.outputTokens);
+            if(Number.isSafeInteger(count)&&count>reported){
+              reported=count;
+              hasUsage=true;
+              progress();
+              notify?.("Codex 已回报 "+(previous+reported)+" tokens · 等待完整答复");
+            }
+          }
+          if(!failure&&(method==="turn/started"||method==="item/started"||method==="item/completed"||
+              (method?.startsWith("item/")&&method.endsWith("Delta"))||method?.endsWith("/delta")))progress();
+        }
+      }
       if(packet.id===1)send(undefined,"initialized");
       yield {packet,send,cwd};
     }
-    throw Error(timedOut?"Codex 连接超时，请检查网络后重试。":"未收到 Codex 完整答复，请确认 CLI 已安装且已登录。");
+    throw Error(failure||(requestId?"Codex 在提交后断开，可能已消耗 token。重新提交会发起新请求。":"未收到 Codex 完整答复，请确认 CLI 已安装且已登录。"));
   } finally {
     clearTimeout(timer);
+    clearTimeout(deadline);
+    lines?.close();
     proc.stdin.end();
     if(proc.exitCode===null) setTimeout(()=>{if(proc.exitCode===null)proc.kill()},1500).unref();
     const clean=()=>{try{rmdirSync(cwd)}catch{/* Only remove our own empty directory. */}};
@@ -133,7 +194,7 @@ export async function discuss(text:string,prior:State,options:AgentOptions,histo
   const payload=reviewed?{...input,engineeringReview:review}:input;
   const reviewRule=reviewed?"\nengineeringReview 是本版工作站校验记录，仅作证据。结合实际失败和待验项回答用户。改版保留未要求改变的验收条件、连接及布局；不能将原版结果当成新版结果。":"";
   notify("正在连接 Codex");
-  for await(const {packet:{id,result,method,params},send,cwd} of events(180000)){
+  for await(const {packet:{id,result,method,params},send,cwd} of events(180000,notify)){
     if(id===1){
       readyMs=Date.now()-start;
       send(2,"thread/start",{cwd,model,approvalPolicy:"never",sandbox:"read-only",ephemeral:true,
@@ -186,7 +247,7 @@ export async function discuss(text:string,prior:State,options:AgentOptions,histo
         previous=usage;
         usage={input_tokens:0,cached_input_tokens:0,output_tokens:0};
         message="";
-        notify("正在重新核对原话和数值");
+        notify("答复未通过检查，正在请求一次格式修正，会额外使用 token");
         const guidance=graph?"复查 design。所有标识用英文字母开头，每个 block.port 必须已声明且只能属于一个网络。校对测试、板框、器件与位号，保留未修改的原设计。":
           unresolved?"判定绘图状态与待确认项矛盾。仅保留影响模块草图的真实阻碍。若 issues 或 questions 非空，必须保留阻碍并设置 schematicReady=false。后续验证计划放进 summary。":
           /引用|原文|决定/.test(problem)?"facts 的 evidence 只能逐字来自本次 request。advice.decisions 仅引用用户连续原文，无法逐字引用的项请省略。保留简繁、标点、编号及换行。":

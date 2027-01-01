@@ -11,6 +11,7 @@ import {tmpdir} from "node:os";
 import {basename, dirname, join} from "node:path";
 import test, {type TestContext} from "node:test";
 import {createServer} from "../src/web/server.ts";
+import {answer} from "../src/web/api.ts";
 import {available} from "../src/schematic/build.ts";
 import {bill} from "../src/parts/csv.ts";
 import {dialog,context,saveAnswer,savePartAnswer,wantsSheet} from "../src/wish/dialog.ts";
@@ -74,6 +75,80 @@ test("参考图与零件选择随同一条聊天保存，项目重开保留局�
   assert.deepEqual(Buffer.from(await res.arrayBuffer()),bytes);
   assert.equal((await request(url.replace("n=0","n=1"))).status,404);
   await json("/api/candidates",{term:" "},400);
+});
+
+test("洗菜机长答复持续生成时不截断，停滞时中断原轮，重复提交不再调用模型",async t=>{
+  await workbench(t);
+  const payload={project:"自动洗菜机",anchor:"",text:"家用小型洗菜機，由你推薦，一鍵進水、清洗、排水"};
+  const calls:string[]=[],progress:string[]=[];
+  let post:(method:string,data:object)=>void;
+  let killed=0;
+  let connect=true;
+  const stub=t.mock.method(childProcess,"spawn",()=>{
+    const stdin=new PassThrough(),stdout=new PassThrough(),stderr=new PassThrough();
+    const write=(data:object)=>stdout.write(JSON.stringify(data)+"\n");
+    post=(method,data)=>{write({method,params:{threadId:"washer",...data}})};
+    stdin.on("data",chunk=>{
+      const p=JSON.parse(chunk.toString());
+      if(p.id===1&&connect)write({id:1,result:{}});
+      if(p.id===2)write({id:2,result:{thread:{id:"washer"}}});
+      if(p.method==="turn/start"){
+        calls.push(p.method);
+        write({id:p.id,result:{turn:{id:"active"}}});
+      }
+      if(p.method==="turn/interrupt"){
+        assert.deepEqual(p.params,{threadId:"washer",turnId:"active"});
+        calls.push(p.method);
+      }
+    });
+    return Object.assign(new EventEmitter(),{stdin,stdout,stderr,pid:1,exitCode:0,kill(){killed++;stdout.end()}});
+  });
+  syncBuiltinESMExports();
+  t.after(()=>{stub.mock.restore();syncBuiltinESMExports()});
+  t.mock.timers.enable({apis:["setTimeout"]});
+  const tick=async(ms:number)=>{t.mock.timers.tick(ms);await new Promise<void>(done=>setImmediate(done))};
+  const slow=answer(payload,s=>progress.push(s));
+  await tick(0);
+  await assert.rejects(answer(payload),/重复提交/);
+  await tick(200000);
+  post!("item/agentMessage/delta",{delta:"{"});
+  await tick(0);
+  await tick(200000);
+  assert.equal(killed,0);
+  post!("item/completed",{item:{type:"agentMessage",text:JSON.stringify({facts:[],issues:[],advice:{
+    intent:"consult",summary:"建议先确认水源。",questions:[],decisions:[],blocks:[],shape:"wide",schematicReady:false
+  }})}});
+  post!("turn/completed",{turn:{status:"completed"}});
+  await slow;
+  assert.deepEqual(calls,["turn/start"]);
+  const stalled=assert.rejects(answer({...payload,project:"排水控制"},s=>progress.push(s)),/超时.*42 tokens.*未自动重发/);
+  await tick(0);
+  post!("thread/tokenUsage/updated",{tokenUsage:{last:{inputTokens:30,outputTokens:12,cachedInputTokens:8}}});
+  await tick(0);
+  assert.ok(progress.some(s=>s.includes("42 tokens")));
+  await tick(299000);
+  post!("account/rateLimits/updated",{});
+  await tick(0);
+  await tick(1000);
+  await tick(1500);
+  await stalled;
+  assert.equal(killed,1);
+  assert.deepEqual(calls,["turn/start","turn/start","turn/interrupt"]);
+  const limit=assert.rejects(answer({...payload,project:"长时间生成"}),/15 分钟.*尚未收到用量/);
+  await tick(0);
+  for(let i=0;i<4;i++){
+    await tick(200000);
+    post!("item/agent_message/delta",{delta:" "});
+    await tick(0);
+  }
+  await tick(100000);
+  await tick(1500);
+  await limit;
+  connect=false;
+  const disconnected=assert.rejects(answer({...payload,project:"未连接"}),/尚未发送模型请求/);
+  await tick(180000);
+  await disconnected;
+  assert.deepEqual(calls.slice(3),["turn/start","turn/interrupt"]);
 });
 
 test("一条短答确认两项，模型格式错误原线程只修正一次，不重问、不多存聊天或版本",async t=>{

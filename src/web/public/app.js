@@ -302,8 +302,7 @@ async function submitText(text,unlock,fresh,scopeOverride) {
  input.value=""
  fitText()
  const data=await events("chat",{project:fresh||s.project,anchor:fresh?"":s.anchor||"",text,unlock:fresh?[]:unlock,
-   images,scope,model:s.model||undefined,effort:s.effort||undefined})
- quota.refresh(true)
+   images,scope,model:s.model||undefined,effort:s.effort||undefined}).finally(()=>{quota.refresh(true)})
  if(fresh&&data.saved){
    const next=input.value
    resetProject()

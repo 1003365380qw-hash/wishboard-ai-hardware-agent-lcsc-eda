@@ -130,7 +130,16 @@ export async function wish(input:Input) {
   return {run,saved:dir!==null};
 }
 
+// A reconnect can submit the same draft before the first request has saved.
+const pendingAnswers=new Set<string>();
 export async function answer(input:Input,notify?:Progress){
+  const key=required(input.project,"项目名").trim().toLowerCase();
+  if(pendingAnswers.has(key))throw new RequestError(409,"该项目仍在处理上一条消息，已阻止重复提交。请稍后重新打开项目查看结果。");
+  pendingAnswers.add(key);
+  try{return await answerOnce(input,notify)}
+  finally{pendingAnswers.delete(key)}
+}
+async function answerOnce(input:Input,notify?:Progress){
   const project=required(input.project,"项目名");
   const text=required(input.text,"需求");
   if(text.length>2000)throw Error("单次输入请控制在 2000 字以内。");

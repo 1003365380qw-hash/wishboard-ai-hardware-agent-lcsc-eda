@@ -131,7 +131,7 @@ export function printFiles(model,format){
  if(format==="glb")return glb(model)
  if(format==="3mf")return threeMF(model)
  const {version,parameters,dimensions,parts}=model
- const metadata={version,units:"mm",parameters,dimensions,external:model.external,parts:parts.map(p=>({id:p.id,name:p.name,volume:p.volume,
+ const metadata={version,units:"mm",parameters,dimensions,external:model.external,audit:model.audit,parts:parts.map(p=>({id:p.id,name:p.name,volume:p.volume,
    assemblyMin:p.min,assemblyMax:p.max,printAxis:p.printAxis,printDimensions:partBounds(p)}))}
  const files={"dimensions.json":enc(JSON.stringify(metadata,null,2)),
    "README.txt":enc("WishBoard 结构试样 · 毫米\n按设备幅面分别排版并检查支撑、配合、紧固与稳定性。请先试印接口。展示配件、电子件和紧固件不含在打印件中。未做强度、防水、安全或功能验证。\n")}

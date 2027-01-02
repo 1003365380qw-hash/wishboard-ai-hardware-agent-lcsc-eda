@@ -56,9 +56,13 @@ export function mountStudio(root,s,spec,download){
      intent.kind==="station"?(intent.flat?"充电位平放 · ":"")+(intent.high?(intent.local.column?.segments===2?"两段立柱 ":"立柱 ")+p.post+" mm · ":"")+(intent.rotate?(intent.local.column?.axis==="base"?"底部旋转 ":"水平旋转 ")+p.sweep+"° · ":"")+"底座 "+p.width+" × "+p.depth+" mm":
      model.dimensions.join(" × ")+" mm"
    status.lastElementChild.textContent=(intent.high?(intent.local.column?.joint==="hinge"?"中间俯仰 ":"托架倾角 ")+p.angle+"° · ":"")+summary
+   const audit=model.audit
+   const auditText=audit?.complete?
+     `已核对 ${audit.printableParts.length}/${audit.expectedParts.length} 件 · 每件独立封闭网格 · 可分件输出`:
+     "3D 网格审计待完成"
    status.firstElementChild.textContent=pending.length?"尚未落实 · "+pending.join("、")+"。请在对话中调整":
-      "在左侧对话修改外观 · 未指定尺寸按试样估算 · 装配待实测"+(model.external.length?" · 另配 "+model.external.join("、"):"")
-   badge.textContent=model.parts.length+" 个结构件"
+      auditText+" · 外购件另配"+(model.external.length?" · "+model.external.join("、"):"")
+   badge.textContent=model.parts.length+" 个可分离结构件"
    list.replaceChildren()
    for(const p of model.parts){
      if(list.childElementCount)list.append(document.createElement("em"))
@@ -81,7 +85,12 @@ export function mountStudio(root,s,spec,download){
    title.textContent=model.parts.length+" 件已核对 · 毫米"
    formats.className="print-formats"
    for(const [fmt,label] of [["3mf","3MF"],["zip","分件 STL"],["glb","GLB"]])formats.append(btn(label,"format",fmt))
-   outside.textContent=(model.external.length?"另配（不打印） · "+model.external.join("、")+"。":"")+"打印文件仅含结构件。请先切片核对配合与支撑。"
+   const audit=model.audit
+   outside.textContent=(audit?.printable?
+     `已回读 ${audit.printableParts.length} 件独立封闭网格。`:
+     "网格审计未完成，未生成打印件。")+
+     (model.external.length?"另配（不打印） · "+model.external.join("、")+"。":"")+
+     "打印文件仅含结构件。请先切片核对配合与支撑。"
    panel.append(title,formats,outside)
    if(!s.demo&&!s.readOnly&&s.printQuote)panel.append(btn("嘉立创 3D 打印询价","quote","print"))
    if(output.plates)panel.append(btn("分盘 3MF · "+plan.plates.length+" 盘 · "+plan.bed.join(" × ")+" mm","format","plates"))

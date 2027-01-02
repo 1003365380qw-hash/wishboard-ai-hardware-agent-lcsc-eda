@@ -51,6 +51,8 @@ export function extractQuantities(raw: string): { facts: Fact[]; issues: string[
     const left = text.slice(Math.max(0, m.index - 50), m.index);
     const end = m.index + m[0].length;
     const right = text.slice(end, end + 65);
+    // “零件”是名词，只有明确的批量语境才按数量零件处理。
+    if (m[0] === "零" && right.startsWith("件") && !/(?:首批|批量|数量|试产|量产|先做)\s*$/.test(left)) continue;
     if (/^0x[a-f0-9]/i.test(text.slice(m.index)) || /(?:SHT|(?<!BO|\dM)M|GPIO|TP|U)$/i.test(left)) continue;
     const range = /(?:[0-9一二两三四五六七八九十](?:\s*(?:元|块|片|层|V|mm|cm))?\s*[-~～—–至到或/]|[约≈負负-])\s*$/i.test(left);
     const qty = (key: Key, suffix: string, prefix = "", value = n, uncertain = range) => {

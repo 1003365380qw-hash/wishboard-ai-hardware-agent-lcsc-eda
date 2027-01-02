@@ -293,6 +293,7 @@ function projectDialog(copy=false,send=false) {
  }
 }
 async function submitText(text,unlock,fresh,scopeOverride) {
+ if(!s.agentVersion)throw Error("旧服务仍在运行，本次未发送。请复制输入内容，完全关闭 WishBoard 后重新打开。")
  const images=s.images.slice(),scope=scopeOverride??(s.selection?{ids:[...s.selection.ids],token:s.selection.token}:undefined)
  if(!text.trim()&&images.length)text="请分析参考图，说明你理解的设计需求和需要确认的细节。"
  if(!text.trim())return

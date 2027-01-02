@@ -96,11 +96,13 @@ export function decodeModel(raw:unknown, text:string):Extraction {
   // useful design information and must not discard the whole turn. Promote it
   // to ready only after the graph has at least two endpoints per net.
   const design=validateDesign(rawDesign,false);
-  const incompleteNet=Boolean(design?.nets.some(net=>net.endpoints.length<2));
+  const openNets=design?.nets.filter(net=>net.endpoints.length<2)??[];
+  const incompleteNet=openNets.length>0;
   const acceptedReady=Boolean(schematicReady)&&!incompleteNet;
   const decodedIssues=[...issues];
   if(Boolean(schematicReady)&&incompleteNet)
-    decodedIssues.push("设计仍有未连接网络，已保留为草稿，请在输出检查中补齐端点。");
+    decodedIssues.push("已保留草稿。未连接网络 "+openNets.slice(0,3).map(net=>net.name).join("、")+
+      (openNets.length>3?" 等":"")+" 缺少另一端。可以直接回复「帮我把没接好的地方补齐再画图」。");
   return {facts:parsed,issues:decodedIssues,advice:{summary,question,...(batch?{questions:batch}:{}),shape,blocks:blocks.filter(k=>Object.hasOwn(blockLabels,k)),
     ...(intent?{intent:intent as Intent}:{}),
     ...(typeof schematicReady==="boolean"?{schematicReady:acceptedReady}:{}),...(Array.isArray(decisions)?{decisions}:{}),...(design?{design}:{} )}};

@@ -11,6 +11,7 @@ import type {Turn} from "./codex.ts";
 import {isReadOnly} from "../../skills/wishboard-hardware/scripts/protocol.ts";
 import {visibleQuestions} from "./brief.ts";
 import {validateDesign} from "./design.ts";
+import {extractQuantities} from "./quantities.ts";
 
 type Message=Turn&{version?:number,images?:string[],targets?:string[]};
 export type Attachments={images:string[],targets?:string[]};
@@ -63,9 +64,21 @@ function validate(run:Run,project:string) {
   if(s.design)validateDesign(s.design);
 }
 
+// Recheck the old parser's false alarm on read without rewriting history,
+// clearing model questions or changing any design data.
+function recheckQuantity(run:Run):Run {
+  const b=run.brief;
+  const issue="请确认「零件」的具体数值和单位。";
+  if(b.status!=="needs_input"||!b.text.includes("零件")||!b.questions.includes(issue)||
+     b.advice?.questions?.includes(issue)||b.advice?.question===issue||
+     extractQuantities(b.text).issues.includes(issue))return run;
+  const questions=b.questions.filter(q=>q!==issue);
+  return {...run,brief:{...b,questions,status:questions.length?"needs_input":"ready_for_review"}};
+}
+
 function add(d:Dialog,record:RecordItem,legacy=false) {
   const {confirmed}=record;
-  const run=confirmed?record.run:acceptedSupply(record.run,d.chat.at(-1));
+  const run=confirmed?record.run:acceptedSupply(recheckQuantity(record.run),d.chat.at(-1));
   const {brief:b,state:s}=run;
   // Existing numbered directories are never renamed or rewritten. Collapse
   // old clarification rounds into conversation, numbering only real designs.
@@ -215,8 +228,39 @@ export function context(d:Dialog,project:string) {
   const prior:State=d.run?{...d.run.state,revision:Math.max(1,d.versions.length)}:emptyState(project);
   return {prior,history};
 }
-// A direct affirmation applies only to the immediately preceding, single
-// whole-product price proposal. Changes and multiple questions use the model.
+// A single, explicit proposal can be accepted without regenerating a whole
+// circuit. Older records stored the number only in the displayed question.
+export function acceptDesignValue(d:Dialog,text:string){
+  const run=d.run,b=run?.brief,last=d.chat.at(-1);
+  const proposal=b?.confirmations?.length===1?b.confirmations[0]:undefined;
+  if(!run||!b?.design||!b.advice?.schematicReady||!d.draft||!last||last.version||
+     last.user!==b.text||!proposal||b.conflicts.length||b.questions.length!==1||
+     b.questions[0]!==proposal.question||last.questions.length!==1||last.questions[0]!==proposal.question||
+     !(accepts.test(text.trim())||/^是的?[。！!]*$/.test(text.trim())))return;
+  const {key,question}=proposal;
+  if(key!=="points"&&key!=="voltageV"||run.state.locks.includes(key))return;
+  const match=question.match(key==="points"?/^我理解为测点数量是 (\d+)个，是这个意思吗？$/:
+    /^我理解为输入电压是 (\d+(?:\.\d+)?) V，是这个意思吗？$/);
+  if(!match)return;
+  const value=Number(match[1]);
+  if(!validValue(key,value)||run.state.fields[key]!==undefined&&run.state.fields[key]!==value)return;
+  if(key==="voltageV"){
+    const inputs=b.design.rails.filter(r=>r.kind==="input");
+    if(!inputs.length||inputs.some(r=>r.voltageV!==value))return;
+  }
+  const next=structuredClone(run);
+  next.state.fields[key]=value;
+  next.state.sources[key]={revision:d.versions.length+1,engine:"local",evidence:question+" → "+text};
+  const summary="已确认"+question.slice(4,question.indexOf("，"))+"。";
+  next.brief={...next.brief,text,fields:next.state.fields,engine:"local",
+    changes:[{key,before:run.state.fields[key]??null,after:value}],questions:[],status:"ready_for_review",
+    advice:{...b.advice,summary,question:"",questions:[]}};
+  delete next.brief.confirmations;
+  delete next.metrics;
+  next.unlocked=[];
+  return {saved:true,...append(d,next,false)};
+}
+
 export function acceptBudget(d:Dialog,text:string){
   const run=d.run,b=run?.brief,last=d.chat.at(-1);
   const proposal=b?.confirmations?.length===1?b.confirmations[0]:undefined;

@@ -72,7 +72,7 @@ export function drawingPrompt(s){
 }
 export function renderAgent(s) {
  $("files").hidden=!desktop
- $("mode").innerHTML=i(s.mode==="agent"?"bolt":"chat",16)+label(s.mode)+i("down",14)
+ $("mode").innerHTML=i(s.mode==="agent"?"bolt":"chat",16)+label(s.mode)+" "+(s.agentVersion?"v"+h(s.agentVersion):"旧服务")+i("down",14)
  $("mode").classList.toggle("on",s.mode==="agent")
  if(!s.run&&desktop)$("status").innerHTML="<i></i>"+connectionText[connection]
  $("intro").textContent=s.mode==="agent"?"一起梳理产品需求。确认后再生成首版方案，支持的板型可继续生成工程。":

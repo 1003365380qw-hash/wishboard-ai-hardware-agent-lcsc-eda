@@ -17,6 +17,12 @@ test("报名示例中的 3D 和单板不会被误认成数量", () => {
   assert.deepEqual(parsed("1个SHT31-DIS，低压双层板，I2C1总线"), [["points",1],["layers",2]]);
 });
 
+test("零件不触发批量确认，明确的零批量仍需核对", () => {
+  assert.deepEqual(parsed("我不懂零件，用家裡的充電寶行嗎？"), []);
+  assert.deepEqual(parsed("采购零件，首批10件"), [["batch",10]]);
+  for (const s of ["首批零件", "先做0件"]) assert.ok(extractQuantities(s).issues.length);
+});
+
 test("区分采购批量、单板预算和结构件尺寸", () => {
   assert.deepEqual(parsed("我想做一塊溫濕度採集板，保留原外殼，預算 50 元，預計先做 100 片"),
     [["budgetCny",50],["batch",100]]);

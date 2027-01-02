@@ -1,6 +1,6 @@
 import {digestOf,journal,noteFailure} from "../../skills/wishboard-hardware/scripts/experience.ts";
 import {policy as hardwarePolicy} from "../../skills/wishboard-hardware/scripts/protocol.ts";
-import {existsSync, lstatSync, readdirSync} from "node:fs";
+import {existsSync, lstatSync, readdirSync,readFileSync} from "node:fs";
 import {join} from "node:path";
 import {Worker} from "node:worker_threads";
 import {copyProject, latest, readRevision, submit} from "../wish/store.ts";
@@ -9,13 +9,13 @@ import {lockedEdit} from "../wish/analyze.ts";
 import {example, runParts} from "../parts/command.ts";
 import {bill} from "../parts/csv.ts";
 import {modelList,agentArgs,type AgentOptions} from "../wish/codex.ts";
-import {dialog,viewDialog,checkDialog,confirmDesign,context,saveAnswer,savePartAnswer,requestSheet,wantsSheet,acceptBudget,drawingOffer} from "../wish/dialog.ts";
+import {dialog,viewDialog,checkDialog,confirmDesign,context,saveAnswer,savePartAnswer,requestSheet,wantsSheet,acceptBudget,acceptDesignValue,drawingOffer} from "../wish/dialog.ts";
 import {discuss,planSearch,type Progress} from "./codex-client.ts";
 import {editParts,imageInputs,ScopeExpansionError} from "./part-edit.ts";
 import {discoveryInput,discover,quotePicks,retryInput} from "../parts/discovery.ts";
 import {selectionKey as searchKey,selectionRecord,loadSelection,saveSelection,previousCandidates,type Selection} from "./saved-selection.ts";
 import {startsProduct,detectProduct,planModules,libraryMatch} from "../wish/ideas.ts";
-import {queryLcsc} from "../parts/lcsc-client.ts";
+import {checkLcscSearch,queryLcsc} from "../parts/lcsc-client.ts";
 import {smtQuote} from "../parts/smt.ts";
 import {printService} from "../parts/jlc-print.ts";
 import {engineeringReview,loadSheet} from "./saved-sheet.ts";
@@ -74,7 +74,7 @@ function projects() {
 }
 
 export function readApi({pathname,searchParams}:URL) {
-  if(pathname==="/api/setup") return {models:modelList()};
+  if(pathname==="/api/setup") return {models:modelList(),agentVersion:hardwarePolicy.version};
   if(pathname==="/api/projects") return {projects:projects()};
   const raw=searchParams.get("revision");
   if(raw!==null && !/^\d{1,6}$/.test(raw)) throw Error("无效的需求版本");
@@ -132,7 +132,13 @@ export async function wish(input:Input) {
 
 // A reconnect can submit the same draft before the first request has saved.
 const pendingAnswers=new Set<string>();
+export function checkRuntimeVersion(installed:string|undefined){
+  if(installed!==hardwarePolicy.version)
+    throw new RequestError(409,"工作站仍在运行 v"+hardwarePolicy.version+"，本次未发送。请复制输入内容，完全关闭 WishBoard 后重新打开。");
+}
 export async function answer(input:Input,notify?:Progress){
+  const guide=readFileSync(new URL("../../skills/wishboard-hardware/SKILL.md",import.meta.url),"utf8");
+  checkRuntimeVersion(guide.match(/^  version: "(\d+\.\d+\.\d+)"$/m)?.[1]);
   const key=required(input.project,"项目名").trim().toLowerCase();
   if(pendingAnswers.has(key))throw new RequestError(409,"该项目仍在处理上一条消息，已阻止重复提交。请稍后重新打开项目查看结果。");
   pendingAnswers.add(key);
@@ -165,7 +171,7 @@ async function answerOnce(input:Input,notify?:Progress){
   }
   if(d.run&&!unlock.length&&!images.length&&wantsSheet(text))return requestSheet(d,text);
   if(!unlock.length&&!images.length){
-    const confirmed=acceptBudget(d,text);
+    const confirmed=acceptDesignValue(d,text)??acceptBudget(d,text);
     if(confirmed)return confirmed;
   }
   const {prior,history}=context(d,project);
@@ -252,6 +258,9 @@ export async function source(input:Input,notify:Progress=()=>{}){
   const request=prior?retryInput(run,prior.rows):discoveryInput(run).input;
   const options={model:input.model,effort:input.effort} as AgentOptions;
   try{
+    notify("正在检查立创商城连接，尚未调用模型");
+    try{await checkLcscSearch()}
+    catch(error){throw new Error((error instanceof Error?error.message:"立创商城连接失败")+" 本次选型未调用模型。")}
     notify(prior?"根据未通过原因补选，保留已核对料号":"根据当前功能、接口和锁定项整理检索条件");
     const {model,raw}=await planSearch(request,options);
     const {quote,...data}=await discover(run,raw,async r=>(await planSearch(r,options,true)).raw,undefined,notify,prior?.rows);

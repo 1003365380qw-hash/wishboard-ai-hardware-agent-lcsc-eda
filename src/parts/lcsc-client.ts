@@ -67,12 +67,14 @@ async function query(cwd:string, codes:string[], searching:boolean) {
     send({method:"initialized",params:{}});
     const status=await call("mcpServerStatus/list",{serverName:server,detail:"toolsAndAuthOnly"});
     const entry=status.data?.find((s:{name:string})=>s.name===server);
+    if(entry?.toolsError)throw new QueryError("立创商城工具加载失败，请检查商城连接后重试。");
     const method=searching?"search_components":tool,field=searching?"keyword":"product_codes";
     const schema=entry?.tools?.[method]?.inputSchema;
     if(entry?.httpUrl!=="https://agent.szlcsc.com/mcp" || !schema?.properties?.[field] ||
        !Array.isArray(schema.required) || !schema.required.includes(field))
       throw new QueryError(searching?"未找到匹配的立创商城地址或检索工具":"未找到匹配的立创 MCP 地址或批量详情工具");
 
+    if(!codes.length)return [];
     const start=await call("thread/start",{cwd,ephemeral:true,approvalPolicy:"never",sandbox:"read-only"});
     const threadId=start.thread?.id;
     if(typeof threadId!=="string" || !threadId) throw new QueryError("无法建立 Codex 临时会话");
@@ -112,6 +114,11 @@ export async function queryLcsc(codes:string[]):Promise<unknown[]> {
   return isolated(input,false);
 }
 
+// Check tool availability before paying for a model-generated search plan.
+// No keywords, project data, model threads or product requests are needed.
+export async function checkLcscSearch(){
+  await isolated([],true);
+}
 export async function searchLcsc(terms:string[]){
   if(!Array.isArray(terms)||terms.length>48||!terms.every(validTerm))throw new QueryError("商城检索词无效");
   return terms.length?isolated([...terms],true):[];

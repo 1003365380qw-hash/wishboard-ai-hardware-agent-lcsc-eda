@@ -7,7 +7,7 @@ import {designViews} from "../src/wish/design-pipeline.ts";
 import {validateReply,outputSchema} from "../skills/wishboard-hardware/scripts/protocol.ts";
 import {aiDesignModuleSheet} from "../src/schematic/modules.ts";
 import {checkSections} from "../src/schematic/sections.ts";
-import {drawingOffer,dialog,saveAnswer,confirmDesign} from "../src/wish/dialog.ts";
+import {drawingOffer,dialog,saveAnswer,confirmDesign,acceptDesignValue} from "../src/wish/dialog.ts";
 import {mkdtempSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
@@ -89,7 +89,7 @@ test("模型返回悬空网络时保留设计草稿并降级为待补全",()=>{
   }},text);
   assert.equal(extraction.advice?.schematicReady,false);
   assert.equal(extraction.advice?.design?.nets[0].endpoints.length,1);
-  assert.match(extraction.issues.join(""),/未连接网络/);
+  assert.match(extraction.issues.join(""),/未连接网络 SCORE_BUS/);
   const input=intakeRequest(text,emptyState("桌游计分台")).input;
   const raw={facts:[{key:"function",value:"桌游计分计分",evidence:"桌游翻牌计分台"}],issues:[],advice:{
     intent:"design",summary:"按键控制翻牌并记录分数",questions:[],decisions:[],blocks:["mcu","button"],shape:"wide",schematicReady:true,design:draft,
@@ -130,6 +130,42 @@ test("网络只由端点决定，分隔符别名、同名端口、点号 ID 和�
   checkSections(sections,sheet.parts.map(p=>({id:p.id,at:sheet.sch.place[p.id]})));
   assert.throws(()=>validateDesign({...d,nets:[...d.nets,{name:"SHORT",purpose:"冲突",endpoints:["mcu.BUS","adc.one.AUX"]}]}),/重复/);
   assert.throws(()=>validateDesign({...d,board:{widthMm:20,heightMm:15,layers:2,placements:[{ref:"U1",side:"top",xMm:30,yMm:10,rotationDeg:0}]}}),/板框/);
+});
+
+test("草稿重开时恢复零件误判，单一明确确认复用原图，其他改动仍交给模型",t=>{
+  const cwd=process.cwd(),root=mkdtempSync(join(tmpdir(),"graph-accept-"));
+  process.chdir(root);
+  t.after(()=>{process.chdir(cwd);rmSync(root,{recursive:true,force:true})});
+  const text="我不懂零件，请帮我测量光强，按你推荐的办";
+  const d=design("光照提醒","light","LIGHT_BUS");
+  d.rails[0]={name:"VCC3V3",kind:"input",voltageV:3.3};
+  const advice={intent:"design" as const,summary:text,question:"",questions:[],blocks:[],shape:"wide",schematicReady:true,design:d};
+  for(const key of ["points","voltageV"] as const){
+    const project="light-"+key,value=key==="points"?3:3.3;
+    saveAnswer(dialog(project),emptyState(project),text,[],{facts:[
+      {key:"function",value:"测量光强",evidence:"测量光强"},
+      {key,value,evidence:"按你推荐的办"}],issues:["请确认「零件」的具体数值和单位。"],advice});
+    const waiting=dialog(project);
+    assert.equal(waiting.run!.brief.questions.length,1);
+    assert.equal(acceptDesignValue(waiting,"好的，改用电池"),undefined);
+    const locked=structuredClone(waiting);
+    locked.run!.state.locks.push(key);
+    assert.equal(acceptDesignValue(locked,"好的"),undefined);
+    const changed=structuredClone(waiting);
+    changed.chat.at(-1)!.questions.push("另一项？");
+    assert.equal(acceptDesignValue(changed,"好的"),undefined);
+    if(key==="voltageV"){
+      const mismatch=structuredClone(waiting);
+      mismatch.run!.brief.design!.rails[0].voltageV=5;
+      assert.equal(acceptDesignValue(mismatch,"好的"),undefined);
+    }
+    assert.ok(acceptDesignValue(waiting,"好的")?.saved);
+    const reopened=dialog(project);
+    assert.equal(reopened.run!.state.fields[key],value);
+    assert.deepEqual(reopened.run!.brief.design,waiting.run!.brief.design);
+    assert.equal(drawingOffer(reopened)?.kind,"modules");
+    assert.equal(acceptDesignValue(reopened,"好的"),undefined);
+  }
 });
 
 test("仅改网络与测试也生成新草稿，重开、旧版和锁定板框保持独立",t=>{

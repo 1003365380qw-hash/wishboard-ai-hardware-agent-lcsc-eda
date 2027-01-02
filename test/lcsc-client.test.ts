@@ -4,7 +4,7 @@ import childProcess from "node:child_process";
 import {EventEmitter} from "node:events";
 import {existsSync,readdirSync} from "node:fs";
 import {PassThrough} from "node:stream";
-import {queryLcsc} from "../src/parts/lcsc-client.ts";
+import {checkLcscSearch,queryLcsc} from "../src/parts/lcsc-client.ts";
 
 const tool="get_component_details_list";
 const status={data:[{name:"lcsc-mcp",httpUrl:"https://agent.szlcsc.com/mcp",
@@ -76,6 +76,21 @@ test("料号非法或重复时不启动进程",async t=>{
   for(const bad of [[],["C1","C1"],["c2"],[" C3"],["C4\n"],["C0"],["C5","地址"],Array(1)])
     await assert.rejects(queryLcsc(bad),/C 编号/);
   assert.equal(stub.spawn.mock.callCount(),0);
+});
+
+test("智能选型预检只读取工具列表，工具初始化失败不回显外部错误",async t=>{
+  const stub=fake(t,(req,reply)=>{
+    if(req.method!=="mcpServerStatus/list")return;
+    const entry=reply.result.data[0];
+    entry.tools.search_components={inputSchema:{properties:{keyword:{}},required:["keyword"]}};
+  });
+  await checkLcscSearch();
+  assert.ok(stub.calls.every(c=>["initialize","initialized","mcpServerStatus/list"].includes(c.method)));
+  const failed=fake(t,(req,reply)=>{
+    if(req.method==="mcpServerStatus/list")reply.result.data[0].toolsError="private-data";
+  });
+  await assert.rejects(checkLcscSearch(),/^Error: 立创商城工具加载失败，请检查商城连接后重试。$/);
+  assert.equal(failed.calls.at(-1).method,"mcpServerStatus/list");
 });
 
 test("拒绝不匹配的服务、地址及工具字段",async t=>{

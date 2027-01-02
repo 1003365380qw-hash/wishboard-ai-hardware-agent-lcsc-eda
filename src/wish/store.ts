@@ -136,11 +136,33 @@ export function save(run:Run) {
   return dir;
 }
 
-export function submit(project:string,text:string,engine:Brief["engine"],unlock:Field[],expectedRevision?:number,options:AgentOptions={}) {
+function prepare(project:string,text:string,expectedRevision?:number) {
   const prior=latest(project)?.run.state??emptyState(project);
   if(expectedRevision!==undefined && prior.revision!==expectedRevision)
     throw new RevisionConflict("项目版本已变化，请重新读取最新需求后再提交");
   if(!text.trim() || text.length>2000) throw Error("请提供 1 至 2000 个字符的硬件需求");
+  return prior;
+}
+
+function finish(run:Run){
+  const dir=run.brief.status==="blocked"||isReadOnly(run.brief.advice?.intent) ? null : save(run);
+  return {run,dir};
+}
+
+export async function submitConfigured(project:string,text:string,engine:Brief["engine"],unlock:Field[],expectedRevision?:number,options:AgentOptions={}){
+  if(engine!=="codex"||(await import("../web/model-provider.ts")).modelProvider()==="codex")
+    return submit(project,text,engine,unlock,expectedRevision,options);
+  const prior=prepare(project,text,expectedRevision);
+  const blocked=lockedEdit(prior,text,unlock);
+  if(blocked)return {run:blocked,dir:null};
+  const {discuss}=await import("../web/codex-client.ts");
+  const active={...prior,locks:prior.locks.filter(k=>!unlock.includes(k))};
+  const {extraction,...metrics}=await discuss(text,active,options,conversation(prior));
+  return finish({...analyze(prior,text,extraction,unlock),metrics,unlocked:unlock});
+}
+
+export function submit(project:string,text:string,engine:Brief["engine"],unlock:Field[],expectedRevision?:number,options:AgentOptions={}) {
+  const prior=prepare(project,text,expectedRevision);
   let run:Run;
   if(engine==="codex") {
     const blocked=lockedEdit(prior,text,unlock);
@@ -151,6 +173,5 @@ export function submit(project:string,text:string,engine:Brief["engine"],unlock:
   } else {
     run={...analyze(prior,text,undefined,unlock),unlocked:unlock};
   }
-  const dir=run.brief.status==="blocked"||isReadOnly(run.brief.advice?.intent) ? null : save(run);
-  return {run,dir};
+  return finish(run);
 }

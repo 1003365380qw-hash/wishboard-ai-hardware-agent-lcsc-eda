@@ -3,10 +3,10 @@ import {h} from "./views.js"
 
 export const depth={none:"无",minimal:"最小",low:"低",medium:"中",high:"高",xhigh:"很高",max:"最大",ultra:"超高",persistent:"持续"}
 const readable=id=>id.replace(/^gpt-/,"GPT-").replace(/-(astra|codex|mini|max|nano|pro|neon)\b/gi,(_,v)=>" "+v[0].toUpperCase()+v.slice(1))
-const levels=(s,id)=>s.models.find(m=>m.id===id)?.efforts||(!s.models.length&&id?["low","medium","high","xhigh"]:[])
+const levels=(s,id)=>s.provider?.provider==="openai-compatible"?[]:s.models.find(m=>m.id===id)?.efforts||(!s.models.length&&id?["low","medium","high","xhigh"]:[])
 export function choosePreference(s,model,effort){
  const valid=levels(s,model),preferred=s.models.find(m=>m.id===model)?.preferred
- return {engine:"codex",model,effort:effort===""||valid.includes(effort)?effort:valid.includes(preferred)?preferred:""}
+ return {engine:s.provider?.provider||"codex",model,effort:effort===""||valid.includes(effort)?effort:valid.includes(preferred)?preferred:""}
 }
 
 export function modelMenu(s,anchor,apply){
@@ -15,7 +15,7 @@ export function modelMenu(s,anchor,apply){
  menu.id="modelMenu"
  menu.hidden=true
  menu.setAttribute("role","menu")
- menu.setAttribute("aria-label","Codex 模型与思考深度")
+ menu.setAttribute("aria-label","模型与思考深度")
  document.body.append(menu)
  anchor.setAttribute("aria-haspopup","menu")
  anchor.setAttribute("aria-controls",menu.id)
@@ -37,7 +37,7 @@ export function modelMenu(s,anchor,apply){
  }
  function save(model,effort){
   const pref=choosePreference(s,model,effort)
-  localStorage.setItem("wb.agent",JSON.stringify(pref))
+  if(pref.engine==="codex")localStorage.setItem("wb.agent",JSON.stringify(pref))
   Object.assign(s,pref)
   close()
   apply()
@@ -47,12 +47,13 @@ export function modelMenu(s,anchor,apply){
   detail=isDetail
   const active=s.model||"",efforts=levels(s,active)
   const modelRows=s.models.map(m=>row("model",m.id,readable(m.id),active===m.id)).join("")
+  const compatible=s.provider?.provider==="openai-compatible"
   menu.innerHTML=detail?
     '<button type="button" class="bare menu-back" data-pick="back">'+i("back",15)+'思考深度</button><div class="menu-choice">'+
       row("depth","","跟随模型默认",!s.effort)+efforts.map(e=>row("depth",e,depth[e]||e,s.effort===e)).join("")+'</div>':
-    '<div class="model-caption">选择模型</div><div class="menu-choice">'+row("model","","Codex 默认",!active)+modelRows+
-     (!s.models.length?'<form><input name="model" aria-label="自定义模型 ID" placeholder="输入模型 ID，按回车确认" required maxlength="80" pattern="[a-zA-Z0-9][a-zA-Z0-9._\\-]*" value="'+h(active)+'"></form>':"")+
-     '</div><div class="model-divider"></div><button type="button" role="menuitem" class="bare effort-row" data-pick="levels" '+(efforts.length?"":"disabled")+'>'+i("think",16)+'思考深度<small>'+h(depth[s.effort]||"默认")+'</small>'+i("right",14)+'</button>'
+    '<div class="model-caption">选择模型</div><div class="menu-choice">'+row("model","",compatible?(s.provider.model||"兼容模型默认"):"Codex 默认",!active)+modelRows+
+     ((compatible||!s.models.length)?'<form><input name="model" aria-label="自定义模型 ID" placeholder="输入模型 ID，按回车确认" required maxlength="200" value="'+h(active)+'"></form>':"")+
+     '</div>'+(compatible?'':'<div class="model-divider"></div><button type="button" role="menuitem" class="bare effort-row" data-pick="levels" '+(efforts.length?"":"disabled")+'>'+i("think",16)+'思考深度<small>'+h(depth[s.effort]||"默认")+'</small>'+i("right",14)+'</button>')
   menu.hidden=false;anchor.setAttribute("aria-expanded","true")
   position()
   menu.querySelector(focusBack?".effort-row":"[aria-checked=true]")?.focus({preventScroll:true})
@@ -84,5 +85,5 @@ export function modelMenu(s,anchor,apply){
  return {toggle(){if(menu.hidden)show(false);else close()},close}
 }
 export function modelLabel(s){
- return '<span>'+h(s.model?readable(s.model):"Codex 默认")+'</span>'+(s.effort?'<small>'+h(depth[s.effort])+'</small>':"")+i("down",14)
+ return '<span>'+h(s.provider?.provider==="openai-compatible"?(s.model||s.provider.model||"选择模型"):s.model?readable(s.model):"Codex 默认")+'</span>'+(s.effort?'<small>'+h(depth[s.effort])+'</small>':"")+i("down",14)
 }

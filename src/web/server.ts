@@ -14,6 +14,7 @@ import {placement} from "../engineering/layout.ts";
 import {defineSchematic} from "../schematic/design.ts";
 import {fork, parts, readApi, RequestError, wish,route,inquire,source,approve,answer} from "./api.ts";
 import {readQuota} from "./codex-client.ts";
+import {modelProvider} from "./model-provider.ts";
 import {searchLcsc} from "../parts/lcsc-client.ts";
 import {readSearch} from "../parts/discovery.ts";
 import {smtSearch} from "../parts/smt.ts";
@@ -170,7 +171,7 @@ export function createServer() {
         if(path==="/print-worker.js") res.setHeader("Content-Security-Policy",
           "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'");
         if(assets.test(path)) return file(res,publicDir,path.slice(1));
-        if(path==="/api/connection" && process.env.WISHBOARD_DESKTOP==="1")
+        if(path==="/api/connection" && process.env.WISHBOARD_DESKTOP==="1"&&modelProvider()==="codex")
           return sendJson(res,{codex:await connection()});
         if(path==="/api/experience")return sendJson(res,historySnapshot());
         if(path==="/api/quota"){
@@ -333,7 +334,7 @@ export function createServer() {
   });
 }
 
-function openBrowser(url:string) {
+export function openBrowser(url:string) {
   const command=process.platform==="win32"?join(process.env.SystemRoot??"C:\\Windows","explorer.exe"):
     process.platform==="darwin"?"open":"xdg-open";
   const child=spawn(command,[url],{windowsHide:true,stdio:"ignore",shell:false});

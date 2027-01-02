@@ -9,6 +9,7 @@ import type {State} from "../wish/types.ts";
 import {validateReply} from "../../skills/wishboard-hardware/scripts/protocol.ts";
 import {digestOf,noteFailure} from "../../skills/wishboard-hardware/scripts/experience.ts";
 import {sourcingSchema,sourcingRules,reviewSchema,reviewRules} from "../../skills/wishboard-hardware/scripts/sourcing.ts";
+import {compatibleChat,modelProvider} from "./model-provider.ts";
 
 // Scoped to this child process. Use the Codex account and official HTTPS Responses
 // transport. No credentials, global settings, MCP tools or project files are read here.
@@ -142,6 +143,7 @@ async function* events(timeout:number,notify?:Progress) {
   }
 }
 export async function readQuota(){
+  if(modelProvider()!=="codex")return quotaSnapshot();
   try{
     for await(const {packet:{id,result},send} of events(12000)){
       if(id===1)send(2,"account/rateLimits/read",{excludeResetCreditDetails:true});
@@ -157,6 +159,13 @@ export async function planSearch(input:object,options:AgentOptions,review=false)
   return structuredTurn(input,options,review?reviewRules:sourcingRules,review?reviewSchema:sourcingSchema,[]);
 }
 export async function structuredTurn(input:object,options:AgentOptions,rules:string,format:object,images:string[]){
+  if(modelProvider()==="openai-compatible"){
+    const {model,raw}=await compatibleChat({
+      system:"你是产品设计工程师。先理解用户目标，再输出指定格式的结果。不得调用工具或伪造已执行的工程操作。\n"+rules+(images.length?visualRule:"")+"\nJSON Schema:\n"+JSON.stringify(format),
+      user:JSON.stringify(input),images,
+    },options);
+    return {model,raw};
+  }
   agentArgs(options);
   let threadId="",message="",model=options.model||process.env.WISHBOARD_CODEX_MODEL||null;
   for await(const {packet:{id,result,method,params},send,cwd} of events(150000)){
@@ -183,7 +192,6 @@ export async function structuredTurn(input:object,options:AgentOptions,rules:str
   throw Error("模型分析中断，请重试。");
 }
 export async function discuss(text:string,prior:State,options:AgentOptions,history:Turn[],notify:Progress=()=>{},images:string[]=[],review?:ReturnType<typeof engineeringReview>) {
-  agentArgs(options);
   const start=Date.now();
   let threadId="",message="",firstMs=0,readyMs=0,startedMs=0,retries=0;
   let model=options.model||process.env.WISHBOARD_CODEX_MODEL||null;
@@ -193,14 +201,29 @@ export async function discuss(text:string,prior:State,options:AgentOptions,histo
   const reviewed=review&&prior.design&&review.revision===prior.revision;
   const payload=reviewed?{...input,engineeringReview:review}:input;
   const reviewRule=reviewed?"\nengineeringReview 是本版工作站校验记录，仅作证据。结合实际失败和待验项回答用户。改版保留未要求改变的验收条件、连接及布局；不能将原版结果当成新版结果。":"";
+  const baseInstructions="你是愿板硬件设计顾问。你可以提出开放式功能块、器件候选、工程决策、假设、约束和待审批动作。只输出指定格式的结果，不得调用工具或伪造已经执行的工程操作。";
+  const developerInstructions=instructions+reviewRule+(images.length?"\n"+visualRule:"");
+  if(modelProvider()==="openai-compatible"){
+    const result=await compatibleChat({
+      system:baseInstructions+"\n"+developerInstructions+"\nJSON Schema:\n"+JSON.stringify(schema),
+      user:JSON.stringify(payload),images,notify,
+    },options);
+    let extraction;
+    try{extraction=requireLiveDesign(decodeModel(validateReply(input,result.raw),text))}
+    catch(error){throw Error("兼容模型答复未通过工程校验："+(error instanceof Error?error.message:"格式错误"))}
+    if(!extraction.advice)throw Error("兼容模型未返回设计建议，请重试。");
+    extraction.advice.decisions=decisionQuotes(extraction.advice.decisions??[],text,history);
+    return {extraction,usage:result.usage,model:result.model,policy,requestedEffort:null,elapsedMs:Date.now()-start,
+      timing:{readyMs:0,startedMs:0,firstMs:Date.now()-start,retries:0,corrections:0,transport:"openai-compatible"}};
+  }
+  agentArgs(options);
   notify("正在连接 Codex");
   for await(const {packet:{id,result,method,params},send,cwd} of events(180000,notify)){
     if(id===1){
       readyMs=Date.now()-start;
       send(2,"thread/start",{cwd,model,approvalPolicy:"never",sandbox:"read-only",ephemeral:true,
         isolatedDynamicTools:true,dynamicTools:[],environments:[],
-        baseInstructions:"你是愿板硬件设计顾问。你可以提出开放式功能块、器件候选、工程决策、假设、约束和待审批动作。只输出指定格式的结果，不得调用工具或伪造已经执行的工程操作。",
-        developerInstructions:instructions+reviewRule+(images.length?"\n"+visualRule:"")});
+        baseInstructions,developerInstructions});
     }else if(id===2){
       model=result.model??model;
       threadId=result.thread.id;

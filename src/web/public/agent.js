@@ -74,9 +74,9 @@ export function renderAgent(s) {
  $("files").hidden=!desktop
  $("mode").innerHTML=i(s.mode==="agent"?"bolt":"chat",16)+label(s.mode)+" "+(s.agentVersion?"v"+h(s.agentVersion):"旧服务")+i("down",14)
  $("mode").classList.toggle("on",s.mode==="agent")
- if(!s.run&&desktop)$("status").innerHTML="<i></i>"+connectionText[connection]
+ if(!s.run&&desktop&&s.provider?.provider!=="openai-compatible")$("status").innerHTML="<i></i>"+connectionText[connection]
  $("intro").textContent=s.mode==="agent"?"一起梳理产品需求。确认后再生成首版方案，支持的板型可继续生成工程。":
-   "和 Codex 一起明确功能、预算和尺寸，再决定何时生成工程。"
+   "和 AI 一起明确功能、预算和尺寸，再决定何时生成工程。"
  const next=$("nextAction")
  next.innerHTML=""
  if(!s.run||s.readOnly)return
@@ -165,7 +165,7 @@ export function modeDialog(s,menu) {
    choose("chat","chat","整理需求、跟进修改与选型，工程由你手动生成。")+
    (next?"<h3>当前项目</h3><p>"+h(next)+"</p>":"")+
    '<p class="muted">支持温湿度采集、低通、分压、指示灯与触点接口板。按实际电路检查封装、层数与布线条件。</p>'+
-   menu("engine","spark",s.model||"Codex 默认模型",(connectionText[connection]||"Codex")+" · 设置模型与思考深度")+
+   menu("engine","spark",s.model||s.provider?.model||"选择模型",s.provider?.provider==="openai-compatible"?"兼容接口 · 切换模型":(connectionText[connection]||"Codex")+" · 设置模型与思考深度")+
    menu("lessons","history","经验与复验","查看本机历史问题、复验结果与下次检查项")+
    (lastJob?'<h3>上次任务 · '+lastJob.duration+' 秒</h3><ol class="trail">'+rows(lastJob.steps,false,lastJob.failed)+"</ol>":"")
 }

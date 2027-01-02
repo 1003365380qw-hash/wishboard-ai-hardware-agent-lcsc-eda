@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { latest, submit, type Run } from "./store.ts";
+import { latest, submitConfigured, type Run } from "./store.ts";
 import { renderBrief } from "./brief.ts";
 import { isField, type Field } from "./types.ts";
 import { partsCommand } from "../parts/command.ts";
@@ -13,7 +13,7 @@ const usage = [
   "  node src/cli.ts wish --project drybox --show",
   "  不传文字时进入对话模式，输入 /exit 结束。未指定项目名时自动新建。",
   "  --start  启动引导，可输入旧项目名继续，按回车默认离线新建。",
-  "  --codex  使用已登录的 Codex 分析，会发送本次描述及已有需求字段和锁定项",
+  "  --ai     使用已配置的模型分析（兼容 --codex），会发送本次描述及已有需求字段和锁定项",
   "  --json   输出机器可读记录（单次输入）。--unlock boardMm 仅解锁指定字段。",
   "  --show   读取最近一次成功存档。默认离线，不执行 EDA 操作。",
   "  输入 /parts 离线估算，/parts-live 刷新公开页，/parts-lcsc 查询商城账户价，/demo 查看双测点示例。",
@@ -45,7 +45,7 @@ export async function wishCommand(args:string[]) {
       const key=args.shift();
       if(!isField(key)) throw Error("请输入有效的解锁字段名，例如 boardMm");
       unlock.push(key);
-    } else if(arg==="--codex") codex=true;
+    } else if(arg==="--codex"||arg==="--ai") codex=true;
     else if(arg==="--json") json=true;
     else if(arg==="--show") show=true;
     else if(arg.startsWith("-") || text) throw Error("未知选项或多段输入，请用一对引号包住需求。见 wish --help");
@@ -59,8 +59,8 @@ export async function wishCommand(args:string[]) {
   }
   if(!project) project="wish-"+randomUUID().slice(0,8);
   if (text) {
-    if(codex && !json) console.error("正在使用 Codex 分析本次需求，可能需要几分钟。");
-    const {run,dir}=submit(project,text,codex?"codex":"local",unlock);
+    if(codex && !json) console.error("正在使用配置的模型 分析本次需求，可能需要几分钟。");
+    const {run,dir}=await submitConfigured(project,text,codex?"codex":"local",unlock);
     return display(run,dir,json);
   }
   if(json || unlock.length || !process.stdin.isTTY) throw Error("请用引号提供一段需求文字。见 wish --help");
@@ -85,13 +85,13 @@ async function dialogue(project:string,codex:boolean,start:boolean) {
         try { latest(project); break; }
         catch(e) {console.error((e as Error).message);}
       }
-      const mode=await ask("直接按回车使用本地规则。输入 2 使用 Codex，会发送每轮描述、已有需求字段和锁定项，可能消耗账户额度。");
+      const mode=await ask("直接按回车使用本地规则。输入 2 使用配置的模型，会发送每轮描述、已有需求字段和锁定项，可能消耗账户额度。");
       if(mode==="/exit") return 0;
       codex=mode==="2";
     }
     const prior=latest(project);
     if(prior) display(prior.run,prior.dir,false);
-    console.log("\n愿板 · "+project+"　"+(codex?"Codex 分析":"本地分析")+"　输入 /exit 结束，/show 查看上次需求");
+    console.log("\n愿板 · "+project+"　"+(codex?"模型分析":"本地分析")+"　输入 /exit 结束，/show 查看上次需求");
     console.log("/parts 离线估算　/parts-live 刷新展示价　/parts-lcsc 授权查价　/review 导入复核表");
     console.log("双测点示例　/demo 离线估算　/demo-lcsc 授权查价　/demo-review 导入复核表");
     if(!prior) console.log("例如　我想给干燥盒加温湿度监测，不改外壳，单板元件预算 50 元。");
@@ -118,8 +118,8 @@ async function dialogue(project:string,codex:boolean,start:boolean) {
         } else if(line.startsWith("/")) {
           console.log("可用命令　/show　/parts　/parts-live　/parts-lcsc　/review　/demo　/demo-lcsc　/demo-review　/exit");
         } else {
-          if(codex) console.log("正在使用 Codex 分析本次需求，可能需要几分钟。");
-          const {run,dir}=submit(project,line,codex?"codex":"local",[]);
+          if(codex) console.log("正在使用配置的模型 分析本次需求，可能需要几分钟。");
+          const {run,dir}=await submitConfigured(project,line,codex?"codex":"local",[]);
           display(run,dir,false);
           if(run.brief.status==="ready_for_review") console.log("输入 /parts 查看器件方案和采购估算。");
         }

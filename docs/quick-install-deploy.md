@@ -1,18 +1,10 @@
 # WishBoard 快速安装与本机部署
 
-适用于 Windows x64。安装后双击桌面「WishBoard AI 工作站」，或在浏览器访问本机服务。项目保存在自己电脑上。仅限[个人非商业开发、学习和测试](../LICENSE)，禁止商用、托管服务和参赛。
+## 一句话安装
 
-## 交给自己的 AI 安装
+> 请按 https://github.com/1003365380qw-hash/wishboard-ai-hardware-agent-lcsc-eda/blob/main/INSTALL.md 在本机下载 WishBoard，接入我已授权的模型，完成自检并打开工作站，密钥由我在本机填写。
 
-把下面整段复制给有本机终端权限的 AI 助手。普通网页聊天如果无法操作电脑，可以让它陪你逐条执行下一节的命令。
-
-```text
-请在我的 Windows x64 电脑上部署个人本机版 WishBoard。仓库是 https://github.com/1003365380qw-hash/wishboard-ai-hardware-agent-lcsc-eda.git 。先读 README.md、LICENSE 和 docs/quick-install-deploy.md。检查 Git、Node.js 24、.NET Framework 4.8 和 WebView2 运行时。首次安装请把 main 克隆到新的可写目录。如已安装，先确认目录、远端、分支和工作区状态，只在干净的 main 上快进更新。保留 runs 和 .local，不覆盖已有修改和其他目录的快捷方式。
-在仓库根目录运行 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\quick-start.ps1 -Mode Desktop -WithSchematic -Verify
-按教程验收，报告安装路径、提交、Agent 版本、测试通过/跳过/失败数、启动方式和未验证项。桌面环境不满足时可改用本机浏览器版，说明差异。登录交给我操作。不要读取或上传我的密钥、聊天和项目，不开放公网，不下单。
-```
-
-负责安装的助手可以由你选择。工作站内的自由对话及图片理解使用本机 Codex CLI，需要你本人登录。可以先验收示例、3D 预览和离线图纸，再配置账号。
+[安装助手指南](../INSTALL.md)包含跨平台浏览器版的一键部署流程。支持已登录的 Codex 或[兼容模型](model-adapters.md)。以下是 Windows x64 桌面版和可选原理图依赖的安装步骤。仅限[个人非商业开发、学习和测试](../LICENSE)，禁止商用、托管服务和参赛。
 
 ## 三步安装
 
@@ -52,7 +44,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\quick-start.ps
 | 核对版本 | 「工程 Agent → 经验与复验」显示 Agent 版本。项目名旁的 V1、V2 只表示方案版本 |
 | 打开示例 | 「项目库」打开「刺绣工坊丝线柜」，切到「3D 成品 → 分解」，可选取并取消选取结构件 |
 | 测试原理图 | 安装工程依赖后，在根目录运行下方可选的桌面自测，检查 `schematic export OK`、`engineering log OK` 和 `PASS` |
-| 记录结果 | 运行 `git rev-parse --short HEAD`，记下提交号及测试的 `pass`、`skipped`、`fail`。1.9.15 新装完整依赖时应为 200、0、0 |
+| 记录结果 | 运行 `git rev-parse --short HEAD`，记下提交号及测试的 `pass`、`skipped`、`fail`。 |
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\desktop\build.ps1 -Smoke
@@ -75,7 +67,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\quick-start.ps
 
 | 功能 | 配置与验证 |
 | --- | --- |
-| AI 对话、图片理解 | 安装 [Codex CLI](https://developers.openai.com/codex/cli/)，在自己的终端执行 `codex login` 完成登录。重开工作站，发一条测试需求。使用支持图片的模型测试图片理解。请只提交愿意发给模型的内容 |
+| AI 对话、图片理解 | 可先按[模型接入指南](model-adapters.md)配置兼容接口，或安装 [Codex CLI](https://developers.openai.com/codex/cli/)，在自己的终端执行 `codex login` 完成登录。重开工作站，发一条测试需求。使用支持图片的模型测试图片理解。请只提交愿意发给模型的内容 |
 | 嘉立创正式工程 | 按 [M4 工程指南](m4.md) 安装并打开支持 CLI 的嘉立创 EDA 专业版，配置 `LCEDA_PRO_CLI`。完整工程和 Python 依赖见[工程验收](engineering.md) |
 | SMT 元件与 3D 打印询价 | 由本人在本机配置已获授权的 `JLC_APP_ID`、`JLC_ACCESS_KEY`、`JLC_SECRET_KEY`，或在 `.local\jlc.json` 填写 `appId`、`accessKey`、`secretKey` 三个字符串字段。询价会将相应查询内容或选定模型发给嘉立创，安装无需询价或下单。详见[接口说明](agent-1.9.7.md) |
 
@@ -108,7 +100,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\quick-start.ps
 | 提示已有其他快捷方式 | 保留原快捷方式。新目录安装时加 `-NoShortcut`，从该目录直接启动程序 |
 | 下载中断或校验未通过 | 检查上面列出的下载站点和网络代理后重试。脚本自动重试并校验文件，若仍失败请保留错误提示。不要关闭证书或哈希校验 |
 | 跳过 4 项或无法导出原理图 | 检查 `.agents\skills\easyeda-eprj3\scripts\build.js`。缺少依赖时用 `-Mode Check -WithSchematic -Verify` 补装和复测。已有不完整目录时先核对来源和备份，脚本会停止以保护原文件 |
-| 能看示例但无法自由对话 | 检查 `codex --version` 和本人登录状态。登录后重开工作站。浏览器模式需在启动终端中能找到 Codex |
+| 能看示例但无法自由对话 | 运行 `npm run doctor:model`，检查 Codex 登录或兼容接口设置，重新打开工作站 |
 | 没有实时单价 | 核对查询权限、对应的业务和返回结果。未返回有效报价时保留待核价，不能当作零元 |
 
 更多图解见[工作站指南](desktop.md)。

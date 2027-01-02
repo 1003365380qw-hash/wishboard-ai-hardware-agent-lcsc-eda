@@ -21,6 +21,7 @@ import {printService} from "../parts/jlc-print.ts";
 import {engineeringReview,loadSheet} from "./saved-sheet.ts";
 import {lcscQuote} from "../parts/lcsc.ts";
 import {batchQuotes} from "../parts/batches.ts";
+import {providerDescription} from "./model-provider.ts";
 import type {Catalog} from "../parts/catalog.ts";
 import snapshot from "../parts/snapshot.json" with {type:"json"};
 import modules from "../parts/module-parts.json" with {type:"json"};
@@ -74,7 +75,10 @@ function projects() {
 }
 
 export function readApi({pathname,searchParams}:URL) {
-  if(pathname==="/api/setup") return {models:modelList(),agentVersion:hardwarePolicy.version};
+  if(pathname==="/api/setup"){
+    const provider=providerDescription();
+    return {models:provider.provider==="codex"?modelList():[],provider,agentVersion:hardwarePolicy.version};
+  }
   if(pathname==="/api/projects") return {projects:projects()};
   const raw=searchParams.get("revision");
   if(raw!==null && !/^\d{1,6}$/.test(raw)) throw Error("无效的需求版本");
@@ -124,7 +128,7 @@ export async function wish(input:Input) {
   if(!Array.isArray(unlock) || !unlock.every(isField) || new Set(unlock).size!==unlock.length)
     throw Error("请检查要解锁的字段");
   const options={model:input.model,effort:input.effort} as AgentOptions;
-  if(engine==="codex")agentArgs(options);
+  if(engine==="codex"&&providerDescription().provider==="codex")agentArgs(options);
   const {run,dir}=engine==="codex"?await codexWish(project,text,unlock,version,options):
     submit(project,text,engine,unlock,version);
   return {run,saved:dir!==null};

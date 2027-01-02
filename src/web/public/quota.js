@@ -32,7 +32,7 @@ export function quotaControl(anchor,api,show){
    if(pane)pane.outerHTML=details()
  }
  async function refresh(force=false){
-   if(busy||!force&&Date.now()-checked<60000)return
+   if(anchor.hidden||busy||!force&&Date.now()-checked<60000)return
    busy=true;draw()
    try{
      const value=await api("quota"+(force?"?refresh=1":""))

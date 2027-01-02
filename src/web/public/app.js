@@ -224,9 +224,9 @@ function renderStage() {
 }
 function renderChat() {
  renderAgent(s)
- const engine=(s.model||"Codex 自动")+(s.effort?" · "+depth[s.effort]:"")
+ const engine=(s.model||s.provider?.model||"选择模型")+(s.effort?" · "+depth[s.effort]:"")
  $("engine").innerHTML=modelLabel(s)
- $("engine").title=engine+" · 切换模型和思考深度"
+ $("engine").title=engine+(s.provider?.provider==="openai-compatible"?" · 切换模型":" · 切换模型和思考深度")
  $("history").innerHTML=i("history",16)+(s.head?"方案版本 "+s.head:"方案版本")
  $("history").disabled=!s.head
  $("locks").innerHTML=i("lock",15)+(s.unlock.length?"解锁 "+s.unlock.length:"约束 "+(s.run?.state.locks.length||0))
@@ -237,7 +237,7 @@ function renderChat() {
    box.scrollTop=s.demo?0:box.scrollHeight
  }
  $("quick").innerHTML=!last()&&!s.demo?button("latest","history","返回最新版本","bare"):
-   !s.demo&&s.run?.brief.engine==="local"&&s.run.brief.plan?button("reanalyze","spark","用 Codex 重新分析"):
+   !s.demo&&s.run?.brief.engine==="local"&&s.run.brief.plan?button("reanalyze","spark","用模型重新分析"):
    s.run?.brief.plan||!s.run||s.draft?"":
    s.run?.brief.status==="ready_for_review"?
    button("quick","edit","调整预算","",attr("单板元件预算改为 45 元"))+button("quick","layers","修改批量","",attr("首批改为 50 块")):
@@ -254,7 +254,8 @@ function render() {
  $("projectName").innerHTML='<span>'+h(name())+'</span>'+i("down",15)
  document.title=name()+" · WishBoard 愿板"
  $("kind").textContent=s.demo?"示例项目":s.draft?(rev()?"V"+rev()+" · 修改中":"需求草稿"):rev()?"V"+rev():"新项目"
- $("status").innerHTML="<i></i>"+(s.demo||!s.run?"Codex 设计对话":last()?"已保存到本地":"本地存档")
+ const chat=s.provider?.provider==="openai-compatible"?"兼容模型 · 设计对话":"Codex 设计对话"
+ $("status").innerHTML="<i></i>"+(s.demo||!s.run?chat:last()?"已保存到本地":"本地存档")
  renderChat()
  renderStage()
 }
@@ -722,7 +723,7 @@ const actions={
  new:()=>{modal.close();resetProject();Object.assign(s,{project:"",demo:"",head:0,run:null});localStorage.removeItem("wb.last");render();input.focus()},fork:()=>projectDialog(true),
  locks:showLocks,
  engine:agentSettings,
- reanalyze:()=>task("Codex 正在重新核对已回答的问题…",async()=>{
+ reanalyze:()=>task("模型正在重新核对已回答的问题…",async()=>{
    if(s.selection||s.images.length||s.loadingImages)return toast("请先发送或清空已选零件和参考图")
    const draft=input.value
    try{await submitText("重新分析已保存的回答，按最新要求更新设计。",[])}finally{input.value=draft}
@@ -814,7 +815,7 @@ const actions={
  help:()=>show("愿板使用指南",`
    <h3>修改 3D 零件</h3><p>进入「3D 成品 → 分解」，点选零件再描述修改。联动件会标红，允许后才修改。高支架可说「把两段立柱中间改成可以上下调角」，用「俯仰」查看动作。要保存倾角，选中上段和托架后说「调到 70 度」。核对外观后再生成打印件。</p>
    <h3>从需求到原理图</h3><p>可一次回答多项，聊天自动保存。看到「是否生成原理图？」后，点击「一键生成原理图」确认草稿并开始绘制。点击「继续完善」可接着聊，保留当前版本。也可以直接说「开始做原理图吧」。</p>
-   <h3>从一句想法开始</h3><p>用自己的话描述产品，按 Enter 发送，Shift + Enter 换行。点击输入框下方的模型名可以选择模型与思考深度。项目保存在本机，发送后将由 Codex 结合近期对话分析。</p>
+   <h3>从一句想法开始</h3><p>用自己的话描述产品，按 Enter 发送，Shift + Enter 换行。点击输入框下方的模型名可以选择模型与思考深度。项目保存在本机，发送后将由所选模型结合近期对话分析。</p>
    <h3>查看元件和报价</h3><p>使用滚轮缩放电路板，拖动画布平移。点击元件可查看型号、封装和规格书。在“选型设置”中切换偏好和备料比例，或通过“更新报价”查询商城、读取复核表。</p>
    <h3>生成可编辑工程</h3><p>从项目库打开「刺绣工坊丝线柜」或「文物运输箱」，点「导出 → 生成完整工程」。完成后可在画布查看顶底层、外壳、仿真和原理图。</p>
    <h3>工作范围</h3><p>支持指定器件的空气温湿度采集板及独立低通、分压、红光 LED、干接点接口板。可配置 2 至 32 个偶数铜层，具体工艺需另行确认。未覆盖的电路只生成模块草稿。估算不含 PCB、贴片和运费。默认用本地价格快照。</p>
@@ -984,14 +985,15 @@ document.querySelectorAll("[data-ico]").forEach(el=>el.outerHTML=i(el.dataset.ic
 if(Number(localStorage.getItem("wb.width")))resize(Number(localStorage.getItem("wb.width")))
 task("正在打开工作台…",async()=>{
  Object.assign(s,await api("setup"))
- quota.refresh()
- checkConnection(api)
+ const compatible=s.provider?.provider==="openai-compatible"
+ if(compatible){$("quota").hidden=true;Object.assign(s,{model:"",effort:""})}
+ else {quota.refresh();checkConnection(api)}
  const first=s.models[0]
- if(first)Object.assign(s,{model:first.id,effort:first.efforts.includes("medium")?"medium":first.preferred})
+ if(first&&!compatible)Object.assign(s,{model:first.id,effort:first.efforts.includes("medium")?"medium":first.preferred})
  try {
    const pref=JSON.parse(localStorage.getItem("wb.agent"))
    const chosen=s.models.find(m=>m.id===pref?.model)
-   if(pref?.engine==="codex"&&(!pref.model||!s.models.length||chosen))
+   if(!compatible&&pref?.engine==="codex"&&(!pref.model||!s.models.length||chosen))
      Object.assign(s,{model:pref.model,effort:pref.model&&(!chosen||chosen.efforts.includes(pref.effort))?pref.effort:""})
  }catch{}
  const lastProject=localStorage.getItem("wb.last")

@@ -2,15 +2,23 @@
 
 #嘉立创EDA AI生态热身赛
 
-[快速安装与部署教程](docs/quick-install-deploy.md) · [Agent 1.9.23 更新与验收](docs/agent-1.9.23.md) · [桌面操作指南](docs/desktop.md) · [参赛提交自查](docs/contest-submission.md)
+[快速安装与部署教程](docs/quick-install-deploy.md) · [Agent 1.9.26 更新与验收](docs/agent-1.9.26.md) · [桌面操作指南](docs/desktop.md) · [参赛提交自查](docs/contest-submission.md)
 
-**让你的 AI 帮你安装**　把下面的说明和命令一起复制给能在本机执行命令的 AI 助手。只想自己动手时，直接看[三步安装](docs/quick-install-deploy.md#三步安装)。
+## 一句话安装
 
-```text
-请在我的 Windows x64 电脑上部署个人本机版 WishBoard。仓库是 https://github.com/1003365380qw-hash/wishboard-ai-hardware-agent-lcsc-eda.git 。先读 README.md、LICENSE 和 docs/quick-install-deploy.md。检查 Git、Node.js 24、.NET Framework 4.8 和 WebView2 运行时。首次安装请把 main 克隆到新的可写目录。如已安装，先确认目录、远端、分支和工作区状态，只在干净的 main 上快进更新。保留 runs 和 .local，不覆盖已有修改和其他目录的快捷方式。
-在仓库根目录运行 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\quick-start.ps1 -Mode Desktop -WithSchematic -Verify
-按教程验收，报告安装路径、提交、Agent 版本、测试通过/跳过/失败数、启动方式和未验证项。桌面环境不满足时可改用本机浏览器版，说明差异。登录交给我操作。不要读取或上传我的密钥、聊天和项目，不开放公网，不下单。
+复制这一句给能操作本机终端的 AI 助手。
+
+> 请按 https://github.com/1003365380qw-hash/wishboard-ai-hardware-agent-lcsc-eda/blob/main/INSTALL.md 在本机下载 WishBoard，接入我已授权的模型，完成自检并打开工作站，密钥由我在本机填写。
+
+[安装助手指南](INSTALL.md) · [模型接入](docs/model-adapters.md) · [桌面版与原理图依赖](docs/quick-install-deploy.md)
+
+已装 Git、Node.js 24+ 且已登录 Codex 的用户，可以在新目录的终端直接运行一行。兼容 PowerShell 7、cmd、Bash 和 zsh。
+
+```sh
+git clone --depth 1 --branch main https://github.com/1003365380qw-hash/wishboard-ai-hardware-agent-lcsc-eda.git WishBoard && node WishBoard/scripts/deploy.ts
 ```
+
+使用 OpenAI 兼容服务时，在命令末尾加 `--base-url 接口根地址 --model 模型名 --save`。启动前由本人配置 `WISHBOARD_OPENAI_API_KEY`，本机免密服务可以省略。兼容服务会收到一次可能计费的 JSON 探测请求。自检通过后打开本机浏览器，保持终端运行。已有安装请在原目录运行 `npm start`。
 
 ## 功能概览
 
@@ -56,7 +64,7 @@ Agent 会优先核查相关的历史问题。发生过铜层、脚序、网表�
 
 ## 在桌面上试用愿板
 
-Windows x64 按[快速安装教程](docs/quick-install-deploy.md)构建后，双击桌面上的 **WishBoard AI 工作站**。独立窗口会自动管理本机服务。已构建的电脑也可以用 [打开愿板工作台.cmd](打开愿板工作台.cmd) 启动。开发时可用 `npm start` 单独打开浏览器版。对话需要已登录的 Codex CLI，查看示例和价格快照无需调用模型。
+Windows x64 按[快速安装教程](docs/quick-install-deploy.md)构建后，双击桌面上的 **WishBoard AI 工作站**。独立窗口会自动管理本机服务。已构建的电脑也可以用 [打开愿板工作台.cmd](打开愿板工作台.cmd) 启动。开发时可用 `npm start` 单独打开浏览器版。对话可用已登录的 Codex CLI 或已配置的兼容模型，查看示例和价格快照无需调用模型。
 
 对话会保存在项目中。可以一次回答多项问题，后续补充先保存为草稿。需求足够时，输入框上方会出现「是否生成原理图？」。点击「一键生成原理图」即可确认草稿、建立 V1 并在画布上看绘制过程。点「继续完善」可接着聊，版本号保持不变。也可直接说「开始做原理图吧」，按当前需求调出生成选项。
 
@@ -106,7 +114,7 @@ Windows 双击 [开始许愿.cmd](开始许愿.cmd)，输入项目名，按回�
 node src/cli.ts wish --start
 ```
 
-试着说“我想给现有的干燥盒加温湿度监测，不改外壳，单板元件预算 50 元”。一轮可以回答多个问题。输入 `/show` 查看最新需求，输入 `/exit` 结束。选择 Codex 模式会发送本次描述、已有需求字段及锁定项，可能消耗账户额度。
+试着说“我想给现有的干燥盒加温湿度监测，不改外壳，单板元件预算 50 元”。一轮可以回答多个问题。输入 `/show` 查看最新需求，输入 `/exit` 结束。选择 AI 模式会向所选服务发送本次描述、已有需求字段及锁定项，可能消耗账户额度。
 
 只想看效果可以运行 `node examples/wish/replay.ts`。它会在独立项目完成五轮离线验证，检查新增测点、第三个地址冲突和改动已锁定的板框。每个成功版本均有可阅读的 `brief.md` 和可供程序读取的 `requirements.json`。
 

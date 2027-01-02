@@ -9,6 +9,8 @@
   "scripts": {
     "start": "node src/web/server.ts --open",
     "test": "node --test test/*.test.ts",
-    "save-agent": "node scripts/save-agent.ts"
+    "save-agent": "node scripts/save-agent.ts",
+    "deploy": "node scripts/deploy.ts",
+    "doctor:model": "node src/cli/model-doctor.ts"
   }
 }
